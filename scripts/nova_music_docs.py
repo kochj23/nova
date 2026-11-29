@@ -150,7 +150,7 @@ Answer JSON: {{"music_doc": true|false}}""", max_tokens=60, temperature=0.0)
     return moved
 
 
-def run(days=WINDOW_DAYS, dry=False, do_detect=False):
+def run(days=WINDOW_DAYS, dry=False, do_detect=False, no_image=False):
     c = _conn()
     c.autocommit = True
     with c.cursor() as cur:
@@ -179,11 +179,14 @@ def run(days=WINDOW_DAYS, dry=False, do_detect=False):
         return 0
     import nova_journal as nj
     img = None
-    try:
-        img = nj.generate_image(nj.get_image_prompt(title, "a documentary about music: a dim cinema, a band on a "
-                                "screen, film grain, concert posters", SECTION), width=1024, height=768, section=SECTION)
-    except Exception as e:  # noqa: BLE001
-        log(f"image failed (non-fatal): {e}")
+    if no_image:
+        log("image skipped (--no-image); the journal cover auto-repair will backfill one")
+    else:
+        try:
+            img = nj.generate_image(nj.get_image_prompt(title, "a documentary about music: a dim cinema, a band on a "
+                                    "screen, film grain, concert posters", SECTION), width=1024, height=768, section=SECTION)
+        except Exception as e:  # noqa: BLE001
+            log(f"image failed (non-fatal): {e}")
     slug = f"{datetime.now():%Y-%m-%d}-music-on-film"
     if not nj.publish_hugo(title, body, SECTION, ["music", "documentary", "music history", "film", "youtube"],
                            desc, image_path=img, emoji="\U0001F3AC", stable_slug=slug, profile=None):
@@ -229,13 +232,14 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Write up music documentaries (kind='music_doc') for the music section.")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--detect", action="store_true", help="scan recent not_music for music docs first")
+    ap.add_argument("--no-image", action="store_true", help="skip cover-image gen (auto-repair backfills)")
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--days", type=int, default=WINDOW_DAYS)
     a = ap.parse_args(sys.argv[1:] if argv is None else list(argv))
     if a.selftest:
         demo()
         return 0
-    return run(days=a.days, dry=a.dry_run, do_detect=a.detect)
+    return run(days=a.days, dry=a.dry_run, do_detect=a.detect, no_image=a.no_image)
 
 
 if __name__ == "__main__":
