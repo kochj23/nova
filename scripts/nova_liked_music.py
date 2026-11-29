@@ -80,6 +80,11 @@ def _conn():
 def ytdlp(*args, timeout=600) -> str:
     r = subprocess.run([YTDLP, "--cookies-from-browser", "safari", "--no-warnings", *args],
                        capture_output=True, text=True, timeout=timeout)
+    # ponytail: since ~2026-11-24 the Safari-cookie session gets only storyboards ("Requested format is
+    # not available") while anonymous gets real formats + heatmap. Cookies are only needed for the private
+    # Liked list, so public-video calls retry anonymously. This silently starved Liked and Learned 11-25..28.
+    if r.returncode != 0 and "Requested format is not available" in (r.stderr or ""):
+        r = subprocess.run([YTDLP, "--no-warnings", *args], capture_output=True, text=True, timeout=timeout)
     if r.returncode != 0:
         raise RuntimeError(f"yt-dlp {' '.join(args[:2])}: {(r.stderr or '').strip()[-300:]}")
     return r.stdout
