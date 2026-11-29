@@ -403,7 +403,7 @@ def run(hours: int, dry: bool, max_videos: int) -> int:
         cur.execute(nlm.DDL)
         cur.execute("ALTER TABLE yt_likes ADD COLUMN IF NOT EXISTS learned_at timestamptz")
         cur.execute("SELECT video_id, title, channel, duration, first_seen, kind, (verdict->>'listenable')::bool FROM yt_likes "
-                    "WHERE NOT baseline AND learned_at IS NULL AND first_seen > now() - make_interval(hours => %s) "
+                    "WHERE NOT baseline AND learned_at IS NULL AND coalesce(kind,'') <> 'music_doc' AND first_seen > now() - make_interval(hours => %s) "
                     "ORDER BY first_seen DESC", (hours,))
         rows = [dict(zip(("video_id", "title", "channel", "duration", "first_seen", "kind", "listenable"), r)) for r in cur.fetchall()]
         rows = screen(cur, rows)
@@ -434,7 +434,7 @@ def run(hours: int, dry: bool, max_videos: int) -> int:
                         (json.dumps({"topics": v["topics"]}), v["id"]))
         ids = [v["id"] for v in videos] + [e["video_id"] for e in extra]
         cur.execute("SELECT verdict->'topics' FROM yt_likes WHERE NOT baseline AND verdict ? 'topics' "
-                    "AND NOT coalesce((verdict->>'listenable')::bool, false) AND coalesce(kind,'') NOT IN ('song','dj_set','live') "
+                    "AND NOT coalesce((verdict->>'listenable')::bool, false) AND coalesce(kind,'') NOT IN ('song','dj_set','live','music_doc') "
                     "AND first_seen > now() - make_interval(days => %s) AND NOT (video_id = ANY(%s))", (TREND_DAYS, ids))
         prior = [[t for t in (ts or []) if norm_topic(t)] for (ts,) in cur.fetchall()]
     tr = trend([v["topics"] for v in videos], prior)

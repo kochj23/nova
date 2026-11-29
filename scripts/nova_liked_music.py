@@ -509,6 +509,7 @@ def main(argv):
     with c.cursor() as cur:
         cur.execute(DDL)
         cur.execute("SELECT video_id, title, duration, first_seen FROM yt_likes WHERE NOT baseline AND written_at IS NULL "
+                    "AND coalesce(kind,'') <> 'music_doc' "
                     "AND first_seen > now() - make_interval(hours => %s) ORDER BY first_seen", (hours,))
         rows = [dict(zip(("video_id", "title", "duration", "first_seen"), r)) for r in cur.fetchall()]
     c.close()
