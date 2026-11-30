@@ -1,0 +1,87 @@
+{
+  "uid": "wopr-standings",
+  "title": "WOPR Standings (GTNW Chess family leaderboard)",
+  "tags": [
+    "nova",
+    "games"
+  ],
+  "schemaVersion": 39,
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "WOPR standings: Elo per game (AI marks: Easy 800 \u00b7 Medium 1100 \u00b7 Hard 1400 \u00b7 Nova 1700)",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "nova-ops-pg"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 16,
+        "x": 0,
+        "y": 0
+      },
+      "options": {
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT CASE game WHEN 'connectFour' THEN 'Connect Four' WHEN 'chineseCheckers' THEN 'Chinese Checkers' WHEN 'dotsAndBoxes' THEN 'Dots & Boxes' WHEN 'nineMensMorris' THEN 'Nine Men''s Morris' WHEN 'conquest' THEN 'Global Conquest' ELSE initcap(game) END AS \"Game\", player AS \"Player\", round(rating) AS \"Rating\", wins||'-'||losses||'-'||draws AS \"W-L-D\", games AS \"Games\", best_win AS \"Best win\", last_played AS \"Last played\" FROM wopr_ratings ORDER BY games DESC, rating DESC"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "WOPR games played (app + Slack)",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "nova-ops-pg"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 8,
+        "x": 16,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT coalesce(sum(games),0) AS \"Rated games\" FROM wopr_ratings"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Slack/Signal games open now",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "nova-ops-pg"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 8,
+        "x": 16,
+        "y": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"Open\" FROM wopr_games WHERE finished_at IS NULL"
+        }
+      ]
+    }
+  ]
+}

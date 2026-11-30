@@ -2,7 +2,7 @@
 """
 slack_post_image.py — Post an image file to a Slack channel.
 
-Usage: python3 slack_post_image.py <image_path> [channel_id] [caption]
+Usage: python3 slack_post_image.py <image_path> [channel_id] [caption] [thread_ts]
 
 Defaults:
   channel_id = C0AMNQ5GX70  (#nova-chat)
@@ -37,7 +37,7 @@ def slack_post(endpoint, payload):
         return json.loads(resp.read())
 
 
-def upload_image(image_path, channel, caption=""):
+def upload_image(image_path, channel, caption="", thread_ts=""):
     path = Path(image_path)
     if not path.exists():
         print(f"ERROR: File not found: {image_path}", file=sys.stderr)
@@ -84,6 +84,8 @@ def upload_image(image_path, channel, caption=""):
     }
     if caption:
         payload["initial_comment"] = caption
+    if thread_ts:
+        payload["thread_ts"] = thread_ts
 
     result = slack_post("files.completeUploadExternal", payload)
     if result.get("ok"):
@@ -101,5 +103,6 @@ if __name__ == "__main__":
     image_path = sys.argv[1]
     channel    = sys.argv[2] if len(sys.argv) > 2 else DEFAULT_CHAN
     caption    = sys.argv[3] if len(sys.argv) > 3 else ""
+    thread_ts  = sys.argv[4] if len(sys.argv) > 4 else ""
 
-    upload_image(image_path, channel, caption)
+    upload_image(image_path, channel, caption, thread_ts)

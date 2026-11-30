@@ -890,6 +890,12 @@ tasks:
 
 
 
+  wopr_ratings:                          # 2026-11-30: GTNW Chess family leaderboard. Elo per player per game from play.sessions (game gtnwchess, board games incl.) + nova_ops.wopr_games (Slack/Signal "wopr" games) -> nova_ops.wopr_ratings (Grafana Home: WOPR Standings); Monday 9 AM PT "WOPR STANDINGS" post, once per ISO week (service_config nova_wopr_ratings/standings_posted).
+    script: nova_wopr_ratings.py
+    schedule: every 30m
+    timeout: 120
+    overlap: skip
+
   game_report:                           # Nova's opinion column on every game Little Mister finishes (GTNW, CarTest, Blompie, MUSH; Mac + web). Reads play.sessions/play.events on the Games DB (core3) as the read-only play_reader; one column per finished session -> /opinions (exactly once via service_config nova_game_report/reported; trivial <2 min / 0-action sessions skipped). See agent_docs 'nova-game-report'.
     script: nova_game_report.py
     schedule: every 10m

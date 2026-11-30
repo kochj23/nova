@@ -8,6 +8,7 @@ Written by Jordan Koch.
 import asyncio
 import re
 import hashlib
+import os
 import json
 import logging
 import sys
@@ -847,6 +848,25 @@ async def _generate_cross_channel_summary(ctx: GatewayContext, session_id: str, 
 _APPROVAL_RE = re.compile(r"^(approve|deny)\s+([0-9a-f-]{8,})\s*$", re.IGNORECASE)
 # 2026-10-08: Jordan's answer to a safety-guard confirmation request (nova_safety_guards.request_confirmation).
 _CONFIRM_RE = re.compile(r"^confirm\s+#?(\d{1,12})\s*$", re.IGNORECASE)
+# 2026-11-30: "wopr …" = a board-game turn against Nova (GTNW Chess engines on the Studio). Matched on the LAST line so
+# a Slack thread's context prefix doesn't hide it.
+_WOPR_RE = re.compile(r"(?:^|\n)\s*(wopr\b[^\n]*)\s*\Z", re.IGNORECASE)
+WOPR_URL = os.environ.get("NOVA_WOPR_URL", "http://192.168.1.6:18797/wopr")
+
+
+async def _wopr_turn(ctx, text: str, session_id: str, person: str | None, meta: dict | None) -> str:
+    """Deterministic: the move goes to nova_wopr_games.py verbatim; the LLM never sees or rewrites it."""
+    meta = meta or {}
+    venue = meta.get("slack_channel") or (session_id or "chat").split(":")[0]
+    payload = {"person": person or _default_person(session_id) or "unknown", "venue": venue, "text": text,
+               "slack_channel": meta.get("slack_channel", ""), "slack_thread": meta.get("slack_thread", "")}
+    try:
+        r = await ctx.http.post(WOPR_URL, json=payload, timeout=60)
+        return r.json().get("reply") or "WOPR returned nothing."
+    except Exception as e:
+        log.warning(f"wopr turn failed: {type(e).__name__}: {e}")
+        return "WOPR is offline right now (the game service on the Studio didn't answer). Your game is saved."
+
 
 
 def session_id(channel: str, channel_id: str) -> str:
@@ -1544,6 +1564,9 @@ async def run_agent(ctx: GatewayContext, message: str, session_id: str,
             asyncio.create_task(_remember_exchange(ctx, session_id, "dials", message, reply,
                                                    trace_id=trace_id, person=who, meta=meta))
         return reply
+    wm = _WOPR_RE.search(message or "")
+    if wm:
+        return await _wopr_turn(ctx, wm.group(1), session_id, person, meta)
     # Execute with timeout and error boundary
     try:
         response = await asyncio.wait_for(

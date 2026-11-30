@@ -718,10 +718,19 @@ def _other(side: str) -> str:
     return "black" if side == "white" else "white"
 
 
+def is_board_game(s: dict) -> bool:
+    """GTNW Chess 1.3+: the Board Games window (checkers, Go, Conquest…) records under game 'gtnwchess' too, with
+    summary.variant set. Those are NOT chess: no PGN/sides, so they take the generic column path."""
+    summ = s.get("summary")
+    return isinstance(summ, dict) and bool(summ.get("variant"))
+
+
 def chess_lm_side(s: dict) -> str | None:
     """Which colour Little Mister played: the side with account 'default'; in a session from his Mac the local
     human (hot-seat: the side named for him, else summary.you, else White); in a session from another account's
     Mac, the remote human. None = he didn't play (e.g. Amy vs Nova on her Mac)."""
+    if is_board_game(s):
+        return None
     summ = s.get("summary") if isinstance(s.get("summary"), dict) else {}
     pl = _players(summ)
     acct = [sd for sd in SIDES if pl[sd].get("account") == LM_ACCOUNT]
@@ -1048,12 +1057,18 @@ def build_facts(s: dict, events: list[dict], history: list[dict], cfg: dict, con
         s = {**s, "outcome": chess_result(s, roles["lm"]),
              "score": (an.get(roles["lm"]) or {}).get("accuracy") if isinstance(an.get(roles["lm"]), dict) else None,
              "summary": {k: summ.get(k) for k in ("result", "termination", "moves", "plies") if summ.get(k) is not None}}
+    board = is_board_game(s)
+    if board:   # the move indices and dice seed are replay data, not story
+        s = {**s, "summary": {k: v for k, v in s["summary"].items() if k not in ("history", "seed")}}
     mins = duration_minutes(s)
     ended = _parse(s.get("ended_at") or s.get("last_seen_at")) or _now()
     facts = {
         "player": "Little Mister",
-        "game": game_name(s["game"], s["client"]),
-        "what_the_game_is": GAME_ABOUT.get(s["game"], ""),
+        "game": game_name(s["game"], s["client"]) + (f" — {s['summary'].get('title') or s['summary']['variant']}" if board else ""),
+        "what_the_game_is": (f"{s['summary'].get('title') or s['summary']['variant']} in GTNW Chess's Board Games window "
+                             "(a WOPR-skinned arcade of classic board games: BLUE FORCE vs RED FORCE and more, against "
+                             "Nova's AI at Easy/Medium/Hard/Nova or other people); not chess") if board
+                            else GAME_ABOUT.get(s["game"], ""),
         "platform": platform_name(s["client"]),
         "date_played": str(ended.astimezone(ZoneInfo("America/Los_Angeles")).date()),   # UTC rolled 9 PM games to tomorrow
         "session_minutes": round(mins, 1),

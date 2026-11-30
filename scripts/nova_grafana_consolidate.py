@@ -26,7 +26,7 @@ PAGES = [   # (uid, title, default range, [source uids in order])
       "nova-signal-health", "nova-notifications-incidents"]),
     ("nova-home", "Home", "now-24h",
      ["nova-home-overview", "nova-home-sensors", "nova-home-environment", "nova-home-sensors-ha", "homekit-sensors",
-      "zigbee-mesh", "garden-air", "nova-fridge", "home-devices", "homekit-outlets", "hue-lights"]),
+      "zigbee-mesh", "garden-air", "nova-fridge", "home-devices", "homekit-outlets", "hue-lights", "wopr-standings"]),
     ("nova-energy", "Energy & Power", "now-7d",
      ["nova-kwh", "smart-plugs-power", "laundry-room", "poe-power"]),
     ("nova-net", "Network", "now-24h",

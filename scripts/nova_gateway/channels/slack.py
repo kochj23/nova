@@ -384,7 +384,7 @@ async def _slack_handle_event(ctx: GatewayContext, event: dict, bot_user_id: str
                 response = await run_agent(ctx, agent_text, sid, agent_id, trace_id=trace_id,
                                            person=_person_of(event),
                                            meta={"slack_ts": event.get("ts"), "slack_user": event.get("user"),
-                                                 "slack_channel": channel})
+                                                 "slack_channel": channel, "slack_thread": thread_ts})
                 if not response or not response.strip():
                     log.warning(f"Slack: agent returned empty response for: {text[:60]}")
                     response = "I'm thinking about that but came up empty. Can you rephrase?"
