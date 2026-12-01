@@ -126,7 +126,7 @@ GAME_NAMES = {
     ("mush", "web"): "the Nova MUSH",
     ("stuntdriver", "mac"): "Stunt Driver",
     ("casting", "mac"): "Casting Director (Nova edition)",
-    ("gtnwchess", "mac"): "GTNW Chess",
+    ("gtnwchess", "mac"): "GTNW Games",
 }
 GAME_ABOUT = {
     "gtnw": "a Cold War presidential strategy simulator: you are President, run diplomacy, budgets, covert ops, "
@@ -150,9 +150,12 @@ GAME_ABOUT = {
                "Casting Agent and Director's stances and the odds a casting works), overrule (he cast over their "
                "objections), crisis / crisis_choice (a mid-shoot crisis and what he did), released (cast, score, "
                "box office)",
-    "gtnwchess": "a native Mac chess game with a GTNW skin: Solar vs Void robot factions on a standard board, played "
-                 "against Nova's engine at a chosen level, hot-seat on one Mac, or over the network Mac to Mac; every "
-                 "game is analysed by Stockfish afterwards (accuracy, blunders, mistakes, the decisive moment)",
+    "gtnwchess": "GTNW Games (formerly GTNW Chess), a native Mac games collection that opens on a WOPR-style green "
+                 "terminal listing the games from WarGames: chess with Solar vs Void robot factions (analysed by "
+                 "Stockfish afterwards: accuracy, blunders, the decisive moment), plus board and card games (checkers, "
+                 "Go, backgammon, Battleship, Global Conquest, poker, blackjack, hearts, gin rummy, bridge and more) "
+                 "with robot armies and capture battles; played against Nova's AI at a chosen level, hot-seat, or Mac "
+                 "to Mac over the network",
 }
 
 
@@ -1065,7 +1068,7 @@ def build_facts(s: dict, events: list[dict], history: list[dict], cfg: dict, con
     facts = {
         "player": "Little Mister",
         "game": game_name(s["game"], s["client"]) + (f" — {s['summary'].get('title') or s['summary']['variant']}" if board else ""),
-        "what_the_game_is": (f"{s['summary'].get('title') or s['summary']['variant']} in GTNW Chess's Board Games window "
+        "what_the_game_is": (f"{s['summary'].get('title') or s['summary']['variant']} in GTNW Games (the Board Games window) "
                              "(a WOPR-skinned arcade of classic board games: BLUE FORCE vs RED FORCE and more, against "
                              "Nova's AI at Easy/Medium/Hard/Nova or other people); not chess") if board
                             else GAME_ABOUT.get(s["game"], ""),

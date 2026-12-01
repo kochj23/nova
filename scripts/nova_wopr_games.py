@@ -36,7 +36,11 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(os.environ.get("NOVA_WOPR_PORT", "18797"))
-APP = os.environ.get("NOVA_WOPR_APP", "/Applications/GTNW Chess.app/Contents/MacOS/GTNW Chess")
+# GTNW Games 2.0 (renamed from GTNW Chess); the old path is the fallback until every Mac has 2.0.
+APP = os.environ.get("NOVA_WOPR_APP") or next(
+    (p for p in ("/Applications/GTNW Games.app/Contents/MacOS/GTNW Games",
+                 "/Applications/GTNW Chess.app/Contents/MacOS/GTNW Chess") if os.path.exists(p)),
+    "/Applications/GTNW Games.app/Contents/MacOS/GTNW Games")
 # Only the gateway nodes (and this host) may call in; nothing here is secret, but moves are someone's game.
 ALLOWED = {"127.0.0.1", "::1", "192.168.1.2", "192.168.1.6", "192.168.1.250"}
 LIST_MAX = 18
@@ -60,6 +64,14 @@ GAMES = {
     "backgammon": ("backgammon", "Backgammon", [2]),
     "go": ("go", "Go 9×9", [2]),
     "conquest": ("conquest", "Global Conquest", [2, 3, 4]), "global conquest": ("conquest", "Global Conquest", [2, 3, 4]),
+    "blackjack": ("blackjack", "Black Jack", [2]), "black jack": ("blackjack", "Black Jack", [2]),
+    "poker": ("poker", "Texas Hold'em", [2, 3, 4, 5, 6]), "holdem": ("poker", "Texas Hold'em", [2, 3, 4, 5, 6]),
+    "texas holdem": ("poker", "Texas Hold'em", [2, 3, 4, 5, 6]),
+    "tic tac toe": ("ticTacToe", "Tic-Tac-Toe", [2]), "tictactoe": ("ticTacToe", "Tic-Tac-Toe", [2]),
+    "noughts and crosses": ("ticTacToe", "Tic-Tac-Toe", [2]),
+    "hearts": ("hearts", "Hearts", [4]),
+    "gin rummy": ("ginRummy", "Gin Rummy", [2]), "gin": ("ginRummy", "Gin Rummy", [2]),
+    "bridge": ("bridge", "Bridge", [4]), "contract bridge": ("bridge", "Bridge", [4]),
 }
 LEVELS = {"easy": 0, "medium": 1, "hard": 2, "nova": 3}
 LEVEL_NAMES = ["Easy", "Medium", "Hard", "Nova"]
@@ -68,7 +80,8 @@ HELP = ("*WOPR: SHALL WE PLAY A GAME?*\n"
         "`wopr play <game> [easy|medium|hard|nova] [black]` starts one; then `wopr <move>` "
         "(or `wopr #3` for the 3rd move in the list), `wopr moves`, `wopr board`, `wopr resign`.\n"
         "Games: chess, checkers, reversi, connect four, chinese checkers (2/3/4/6), gomoku, hex, dots and boxes, "
-        "morris, mancala, battleship, backgammon, go, conquest (2/3/4).")
+        "morris, mancala, battleship, backgammon, go, conquest (2/3/4), blackjack, poker (2-6), tic tac toe, "
+        "hearts, gin rummy, bridge. Card games show only your own hand.")
 
 
 # ---------------------------------------------------------------- parsing (pure)
@@ -99,7 +112,9 @@ def parse(text: str) -> tuple[str, dict]:
         kind, title, opts = GAMES[game]
         if players not in opts:
             players = opts[0] if 2 not in opts else 2
-        return "play", {"kind": kind, "title": title, "level": level, "human": 1 if second else 0, "players": players}
+        # Blackjack's seat 1 is the house: you always play the hand.
+        return "play", {"kind": kind, "title": title, "level": level,
+                        "human": 1 if second and kind != "blackjack" else 0, "players": players}
     return "move", {"move": t}
 
 
@@ -287,6 +302,12 @@ def selftest():
     assert a["kind"] == "nineMensMorris" and a["level"] == 0, a
     c, a = parse("wopr play conquest 5")
     assert a["players"] == 2, a  # 5 isn't offered -> 2
+    c, a = parse("wopr play hearts nova")
+    assert a["kind"] == "hearts" and a["players"] == 4 and a["level"] == 3, a
+    c, a = parse("wopr play blackjack second")
+    assert a["kind"] == "blackjack" and a["human"] == 0, a
+    c, a = parse("wopr play gin rummy hard")
+    assert a["kind"] == "ginRummy", a
     assert parse("wopr c3-d4") == ("move", {"move": "c3-d4"})
     assert parse("wopr: #3") == ("move", {"move": "#3"})
     assert parse("wopr play tiddlywinks")[0] == "error"
