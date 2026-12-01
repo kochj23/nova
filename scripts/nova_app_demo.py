@@ -63,7 +63,13 @@ def osa(s):
 
 
 def windows():
+    """ScreenCaptureKit window list (ids winrec can record). NOT during a recording: it interrupts the stream."""
     return [l.split("\t") for l in subprocess.run([str(g.WINREC), "list"], capture_output=True, text=True).stdout.splitlines()]
+
+
+def onscreen():
+    """On-screen windows via CGWindowList (appdemo/bin/wlist): safe while winrec is recording."""
+    return [l.split("\t") for l in subprocess.run([f"{G}/appdemo/bin/wlist"], capture_output=True, text=True).stdout.splitlines()]
 
 
 class PromptOnScreen(Exception):
@@ -77,9 +83,10 @@ class Tour:
 
     def __init__(self, slug, proc):
         self.slug, self.proc, self.wid, self.rec, self.t0, self.marks = slug, proc, None, None, None, []
+        import atexit; atexit.register(self.stop)   # a tour that dies still finalises its recording
 
     def guard(self):
-        bad = [w for w in windows() if len(w) >= 5 and "onscreen=true" in w[4] and
+        bad = [w for w in onscreen() if len(w) >= 5 and "onscreen=true" in w[4] and
                (w[1] in ("SecurityAgent", "UserNotificationCenter", "coreautha", "universalAccessAuthWarn")
                 or re.search(r"(?i)password|keychain|allow .*access|would like to", w[2]))]
         if bad:
@@ -99,25 +106,46 @@ class Tour:
             if rows:
                 self.wid = int(max(rows, key=lambda w: int(w[3].split("x")[0]) * int(w[3].split("x")[1]))[0])
                 return self.wid
+            self.activate()   # a full-screen Terminal Space in front puts every other window offscreen
             time.sleep(1)
         raise SystemExit(f"no window for {self.proc}")
 
     def activate(self):
-        osa(f'tell application "System Events" to set frontmost of process "{self.proc}" to true')
-        time.sleep(0.25)
+        r = osa(f'tell application "System Events" to get frontmost of process "{self.proc}"')
+        if "true" not in r.stdout:
+            osa(f'tell application "System Events" to set frontmost of process "{self.proc}" to true')
+            time.sleep(1.2)      # Space switch animation
+        time.sleep(0.15)
+
+    def main_index(self):
+        """AppleScript index of the app's largest window (window 1 can be a helper panel or popup)."""
+        r = osa(f'tell application "System Events" to tell process "{self.proc}" to get size of every window')
+        v = [int(x) for x in re.findall(r"-?\d+", r.stdout)]
+        sz = [v[i] * v[i + 1] for i in range(0, len(v) - 1, 2)]
+        return (sz.index(max(sz)) + 1) if sz else 1
 
     def place(self, w=None, h=None):
         self.activate()
         w, h = w or self.WW, h or self.WH
-        osa(f'tell application "System Events" to tell process "{self.proc}" to set position of window 1 to {{{self.X}, {self.Y}}}')
-        osa(f'tell application "System Events" to tell process "{self.proc}" to set size of window 1 to {{{w}, {h}}}')
+        i = self.main_index()
+        if "true" in osa(f'tell application "System Events" to tell process "{self.proc}" to get value of attribute "AXFullScreen" of window {i}').stdout:
+            osa(f'tell application "System Events" to tell process "{self.proc}" to set value of attribute "AXFullScreen" of window {i} to false')
+            time.sleep(2.5); i = self.main_index()
+        osa(f'tell application "System Events" to tell process "{self.proc}" to set position of window {i} to {{{self.X}, {self.Y}}}')
+        osa(f'tell application "System Events" to tell process "{self.proc}" to set size of window {i} to {{{w}, {h}}}')
         time.sleep(0.8)
         self.wait_window(5)
 
     def frame(self):
-        r = osa(f'tell application "System Events" to tell process "{self.proc}" to get {{position, size}} of window 1')
+        """Position + size of the app's LARGEST window (window 1 can be an AutoFill / suggestion popup)."""
+        r = osa(f'tell application "System Events" to tell process "{self.proc}" to get {{position, size}} of every window')
         v = [int(x) for x in re.findall(r"-?\d+", r.stdout)]
-        return v if len(v) == 4 else [self.X, self.Y, self.WW, self.WH]
+        ws = [v[i:i + 4] for i in range(0, len(v) - len(v) % 4, 4)]
+        if not ws:
+            return [self.X, self.Y, self.WW, self.WH]
+        # AppleScript returns {{pos1, pos2..}, {size1, size2..}}: positions first, then sizes
+        n = len(v) // 4; pos = [v[2 * i:2 * i + 2] for i in range(n)]; siz = [v[2 * n + 2 * i:2 * n + 2 * i + 2] for i in range(n)]
+        return max((p + q for p, q in zip(pos, siz)), key=lambda f: f[2] * f[3])
 
     def shot(self, name="s"):
         p = f"{G}/rec/{self.slug}.{name}.png"
@@ -198,7 +226,7 @@ class Tour:
     def start(self):
         self.guard()
         out = REC / f"{self.slug}.mov"
-        subprocess.Popen(["caffeinate", "-d", "-t", "600"])
+        self.caf = subprocess.Popen(["caffeinate", "-d", "-t", "900"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.rec = subprocess.Popen([str(g.WINREC), str(self.wid), str(out), str(g.FPS)], stdout=subprocess.PIPE, text=True)
         ev = threading.Event()
 
@@ -219,17 +247,21 @@ class Tour:
     def wait(self, s):
         end = time.time() + s
         while time.time() < end:
-            self.guard(); time.sleep(min(1.0, end - time.time()))
+            self.guard(); time.sleep(max(0.0, min(1.0, end - time.time())))
 
     def stop(self):
-        if self.rec and self.rec.poll() is None:
+        if not self.rec:
+            return
+        if self.rec.poll() is None:
             self.rec.send_signal(signal.SIGINT)
             try:
                 self.rec.wait(30)
             except subprocess.TimeoutExpired:
                 self.rec.kill()
+        if getattr(self, "caf", None):
+            self.caf.terminate()
         g.save_meta(self.slug, rec_seconds=g.dur(REC / f"{self.slug}.mov"), marks=self.marks)
-        log(f"stopped: {g.dur(REC / f'{self.slug}.mov'):.1f}s")
+        log(f"stopped: {g.dur(REC / f'{self.slug}.mov'):.1f}s"); self.rec = None
 
     def quit(self):
         osa(f'tell application "System Events" to tell process "{self.proc}" to set frontmost to true')
@@ -292,6 +324,7 @@ def cmd_render(a):
     work = WORK / f"{a.slug}-{KIND}"; work.mkdir(parents=True, exist_ok=True)
     mov = m["mov"]; total = m.get("rec_seconds") or g.dur(mov)
     segs = [tuple(x) for x in S.get("cut") or [(0.0, total, 1.0)]]
+    g.LEXICON = g.LEXICON + [tuple(x) for x in S.get("lexicon", [])] + [(r"\bAI\b", "A I"), (r"\bOllama\b", "Oh-llama")]
     wavs, q = g.voice(a.slug, KIND, beats)
     lens = [g.dur(w) for w in wavs]
     title, end = work / "title.png", work / "end.png"
@@ -363,7 +396,8 @@ def thumb(slug, S, m, path):
 
 # ── gate ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-DENY = [r"\bjordan\b", r"\bkoch\b", r"kochj", r"little\s*mister", r"\bamy\b", r"mccain", r"jason\s*cox", r"\btatum\b",
+# kochj23 (the public GitHub handle on the end card / repo URL) is allowed; any other "kochj" is a home path or login
+DENY = [r"\bjordan\b", r"\bkoch\b", r"kochj(?!23\b)", r"little\s*mister", r"\bamy\b", r"mccain", r"jason\s*cox", r"\btatum\b",
         r"\bduane\b", r"\bramos\b", r"abundio", r"burbank", r"digitalnoise", r"disney", r"twdc", r"open\s*claw",
         r"nova-core", r"mac-studio", r"/users/", r"~/", r"/volumes/", r"gmail\.com", r"icloud\.com", r"\bnas\b",
         r"synology", r"\bjira\b.*\.(atlassian|net|com)", r"atlassian\.net", r"\bsk-[a-z0-9]{8}", r"ghp_[a-z0-9]{8}",
@@ -372,7 +406,9 @@ IP_RX = re.compile(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b")
 MAC_RX = re.compile(r"\b[0-9a-f]{2}([:-])[0-9a-f]{2}(\1[0-9a-f]{2}){4}\b", re.I)
 MAIL_RX = re.compile(r"[\w.+-]+@([\w-]+\.)+[a-z]{2,}", re.I)
 SAFE_IP = ("127.", "0.0.0.0", "192.0.2.", "198.51.100.", "203.0.113.", "45.33.32.156", "255.255.255.")
-SAFE_MAIL = re.compile(r"@(?:[\w-]+\.)*example\.(?:com|org|net)$|@example$", re.I)
+SAFE_MAIL = re.compile(r"@(?:[\w-]+\.)*example\.(?:com|org|net)$|@example$"
+                       r"|@(?:[\w-]+\.)+ex(?:a(?:m(?:p(?:le?)?)?)?)?$|@(?:[\w-]+\.)*example\.(?:c|co|o|or|n|ne)$", re.I)
+# ^ the second line: synthetic example.* addresses cut short by a UI ellipsis ("alex@northwind.exa...")
 
 
 def leaks(text, allow=()):
