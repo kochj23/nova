@@ -81,7 +81,8 @@ class Tour:
     action first checks for one and raises PromptOnScreen (the tour stops, the app is reported and skipped)."""
     X, Y, WW, WH = 110, 60, 1700, 984      # 984 pt tall: minus the 28 pt top cut it is 16:9
 
-    def __init__(self, slug, proc, owner=None):
+    def __init__(self, slug, proc, owner=None, app_mode=False):
+        self.app_mode = app_mode            # winrec WINREC_APP=1: this app's windows only (sheets show), cropped to the main window
         self.owner = owner or proc          # window owner name (winrec list), when it differs from the process name
         self.slug, self.proc, self.wid, self.rec, self.t0, self.marks = slug, proc, None, None, None, []
         import atexit; atexit.register(self.stop)   # a tour that dies still finalises its recording
@@ -177,11 +178,23 @@ class Tour:
         p = f"{G}/rec/{self.slug}.find.png"
         subprocess.run(["screencapture", "-x", f"-R{x0},{y0},{w},{h}", p], capture_output=True, timeout=20)
         j = json.loads(subprocess.run([f"{G}/tools/ocr/ocr", p], capture_output=True, text=True).stdout or '{"lines":[]}')
+        if not j["lines"]:   # 2026-12-01: under heavy GPU load (ComfyUI) Vision returned nothing for full 2x grabs; a 1x copy works
+            subprocess.run(["sips", "-Z", str(int(w)), p, "--out", p], capture_output=True)
+            j = json.loads(subprocess.run([f"{G}/tools/ocr/ocr", p], capture_output=True, text=True).stdout or '{"lines":[]}')
         out = []
         for t, x, y, bw, bh in j["lines"]:
             if re.search(rx, t) and (not region or (region[0] <= x <= region[2] and region[1] <= y <= region[3])):
                 out.append((x0 + (x + bw / 2) * w, y0 + (y + bh / 2) * h, t))
         return out
+
+    def find_rect(self, rx, rx0, ry0, rw, rh):
+        """OCR only a window-relative rectangle (small labels such as truncated 'In...' buttons that whole-window OCR
+        misses) -> screen points of matching line centres."""
+        self.activate(); x0, y0, _, _ = self.frame()
+        p = f"{G}/rec/{self.slug}.rect.png"
+        subprocess.run(["screencapture", "-x", f"-R{x0 + rx0},{y0 + ry0},{rw},{rh}", p], capture_output=True, timeout=20)
+        j = json.loads(subprocess.run([f"{G}/tools/ocr/ocr", p], capture_output=True, text=True).stdout or '{"lines":[]}')
+        return [(x0 + rx0 + (x + bw / 2) * rw, y0 + ry0 + (y + bh / 2) * rh, t) for t, x, y, bw, bh in j["lines"] if re.search(rx, t)]
 
     def click_text(self, rx, nth=0, region=None, wait=8):
         end = time.time() + wait
@@ -205,6 +218,12 @@ class Tour:
     def move(self, rx, ry):
         x0, y0, _, _ = self.frame()
         subprocess.run([f"{G}/atest/click", "move", str(int(x0 + rx)), str(int(y0 + ry))])
+
+    def drag(self, *rpts):
+        """Window-relative drag through (rx, ry) points (mask painting etc.)."""
+        self.guard(); self.activate(); x0, y0, _, _ = self.frame()
+        subprocess.run([f"{G}/atest/click", "drag", *[str(int(v + (x0 if i % 2 == 0 else y0))) for i, v in enumerate(rpts)]])
+        time.sleep(0.3)
 
     def scroll(self, rx, ry, dy):
         self.guard(); self.activate(); x0, y0, _, _ = self.frame()
@@ -237,7 +256,8 @@ class Tour:
         self.guard()
         out = REC / f"{self.slug}.mov"
         self.caf = subprocess.Popen(["caffeinate", "-d", "-t", "900"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.rec = subprocess.Popen([str(g.WINREC), str(self.wid), str(out), str(g.FPS)], stdout=subprocess.PIPE, text=True)
+        self.rec = subprocess.Popen([str(g.WINREC), str(self.wid), str(out), str(g.FPS)], stdout=subprocess.PIPE, text=True,
+                                    env={**os.environ, **({"WINREC_APP": "1"} if self.app_mode else {})})
         ev = threading.Event()
 
         def rd():
