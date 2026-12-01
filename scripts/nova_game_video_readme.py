@@ -29,11 +29,11 @@ def _thumb(vid, t, width=360):
             f'width="{width}" alt="{t.replace(chr(34), "")}"></a>')
 
 
-def section(slugs, intro_text=None):
+def section(slugs, intro_text=None, heading="Watch it play itself"):
     """Per slug: an `intro` video -> one big thumbnail; highlights/full pairs (the LLM games) -> a two-column row as
     before; `gtnwgames-<game>` highlight cuts (GTNW Games board/card games) -> one grid, COLS per row, game name first."""
     c = psycopg2.connect("host=localhost dbname=nova_ops user=kochj"); cur = c.cursor()
-    lines = [START, "## Watch it play itself", "",
+    lines = [START, f"## {heading}", "",
              intro_text or "AI versus AI, narrated by Nova (an AI voice). Two local models play each other; the narration "
              "is written from the game's own record of what happened.", ""]
     grid = []
@@ -43,7 +43,7 @@ def section(slugs, intro_text=None):
         rows = cur.fetchall()
         if not rows:
             sys.exit(f"no uploaded videos for {slug}")
-        if rows[0][0] == "intro":
+        if rows[0][0] in ("intro", "app-demo"):   # one big thumbnail (nova_app_demo.py: "See it in action")
             _, t, vid = rows[0]
             lines += [f"**[{t}](https://www.youtube.com/watch?v={vid})**", "", _thumb(vid, t, 640), ""]
             continue
@@ -74,10 +74,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--readme", required=True); ap.add_argument("--slugs", nargs="+", required=True)
     ap.add_argument("--intro-text", help="the paragraph under the heading")
+    ap.add_argument("--heading", default="Watch it play itself")
     ap.add_argument("--before-regex", help="insert before the first line matching this (e.g. '^## ')")
     a = ap.parse_args()
     p = Path(a.readme); txt = p.read_text()
-    sec = section(a.slugs, a.intro_text)
+    sec = section(a.slugs, a.intro_text, a.heading)
     if START in txt:
         txt = re.sub(re.escape(START) + r".*?" + re.escape(END) + r"\n?", sec, txt, flags=re.S)
     else:
