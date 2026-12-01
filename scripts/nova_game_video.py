@@ -75,6 +75,45 @@ GAMES = {   # key -> display name, Games DB (game, client), GitHub repo, one-lin
 }
 
 
+# GTNW Games 2.0 (formerly GTNW Chess): the board/card games of the "WOPR BOARD GAMES" window. No language model
+# plays them: every seat is the game's own engine (Easy/Medium/Hard/Nova); `--arcade-watch` seats it at Medium.
+# Games DB: game 'gtnwchess', client 'mac', events bg_start / bg_move (detail: ply, seat, seatName, move, by).
+GTNW_GAMES_REPO = "https://github.com/kochj23/GTNWGames"
+BG = {   # BoardGameKind raw value -> (title, rules blurb, score noun)
+    "checkers": ("Checkers", "Diagonal moves, captures are mandatory, chain multi-jumps, reach the far row to crown a king.", "pieces"),
+    "reversi": ("Reversi", "Place a disc to outflank a line of the enemy's; everything you trap flips. Most discs wins.", "discs"),
+    "connectFour": ("Connect Four", "Drop discs into columns. Four in a row, any direction, wins.", "discs"),
+    "chineseCheckers": ("Chinese Checkers", "Race all ten marbles into the opposite point of the star. Step, or chain hops over any marble.", "pieces"),
+    "gomoku": ("Gomoku", "Place stones on the intersections. Five or more in a row, in any direction, wins.", "stones"),
+    "hex": ("Hex", "Place a stone on any empty hexagon. Blue joins top to bottom, Red joins left to right. The board always fills to one winner.", "stones"),
+    "dotsAndBoxes": ("Dots and Boxes", "Take turns drawing a line between two dots. Close the fourth side of a box to claim it and move again. Most boxes wins.", "boxes"),
+    "nineMensMorris": ("Nine Men's Morris", "Place your nine men, then slide them along the lines; three in a row (a mill) removes an enemy man. Down to two men, or unable to move, you lose.", "men"),
+    "mancala": ("Mancala", "Scoop up a pit and sow its seeds one by one; end in your store to go again, end in your own empty pit to capture the pit opposite. Most seeds in store wins.", "seeds in store"),
+    "backgammon": ("Backgammon", "Roll, then move your checkers by the dice; hit lone enemy checkers to send them back, bring all fifteen home, then bear them off first.", "borne off"),
+    "go": ("Go", "9 by 9 Go: place stones to surround territory; a group with no liberties is captured; stones plus surrounded points win, White (Red Force) gets 7.5 komi.", "points"),
+    "battleship": ("Battleship", "Each fleet is hidden; take turns firing at a square; sink every enemy ship first.", "ships sunk"),
+    "conquest": ("Global Conquest", "A Risk-style war game: reinforce, roll dice to attack neighbouring sectors, then fortify; hold a whole theatre for bonus armies. Conquer every sector to win.", "sectors"),
+    "blackjack": ("Blackjack", "Bet, then hit or stand to get closer to 21 than the dealer without going over; double, split, blackjack pays 3 to 2. Finish ten hands above 1,000 chips to win.", "chips"),
+    "poker": ("Poker", "Texas Hold'em: two hidden cards each and five shared. Bet, call, raise or fold through four rounds; the best five-card hand takes the pot. Blinds rise every 10 hands; the last player with chips wins.", "chips"),
+    "ticTacToe": ("Tic-Tac-Toe", "Three in a row, across, down or diagonally, wins. A full board is a draw.", "marks"),
+    "hearts": ("Hearts", "Pass three cards, follow suit and duck tricks: each heart is a point and the queen of spades is 13, unless you take them all and shoot the moon. At 100 the LOWEST score wins.", "points (low wins)"),
+    "ginRummy": ("Gin Rummy", "Draw and discard to build sets and runs; knock with 10 or less deadwood (0 is gin). The lower deadwood scores the difference; first to 100 wins.", "points"),
+    "bridge": ("Bridge", "Partners (Blue and Amber versus Red and Green) bid for a contract, then the declarer plays both hands, dummy face up, to make the tricks promised. Four Chicago deals; more points wins.", "points"),
+}
+GAMES["gtnwgames"] = ("GTNW Games", ("gtnwchess", "mac"), GTNW_GAMES_REPO,
+                      "GTNW Games, a free macOS games collection behind a WOPR-style terminal: chess, 19 board and card "
+                      "games, and 3D robot battles.")
+for _k, (_t, _b, _n) in BG.items():
+    GAMES[f"gtnwgames-{_k}"] = (_t, ("gtnwchess", "mac"), GTNW_GAMES_REPO,
+                                f"{_t}, one of the games in GTNW Games, a free macOS games collection behind a WOPR-style "
+                                f"terminal, with 3D robot battles on the board. Rules: {_b}")
+
+
+def is_engine(game_key):
+    """No language model plays: the game's own engine on every seat."""
+    return game_key.startswith("gtnwgames")
+
+
 PRIVATE_REPOS = {"https://github.com/kochj23/CarTest", "https://github.com/kochj23/StuntDriver",
                  "https://github.com/kochj23/nova-games"}   # 2026-11-12: never call these open source
 
@@ -185,8 +224,111 @@ def thin(tl, cap=260):
     return head + [mid[int(i * step)] for i in range(cap - 160)] + tail
 
 
+ARCADE_OCR = ROOT / "tools" / "ocr" / "ocr"   # Vision text recognition (ocr.swift next to it)
+
+
+def arcade_screen(mov, every=2.0):
+    """What the WOPR BOARD GAMES window showed, read off the recording: the header status line (hand results, pots,
+    WINS) and the score bar, every `every` seconds. -> [(t, status, scores)]."""
+    fr = WORK / f"ocr-{Path(mov).stem}"; fr.mkdir(exist_ok=True)
+    for old in fr.glob("*.png"):
+        old.unlink()
+    ff("-i", mov, "-vf", f"fps=1/{every}", fr / "f%05d.png")   # native (Retina) size: at half size Vision read 16 as 46
+    out = []
+    files = sorted(fr.glob("f*.png"))
+    for i in range(0, len(files), 200):
+        res = subprocess.run([str(ARCADE_OCR), *map(str, files[i:i + 200])], capture_output=True, text=True).stdout
+        for line in res.splitlines():
+            j = json.loads(line); n = int(Path(j["file"]).stem[1:])
+            L = j["lines"]
+            status = " ".join(t for t, x, y, w, h in sorted(L, key=lambda q: q[1])
+                              if y < 0.11 and 0.40 < x < 0.80 and "DEFCON" not in t)
+            status = re.sub(r"\s*[·•:]?\s*WOPR COMPUTING\W*$", "", status.strip())
+            if re.fullmatch(r"[A-Z ]+FORCE:?|[A-Z ]+ TO MOVE\.?", status):
+                status = ""
+            score = " ".join(t for t, x, y, w, h in sorted(L, key=lambda q: q[1]) if y > 0.90 and 0.45 < x < 0.80
+                             and not re.search(r"UNDO|ASK|COMMENT|NOVA", t))
+            out.append(((n - 1) * every, status.strip(), score.strip()))
+    return sorted(out)
+
+
+def bg_facts(a, m):
+    """Fact sheet for a GTNW Games board/card game: the session(s) from the Games DB (moves, result, scores) plus what
+    the window showed (status line, score bar) read off the recording. --final JSON merges hand-checked facts."""
+    import nova_game_report as r
+    raw = a.game.split("-", 1)[1]; title, blurb, noun = BG[raw]
+    t0 = m["rec_start"]
+    tl, sessions = [], []
+    if a.session and a.session != "none":
+        c = r.games_connect(dict(r.DEFAULTS)); cur = c.cursor()
+        for sid in a.session.split(","):
+            s = r.fetch_candidates(cur, dict(r.DEFAULTS), only=sid)[0]
+            cur.execute("SELECT seq, ts, kind, detail FROM play.events WHERE session_id=%s ORDER BY seq", (sid,))
+            for seq, ts, kind, d in cur.fetchall():
+                d = d or {}
+                if kind == "bg_move":
+                    tl.append({"t": round(ts.timestamp() - t0, 1), "kind": "move", "ply": d.get("ply"),
+                               "by": str(d.get("seatName") or "").title(), "move": d.get("move")})
+                elif kind == "bg_start":
+                    tl.append({"t": round(ts.timestamp() - t0, 1), "kind": "new game"})
+            summ = s.get("summary") if isinstance(s.get("summary"), dict) else {}
+            sessions.append({"finished": bool(s.get("ended_at")), "outcome": s.get("outcome"),
+                             "winner": (summ.get("winner") or "").title() or None,
+                             "total_moves": summ.get("moves") or s.get("actions"),
+                             "final_scores": {str(x.get("name", "")).title(): sc for x, sc in
+                                              zip(summ.get("seats") or [], summ.get("scores") or [])} or None})
+    n = int(m.get("players") or 2)
+    names = ["Blue Force", "Red Force", "Amber Force", "Green Force", "Violet Force", "Pink Force"][:n]
+
+    def score_text(sc):     # only a fully legible score bar (OCR reads 4 as A, 0 as E): every seat with a number
+        got = dict(re.findall(r"(Blue|Red|Amber|Green|Violet|Pink) Force\s+(-?\d{1,3}(?:,\d{3})+|-?\d+)(?![\d,.])", sc.title()))
+        if len(got) == n:
+            return ", ".join(f"{k} Force {v}" for k, v in got.items())
+        return None     # 3+ seats show bare numbers ("1,000"): OCR misreads them, so they are left out
+    first = next((e["t"] for e in tl if e["kind"] == "new game"), None)
+    prev_s = prev_c = None
+    for t, st, sc in arcade_screen(m["mov"]):
+        if first is not None and t < first:
+            continue
+        sc = score_text(sc) if sc else None
+        if st:
+            st = re.sub(r"\bSEAT (\d)\b", lambda q: names[int(q.group(1)) - 1].upper() if int(q.group(1)) <= n else q.group(0), st)
+        if st and st != prev_s:
+            tl.append({"t": t, "kind": "status line", "text": st.title()})
+        if sc and sc != prev_c:
+            tl.append({"t": t, "kind": f"score ({noun})", "text": sc})
+        prev_s, prev_c = st or prev_s, sc or prev_c
+    tl.sort(key=lambda x: x["t"])
+    tl = [e for e in tl if e["t"] >= -2]
+    level = m.get("level") or "Medium"
+    facts = {"report": "ai_vs_ai", "game": f"{title} in GTNW Games (macOS)", "what_the_game_is": blurb,
+             "how_it_is_played": f"No human and no language model: every seat is the game's own built-in engine (the "
+                                 f"WOPR), set to {level}. Nova did not choose any move; she only narrates.",
+             "players": n, "matchup": [{"who": x, "control": f"WOPR engine, {level}"} for x in names],
+             "matchup_title": a.display or " vs ".join(names), "score_noun": noun,
+             "games": sessions}
+    if len(sessions) == 1:
+        facts.update({k: v for k, v in sessions[0].items() if v is not None})
+    if a.final:
+        facts.update(json.loads(Path(a.final).read_text()))
+    if not facts.get("finished", True) or not sessions:
+        facts.setdefault("finished", False)
+        facts["note"] = "PARTIAL GAME: the recording stopped before the game ended. Say so; do not invent a result."
+    facts["timeline_note"] = "t = seconds since the recording started"
+    facts["timeline"] = thin(tl, cap=300)
+    (WORK / f"{a.slug}.facts.json").write_text(json.dumps(facts, indent=1, default=str, ensure_ascii=False))
+    times = [e["t"] for e in tl if e["t"] >= 0 and e["kind"] == "move"] or [e["t"] for e in tl if e["t"] >= 0]
+    save_meta(a.slug, session=a.session, game_key=a.game, matchup=facts["matchup_title"], action=[0, 0.06, 1, 0.94],
+              event_times=times, outcome=facts.get("winner") or facts.get("outcome"),
+              game_start_offset=max(0.0, (times[0] if times else 1.0) - 1.0),
+              game_end_offset=(max(times) + a.tail) if times else None)
+    log(f"facts: {len(tl)} timeline entries, {len(times)} moves, result {facts.get('winner') or facts.get('outcome')!r}")
+
+
 def cmd_facts(a):
     import nova_game_report as r
+    if is_engine(a.game):
+        return bg_facts(a, meta(a.slug))
     cfg = dict(r.DEFAULTS)
     m = meta(a.slug)
     c = r.games_connect(cfg); cur = c.cursor()
@@ -911,7 +1053,8 @@ def titles(game_key, matchup, kind, slug=None):
     p = WORK / f"{slug}.{kind}.beats.json"
     tl = json.loads(p.read_text()).get("titles") if slug and p.exists() else None
     if tl:                       # the script's best title (<= 55 chars, a number and tension); models go in the text
-        return tl[0].replace("<", "").replace(">", "")
+        t = f"{name}: {tl[0]}" if is_engine(game_key) and name.lower() not in tl[0].lower() else tl[0]
+        return t.replace("<", "").replace(">", "")
     t = f"AI vs AI: {name} — {matchup} ({'Highlights' if kind == 'highlights' else 'Full Game'})"
     if len(t) > 100:
         t = f"AI vs AI: {name} ({'Highlights' if kind == 'highlights' else 'Full Game'})"
@@ -925,8 +1068,13 @@ def description(game_key, matchup, kind, extra="", fast=False, slug=None):
     what = ("A highlight cut" if kind == "highlights" else
             "The whole game, start to finish" + (" (stretches where the AI is thinking are fast-forwarded and marked "
                                                  "on screen)" if fast else ""))
+    who = ("every seat played by the game's own built-in engine (no language model)" if is_engine(game_key) else
+           "both models running locally")
+    if kind == "intro":
+        return (f"{pitch}\nThe WOPR logon sequence that opens GTNW Games 2.0: an original homage, no film footage or "
+                f"audio.\n{extra}\nGitHub: {repo}\n\n{BOILERPLATE}").replace("<", "").replace(">", "")
     return (f"{name} playing itself, AI versus AI: {matchup}. {what}, narrated by Nova from the game's own record "
-            f"of what happened, both models running locally.\n\n" + ("\n".join(ch) + "\n\n" if ch else "") +
+            f"of what happened, {who}." + (" Part of GTNW Games for macOS." if is_engine(game_key) else "") + "\n\n" + ("\n".join(ch) + "\n\n" if ch else "") +
             f"{pitch}\n{extra}\nGitHub: {repo}\n\n{BOILERPLATE}\n\n{DISCLAIMER}").replace(
         "<", "").replace(">", "")
 
@@ -956,8 +1104,10 @@ def cmd_upload(a):
     if not pid:
         log(f"playlist {PLAYLIST_TITLE!r} not found — not creating one"); return 2
     md = Metadata(title=title, description=desc, privacy=PrivacyEnum[a.privacy],
-                  tags=("AI", "AI vs AI", "Nova", GAMES[game_key][0], "game AI", "local LLM", "Ollama", "indie game",
-                        *[x.strip() for x in re.split(r"\s+vs\.?\s+", matchup)]),
+                  tags=(("AI", "AI vs AI", "Nova", GAMES[game_key][0], "GTNW Games", "WOPR", "game AI", "macOS game",
+                         "board game", "indie game") if is_engine(game_key) else
+                        ("AI", "AI vs AI", "Nova", GAMES[game_key][0], "game AI", "local LLM", "Ollama", "indie game",
+                         *[x.strip() for x in re.split(r"\s+vs\.?\s+", matchup)])),
                   playlist_ids=[pid], category=CategoryEnum.GAMING, made_for_kids=False,
                   thumbnail=str(thumb) if thumb.exists() else None,
                   captions_files=[CaptionsFile(str(subs), LanguageEnum.ENGLISH)] if subs.exists() else None)
@@ -972,7 +1122,9 @@ def main():
     sp = ap.add_subparsers(dest="cmd", required=True)
     p = sp.add_parser("record"); p.add_argument("--slug", required=True); p.add_argument("--app")
     p.add_argument("--title"); p.add_argument("--window", type=int)
-    p = sp.add_parser("facts"); p.add_argument("--slug", required=True); p.add_argument("--session", required=True)
+    p = sp.add_parser("facts"); p.add_argument("--slug", required=True)
+    p.add_argument("--session", required=True, help="session id (GTNW Games: comma list, or 'none')")
+    p.add_argument("--final", help="GTNW Games: JSON file of hand-checked facts merged into the sheet")
     p.add_argument("--game", required=True, choices=sorted(GAMES))
     p.add_argument("--tail", type=float, default=8.0, help="seconds kept after the last event")
     p.add_argument("--display", help="matchup as shown in titles/cards, e.g. 'Qwen3 8B vs Gemma 3 27B'")
@@ -981,7 +1133,7 @@ def main():
     p = sp.add_parser("render"); p.add_argument("--slug", required=True)
     p.add_argument("--kind", required=True, choices=["highlights", "full", "ig"])
     p = sp.add_parser("upload"); p.add_argument("--slug", required=True)
-    p.add_argument("--kind", required=True, choices=["highlights", "full", "ig"]); p.add_argument("--title")
+    p.add_argument("--kind", required=True, choices=["highlights", "full", "ig", "intro"]); p.add_argument("--title")
     p.add_argument("--extra", default=""); p.add_argument("--dry-run", action="store_true")
     p.add_argument("--force", action="store_true")
     p.add_argument("--privacy", default="PUBLIC", choices=["PRIVATE", "UNLISTED", "PUBLIC"])
