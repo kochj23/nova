@@ -453,7 +453,8 @@ def leaks(text, allow=()):
         if all(int(x) <= 255 for x in mm.groups()) and not ip.startswith(SAFE_IP) and not any(re.search(x, ip) for x in allow):
             hits.append(ip)
     hits += [mm.group(0) for mm in MAC_RX.finditer(text) if not mm.group(0).lower().startswith(("00:00:5e", "02:00:00"))]
-    hits += [mm.group(0) for mm in MAIL_RX.finditer(text) if not SAFE_MAIL.search(mm.group(0))]
+    hits += [mm.group(0) for mm in MAIL_RX.finditer(text)
+             if not SAFE_MAIL.search(mm.group(0)) and not any(re.search(x, mm.group(0)) for x in allow)]
     return hits
 
 
