@@ -81,7 +81,8 @@ class Tour:
     action first checks for one and raises PromptOnScreen (the tour stops, the app is reported and skipped)."""
     X, Y, WW, WH = 110, 60, 1700, 984      # 984 pt tall: minus the 28 pt top cut it is 16:9
 
-    def __init__(self, slug, proc):
+    def __init__(self, slug, proc, owner=None):
+        self.owner = owner or proc          # window owner name (winrec list), when it differs from the process name
         self.slug, self.proc, self.wid, self.rec, self.t0, self.marks = slug, proc, None, None, None, []
         import atexit; atexit.register(self.stop)   # a tour that dies still finalises its recording
 
@@ -100,7 +101,7 @@ class Tour:
         end = time.time() + wait
         while time.time() < end:
             self.guard()
-            rows = [w for w in windows() if len(w) >= 5 and w[1] == self.proc and "onscreen=true" in w[4]
+            rows = [w for w in windows() if len(w) >= 5 and w[1] == self.owner and "onscreen=true" in w[4]
                     and (title is None or title in w[2])]
             rows = [w for w in rows if int(w[3].split("x")[1]) > 200]
             if rows:
@@ -151,7 +152,10 @@ class Tour:
         p = f"{G}/rec/{self.slug}.{name}.png"
         for _ in range(6):
             if os.path.exists(p): os.remove(p)
-            subprocess.run([f"{G}/atest/shot", str(self.wid), p], capture_output=True)
+            try:
+                subprocess.run([f"{G}/atest/shot", str(self.wid), p], capture_output=True, timeout=20)
+            except subprocess.TimeoutExpired:     # replayd busy: fall back to the plain window grab
+                subprocess.run(["screencapture", "-x", "-o", f"-l{self.wid}", p], capture_output=True, timeout=20)
             if os.path.exists(p) and os.path.getsize(p) > 1000:
                 return p
             time.sleep(1)
@@ -165,10 +169,16 @@ class Tour:
         return j["lines"]
 
     def find(self, rx, region=None):
-        """OCR lines matching rx -> screen points of their centres (region = x0,y0,x1,y1 fractions of the window)."""
+        """OCR lines matching rx -> screen points of their centres (region = x0,y0,x1,y1 fractions of the window).
+        OCR runs on a screen grab of the window's exact rectangle (the app is activated first), so fractions map 1:1
+        onto screen points; an atest/shot image can include extra margins (AI Studio: a strip on the left)."""
+        self.activate()
         x0, y0, w, h = self.frame()
+        p = f"{G}/rec/{self.slug}.find.png"
+        subprocess.run(["screencapture", "-x", f"-R{x0},{y0},{w},{h}", p], capture_output=True, timeout=20)
+        j = json.loads(subprocess.run([f"{G}/tools/ocr/ocr", p], capture_output=True, text=True).stdout or '{"lines":[]}')
         out = []
-        for t, x, y, bw, bh in self.ocr():
+        for t, x, y, bw, bh in j["lines"]:
             if re.search(rx, t) and (not region or (region[0] <= x <= region[2] and region[1] <= y <= region[3])):
                 out.append((x0 + (x + bw / 2) * w, y0 + (y + bh / 2) * h, t))
         return out
