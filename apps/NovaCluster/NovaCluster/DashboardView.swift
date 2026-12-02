@@ -203,13 +203,16 @@ struct DashboardScreen<Mark: View>: View {
                     .padding(.top, 18 * u + DeviceLayout.stripPad(snap))
                     #endif
                     Spacer(minLength: 8 * u)
+                    // 1.6: the Folding@home strip takes the lesson's slack, so the screen's total height is unchanged.
+                    let folding = snap?.folding
                     DashLesson(lessons: snap?.lessons ?? [], colors: colors, u: u,
-                               width: geo.size.width * (landscape ? 0.74 : 0.88))
-                        .padding(.bottom, (landscape ? 22 : 40) * u)
-                    if let f = snap?.folding {
+                               width: geo.size.width * (landscape ? 0.74 : 0.88),
+                               minHeight: folding == nil ? 130 : 92, maxLines: folding == nil ? 3 : 2)
+                        .padding(.bottom, (folding == nil ? (landscape ? 22 : 40) : 10) * u)
+                    if let f = folding {
                         FoldingCard(s: f, u: u)
                             .padding(.horizontal, 26 * u)
-                            .padding(.bottom, 12 * u)
+                            .padding(.bottom, 10 * u)
                     }
                     DashBottom(snap: snap, colors: colors, offline: cluster.isOffline,
                                lastSuccess: cluster.lastSuccess, u: u)
@@ -432,6 +435,8 @@ struct DashLesson: View {
     let colors: MachineColors
     let u: CGFloat
     let width: CGFloat
+    var minHeight: CGFloat = 130
+    var maxLines = 3
     /// Reports the lesson on stage (the constellation rings its star).
     var onCurrent: ((String?) -> Void)? = nil
     @State private var shown: ClusterSnapshot.Lesson?
@@ -449,7 +454,7 @@ struct DashLesson: View {
                         .foregroundStyle(Palette.text)
                         .multilineTextAlignment(.center)
                         .lineSpacing(6 * u)
-                        .lineLimit(3)
+                        .lineLimit(maxLines)
                         .minimumScaleFactor(0.55)
                         .shadow(color: .black.opacity(0.9), radius: 10 * u)
                     if let t = l.title {
@@ -472,7 +477,7 @@ struct DashLesson: View {
             }
         }
         .frame(width: width)
-        .frame(minHeight: 130 * u, alignment: .bottom)
+        .frame(minHeight: minHeight * u, alignment: .bottom)
         .background(
             Rectangle()
                 .fill(RadialGradient(colors: [Palette.space.opacity(0.85), Palette.space.opacity(0.5), Palette.space.opacity(0)],

@@ -311,90 +311,96 @@ struct FoldingBadge: View {
 
 // MARK: - Dashboard card
 
-/// The Dashboard's Folding@home card: team points, rank, work units today, PPD, active/paused nodes,
-/// and why the paused ones are paused. Not focusable (Apple TV focus stays on the wordmark).
+/// The Dashboard's Folding@home strip: team points, rank, work units today, PPD, active/paused nodes, and why the
+/// paused ones are paused. One line when it fits, else two — it sits between the lesson and the totals, so it must
+/// stay short on a 1080p TV with three rows of machine cards. Not focusable (Apple TV focus stays on the wordmark).
 struct FoldingCard: View {
     let s: FoldingSummary
     let u: CGFloat
 
     var body: some View {
-        let configured = FoldingText.configured(s)
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: 18 * u) {
-                title(configured)
-                    .frame(minWidth: 240 * u, maxWidth: 360 * u, alignment: .leading)
-                tiles
-                why.frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 14 * u) {
+                title.fixedSize()
+                headline.fixedSize()
+                counts.fixedSize()
+                stats.fixedSize()
+                why.frame(minWidth: 150 * u, idealWidth: 150 * u, maxWidth: .infinity, alignment: .leading)
             }
-            VStack(alignment: .leading, spacing: 8 * u) {
-                title(configured)
-                tiles
+            VStack(alignment: .leading, spacing: 5 * u) {
+                HStack(spacing: 12 * u) { title.fixedSize(); headline; counts.fixedSize() }
+                HStack(spacing: 12 * u) { stats.fixedSize(); why }
+            }
+            VStack(alignment: .leading, spacing: 4 * u) {
+                HStack(spacing: 10 * u) { title.fixedSize(); counts }
+                headline
+                stats
                 why
             }
         }
+        .lineLimit(1)
         .padding(.horizontal, 14 * u)
-        .padding(.vertical, 10 * u)
+        .padding(.vertical, 7 * u)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 14 * u, style: .continuous)
+            RoundedRectangle(cornerRadius: 11 * u, style: .continuous)
                 .fill(Color.black.opacity(0.62))
                 .overlay(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .fill(FoldingText.green.color(0.75)).frame(width: 3 * u).padding(.vertical, 12 * u)
+                        .fill(FoldingText.green.color(0.75)).frame(width: 3 * u).padding(.vertical, 6 * u)
                 }
-                .overlay(RoundedRectangle(cornerRadius: 14 * u, style: .continuous)
+                .overlay(RoundedRectangle(cornerRadius: 11 * u, style: .continuous)
                     .strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
         )
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Folding@home. \(FoldingText.headline(s)). \(FoldingText.counts(s)).")
     }
 
-    private func title(_ configured: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 3 * u) {
-            HStack(spacing: 7 * u) {
-                Image(systemName: "atom").font(.system(size: 14 * u, weight: .semibold))
-                    .foregroundStyle(FoldingText.green.color())
-                Text("FOLDING@HOME").font(.system(size: 12 * u, weight: .semibold)).tracking(2 * u)
-                    .foregroundStyle(FoldingText.green.color(0.9))
-            }
-            Text(FoldingText.headline(s))
-                .font(.system(size: 13 * u, weight: configured ? .semibold : .regular))
-                .foregroundStyle(configured ? Palette.text : Palette.warm.opacity(0.9))
-                .lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.8)
-            Text(FoldingText.counts(s))
-                .font(.system(size: 12 * u, design: .monospaced)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+    private var title: some View {
+        HStack(spacing: 6 * u) {
+            Image(systemName: "atom").font(.system(size: 13 * u, weight: .semibold))
+                .foregroundStyle(FoldingText.green.color())
+            Text("FOLDING@HOME").font(.system(size: 11 * u, weight: .semibold)).tracking(1.8 * u)
+                .foregroundStyle(FoldingText.green.color(0.9))
         }
     }
 
-    private var tiles: some View {
-        HStack(spacing: 16 * u) {
-            ForEach(Array(FoldingText.tiles(s).enumerated()), id: \.offset) { _, t in
-                VStack(alignment: .leading, spacing: 1 * u) {
-                    Text(t.1).font(.system(size: 20 * u, weight: .light, design: .monospaced))
-                        .foregroundStyle(Palette.text).lineLimit(1).contentTransition(.numericText())
-                    Text(t.0).font(.system(size: 9 * u, weight: .semibold)).tracking(1.4 * u)
-                        .foregroundStyle(.white.opacity(0.45)).lineLimit(1)
-                }
-                .fixedSize()
-            }
+    private var headline: some View {
+        let configured = FoldingText.configured(s)
+        return Text(FoldingText.headline(s))
+            .font(.system(size: 13 * u, weight: configured ? .semibold : .regular))
+            .foregroundStyle(configured ? Palette.text : Palette.warm.opacity(0.9))
+            .truncationMode(.tail)
+    }
+
+    private var counts: some View {
+        Text(FoldingText.counts(s)).font(.system(size: 12.5 * u, design: .monospaced)).foregroundStyle(.white.opacity(0.6))
+    }
+
+    /// "1,235k points · rank #4,211 · 3 WUs today · 41,200 PPD" — values bright, labels dim.
+    private var stats: some View {
+        let t = FoldingText.tiles(s)
+        let labels = ["points", "rank", "WUs today", "PPD"]
+        var line = Text("")
+        for (i, tile) in t.enumerated() {
+            if i > 0 { line = line + Text("  ·  ").foregroundStyle(.white.opacity(0.25)) }
+            line = line + (labels[i] == "rank"
+                ? Text("rank ").foregroundStyle(.white.opacity(0.45)) + Text(tile.1).foregroundStyle(Palette.text)
+                : Text(tile.1).foregroundStyle(Palette.text) + Text(" \(labels[i])").foregroundStyle(.white.opacity(0.45)))
         }
+        return line.font(.system(size: 13 * u, design: .monospaced))
     }
 
     private var why: some View {
-        VStack(alignment: .leading, spacing: 3 * u) {
-            let lines = FoldingText.whyLines(s)
-            if lines.isEmpty {
-                Text((s.totals?.folding ?? 0) > 0 ? "nothing paused" : "no pause reasons reported")
-                    .font(.system(size: 12 * u, design: .monospaced)).foregroundStyle(.white.opacity(0.4))
-            } else {
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
-                    HStack(spacing: 6 * u) {
-                        Image(systemName: "pause.fill").font(.system(size: 8 * u)).foregroundStyle(Palette.warm.opacity(0.7))
-                        Text(l).font(.system(size: 12 * u, design: .monospaced)).foregroundStyle(.white.opacity(0.7))
-                    }
-                    .lineLimit(1).truncationMode(.tail)
-                }
+        let lines = FoldingText.whyLines(s, max: 2)
+        let text = lines.isEmpty ? ((s.totals?.folding ?? 0) > 0 ? "nothing paused" : "no pause reasons reported")
+                                 : lines.joined(separator: "   ")
+        return HStack(spacing: 6 * u) {
+            if !lines.isEmpty {
+                Image(systemName: "pause.fill").font(.system(size: 8 * u)).foregroundStyle(Palette.warm.opacity(0.7))
             }
+            Text(text).font(.system(size: 12 * u, design: .monospaced))
+                .foregroundStyle(.white.opacity(lines.isEmpty ? 0.4 : 0.7)).truncationMode(.tail)
         }
     }
 }

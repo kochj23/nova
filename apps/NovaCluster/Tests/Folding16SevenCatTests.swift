@@ -227,12 +227,12 @@ extension FunctionalTests {
 extension FrameTests {
     @MainActor
     func testFolding16CardFitsEveryWidth() {
-        // Mac 1440 (u 1), TV 1920 (u ~1.2), iPad landscape 1180, iPad portrait 820, iPhone 393.
+        // Mac 1440 (u 1), TV 1920 (u ~1.2), iPad landscape 1180, iPad portrait 820, iPhone 393. Wide = one line.
         for (width, u) in [(CGFloat(1388), CGFloat(1.0)), (1868, 1.2), (1128, 0.9), (768, 0.85), (350, 0.7)] {
             for s in [Fixture16.summary(), Fixture16.summary(configured: false)] {
                 let fit = Fixture16.cardSize(s, width: width, u: u)
                 XCTAssertLessThanOrEqual(fit.width, width + 0.5, "\(width) overflows to \(fit.width)")
-                XCTAssertLessThanOrEqual(fit.height, (width >= 1100 ? 96 : 200) * u, "\(width) card is \(fit.height) pt tall")
+                XCTAssertLessThanOrEqual(fit.height, (width >= 1100 ? 40 : 110) * u, "\(width) strip is \(fit.height) pt tall")
             }
         }
     }
