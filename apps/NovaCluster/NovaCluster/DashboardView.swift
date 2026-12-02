@@ -206,6 +206,11 @@ struct DashboardScreen<Mark: View>: View {
                     DashLesson(lessons: snap?.lessons ?? [], colors: colors, u: u,
                                width: geo.size.width * (landscape ? 0.74 : 0.88))
                         .padding(.bottom, (landscape ? 22 : 40) * u)
+                    if let f = snap?.folding {
+                        FoldingCard(s: f, u: u)
+                            .padding(.horizontal, 26 * u)
+                            .padding(.bottom, 12 * u)
+                    }
                     DashBottom(snap: snap, colors: colors, offline: cluster.isOffline,
                                lastSuccess: cluster.lastSuccess, u: u)
                         .padding(.horizontal, 26 * u)
@@ -274,6 +279,7 @@ struct MachineCard: View {
                         .font(.system(size: 11.5 * u, design: .monospaced))
                         .foregroundStyle(hue.color(0.6)).lineLimit(1).truncationMode(.tail)
                 }
+                FoldingBadge(f: n.folding, u: u)
                 Spacer(minLength: 6 * u)
                 if s.live {
                     let tok = n.tok_s_total ?? n.tok_s ?? 0

@@ -119,6 +119,8 @@ struct ClusterSnapshot: Codable, Equatable {
         var net: Net?
         var temps: [String: Double]?
         var recent_jobs: [RecentJob]?
+        /// 1.6: this node's Folding@home row (Folding.swift). Never throws when malformed.
+        var folding: FoldingNode?
         var id: String { node }
         var isLive: Bool { live ?? false }
     }
@@ -219,6 +221,8 @@ struct ClusterSnapshot: Codable, Equatable {
     var ups: [UPS]?
     var alerts: Alerts?
     var published: [Post]?
+    /// 1.6: Folding@home across the cluster (Folding.swift). Absent on an older hub: the UI hides it.
+    var folding: FoldingSummary?
 
     var allNodes: [Node] { nodes ?? [] }
     var allEvents: [Event] { events ?? [] }

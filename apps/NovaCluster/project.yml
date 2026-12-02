@@ -8,8 +8,8 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "1.5.0"
-    CURRENT_PROJECT_VERSION: "10"
+    MARKETING_VERSION: "1.6.0"
+    CURRENT_PROJECT_VERSION: "11"
     SWIFT_VERSION: "5.0"
 
 targets:
@@ -180,6 +180,7 @@ targets:
     sources:
       - path: Tests
       - path: NovaCluster/Cluster.swift
+      - path: NovaCluster/Folding.swift
       - path: NovaCluster/ClusterConfig.swift
       - path: NovaCluster/NodeLines.swift
       - path: NovaCluster/Palette.swift

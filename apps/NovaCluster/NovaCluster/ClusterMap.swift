@@ -59,7 +59,12 @@ final class MapModel {
     private(set) var stations: [StationVM] = []
 
     func update(_ snap: ClusterSnapshot?) {
-        let nodes = snap?.allNodes ?? []
+        // 1.6: a node without its own `folding` row takes the summary's row for it (FoldingText.row).
+        let nodes = (snap?.allNodes ?? []).map { n -> ClusterSnapshot.Node in
+            var n = n
+            if n.folding == nil { n.folding = FoldingText.row(for: n, in: snap) }
+            return n
+        }
         guard !nodes.isEmpty else { stations = []; return }
         let hubName = nodes.first { $0.node == "mac-studio" }?.node
             ?? nodes.max { ($0.vram_gb ?? 0) < ($1.vram_gb ?? 0) }!.node
@@ -598,6 +603,7 @@ struct StationLabel: View {
                         .layoutPriority(1)
                 }
                 badge
+                FoldingBadge(f: n.folding, u: u)
                 if onUPS { Text("⚡").font(.system(size: 10 * u)).accessibilityLabel("on UPS") }
             }
             .lineLimit(1)

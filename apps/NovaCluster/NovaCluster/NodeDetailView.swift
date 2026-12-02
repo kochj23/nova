@@ -69,6 +69,9 @@ struct NodeDetailView: View {
                         row(st == .running ? "▸" : "·", NodeLines.job(n), tint: NodeLines.jobColor(st))
                         row("◆", NodeLines.purpose(n), tint: Palette.cool)
                     }
+                    if let f = FoldingText.row(for: n, in: cluster.snapshot) {
+                        section("Folding@home") { FoldingDetailRows(f: f) }
+                    }
                     section("Link") {
                         let eth = NodeFacts.ethernet(n.net), wifi = NodeFacts.backdoor(n.net)
                         levelRow("Ethernet", eth.0, eth.1)
