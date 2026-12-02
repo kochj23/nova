@@ -52,7 +52,8 @@ final class ViewModeTests: XCTestCase {
         XCTAssertEqual(ViewMode.map.next, .dashboard)
         XCTAssertEqual(ViewMode.dashboard.next, .constellation)
         XCTAssertEqual(ViewMode.constellation.next, .games)
-        XCTAssertEqual(ViewMode.games.next, .map)
+        XCTAssertEqual(ViewMode.games.next, .folding)
+        XCTAssertEqual(ViewMode.folding.next, .map)
     }
 
     func testStoredFallbackAndSubtitles() {

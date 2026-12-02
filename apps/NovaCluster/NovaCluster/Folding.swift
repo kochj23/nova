@@ -231,7 +231,7 @@ enum FoldingText {
 
     /// "Team Nova · 1.2M points · rank #4,211" or the identity-pending line.
     static func headline(_ s: FoldingSummary) -> String {
-        guard configured(s) else { return "Identity pending — donor name, team and passkey not set yet" }
+        guard configured(s) else { return "Identity pending — donor not set" }
         let teamName = NodeLines.clean(s.team?.name, max: 40)
         let user = NodeLines.clean(s.identity?.user ?? s.donor?.name, max: 40)
         var parts: [String] = []
@@ -325,7 +325,7 @@ struct FoldingCard: View {
                 headline.fixedSize()
                 counts.fixedSize()
                 stats.fixedSize()
-                why.frame(minWidth: 150 * u, idealWidth: 150 * u, maxWidth: .infinity, alignment: .leading)
+                why.frame(minWidth: 90 * u, idealWidth: 90 * u, maxWidth: .infinity, alignment: .leading)
             }
             VStack(alignment: .leading, spacing: 5 * u) {
                 HStack(spacing: 12 * u) { title.fixedSize(); headline; counts.fixedSize() }

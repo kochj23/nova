@@ -115,10 +115,10 @@ struct ClusterConfig: Equatable {
     }
 }
 
-/// The four views (1.1.0: Nova Minion's constellation joined the map and the dashboard; 1.3.0: the Games screen).
-/// Tap the wordmark to step through them; Mac: ⌘1 / ⌘2 / ⌘3 / ⌘4; kiosk mode cycles them.
+/// The five views (1.1.0: Nova Minion's constellation joined the map and the dashboard; 1.3.0: the Games screen;
+/// 1.7.0: Folding@home). Tap the wordmark to step through them; Mac: ⌘1 … ⌘5; kiosk mode cycles them.
 enum ViewMode: String, CaseIterable {
-    case map, dashboard, constellation, games
+    case map, dashboard, constellation, games, folding
     static let key = "view.mode"
 
     /// Unknown or missing stored values fall back to the map.
@@ -129,6 +129,11 @@ enum ViewMode: String, CaseIterable {
         return all[(all.firstIndex(of: self)! + 1) % all.count]
     }
 
+    var previous: ViewMode {
+        let all = Self.allCases
+        return all[(all.firstIndex(of: self)! + all.count - 1) % all.count]
+    }
+
     /// Wordmark subtitle.
     var subtitle: String {
         switch self {
@@ -136,6 +141,7 @@ enum ViewMode: String, CaseIterable {
         case .dashboard: return "· DASHBOARD"
         case .constellation: return "· MINION"
         case .games: return "· GAMES"
+        case .folding: return "· FOLDING"
         }
     }
 }

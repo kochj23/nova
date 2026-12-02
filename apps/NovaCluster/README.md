@@ -1,6 +1,6 @@
 # Nova Cluster (Mac + iPad + iPhone + Apple TV)
 
-**Version 1.6.0 (build 11)** · macOS 14+ · iPadOS 17+ · iOS 17+ (iPhone) · tvOS 17+ · SwiftUI · xcodegen
+**Version 1.7.0 (build 12)** · macOS 14+ · iPadOS 17+ · iOS 17+ (iPhone) · tvOS 17+ · SwiftUI · xcodegen
 
 Nova Cluster is a live view of what every machine in Nova's cluster is doing with its language
 models, and what that work turns into. Each machine's Ollama and llama.cpp traffic arrives from
@@ -46,11 +46,11 @@ and bidi overrides are removed and the length is capped at 240 characters. Long 
 To see the full text, hover over it (Mac), tap a station on the map (both platforms), or long-press a
 dashboard card (iPad).
 
-### Four views
+### Five views
 
-Tap the wordmark to step through **Cluster Map → Dashboard → Constellation → Games**. On the Mac you can also use
-**View › Cluster Map (⌘1) / Dashboard (⌘2) / Constellation (⌘3) / Games (⌘4)**, or
-`novacluster://view?mode=map|dashboard|constellation|games`. The app remembers your choice (`view.mode`).
+Tap the wordmark to step through **Cluster Map → Dashboard → Constellation → Games → Folding@home**. On the Mac you can also use
+**View › Cluster Map (⌘1) / Dashboard (⌘2) / Constellation (⌘3) / Games (⌘4) / Folding@home (⌘5)**, or
+`novacluster://view?mode=map|dashboard|constellation|games|folding`. The app remembers your choice (`view.mode`).
 
 #### Cluster map (`NOVA · CLUSTER`)
 
@@ -150,6 +150,18 @@ flowchart LR
 | `ai_share` | today: `ai`, `other`, `pct`, `sources: [{game, source, n}]` |
 | `partial[]` | names of the parts that failed this pass (the rest still arrive) |
 
+#### Folding@home (`NOVA · FOLDING`, 1.7.0)
+
+The fifth view, full screen, from the same `/cluster` `folding` block (`NovaCluster/FoldingView.swift`):
+
+| Area | Shows |
+|---|---|
+| Hero (top left) | The donor's points (or the team's, once `identity.team` is non-zero and the team has stats), counting up (eased, 1.8 s) on appear and whenever the score changes, with rank, work units and points this week. Before the first credited WU (the stats API 404s for the donor) it says **Awaiting first credit**, never 0. "Identity pending" until a donor name is set. |
+| Node rings | One ring per node: WU progress, percent, PPD, ETA and project. Folding nodes get the pulsing atom and an orbiting "electron"; paused nodes their reason glyph (moon = night, brain = LLM, hammer = build, video = GPU busy …) and the partial WU ring in amber; offline or unreachable nodes are grey. Folding first, then paused, then offline. Tap a ring (not on tvOS) for the node's drill-down. |
+| Totals (bottom) | Cluster PPD (counting up), folding / paused / offline counts, WUs today, and the three biggest "why paused" groups with their glyphs. |
+
+Nothing on it is focusable on tvOS; it fits 1080p with 11 nodes in two rows. Every animation pauses with the view.
+
 ### Folding@home on every node (1.6.0)
 
 Nova's cluster folds proteins for [Folding@home](https://foldingathome.org) when it is otherwise quiet.
@@ -233,7 +245,7 @@ the moment the window is visible again. Polling continues so the menu-bar item s
 ### Kiosk mode (1.1.0)
 
 For the iPad on its stand, a Mac in full screen, or the Apple TV: the app steps
-**Cluster Map → Dashboard → Constellation → Games** every *N* seconds (default 60, 10–600 in Settings,
+**Cluster Map → Dashboard → Constellation → Games → Folding@home** every *N* seconds (default 60, 10–600 in Settings,
 10–3600 by deep link).
 
 - **Pause on touch.** Any touch (iPad), real pointer movement (Mac) or remote press (TV) pauses
@@ -460,7 +472,7 @@ xcodebuild -project NovaCluster.xcodeproj -scheme NovaClusterMac -configuration 
   -destination 'platform=macOS' -derivedDataPath <dd> test
 ```
 
-There are 123 XCTest cases, all passing in 1.6.0. They are organised in the house's 7 categories in `SecurityTests` … `FrameTests` (`Tests/NodeLinesTests.swift`), which `Tests/Cluster11SevenCatTests.swift` extends for 1.1.0 and `Tests/Games14SevenCatTests.swift` extends for the 1.4.0 Games screen (19 cases: Security 2, Performance 2, Retry 2, Unit 4, Integration 2, Functional 3, Frame 4) and `Tests/Games15ChessSevenCatTests.swift` for the 1.5.0 chess rivalry card (15 cases: Security 2, Performance 2, Retry 2, Unit 2, Integration 2, Functional 2, Frame 3) and `Tests/Folding16SevenCatTests.swift` for 1.6.0 Folding@home (13 cases: Security 2, Performance 1, Retry 2, Unit 2, Integration 2, Functional 1, Frame 3), plus feature tests (`Tests/ConstellationTests.swift`, `Tests/KioskTests.swift`, `Tests/NodeFactsTests.swift`, `Tests/GamesTests.swift`, `Tests/PhoneLayoutTests.swift`). The constellation tests pin the shared hash and random stream so the screensaver's sky can't shift silently. The test bundle
+There are 138 XCTest cases, all passing in 1.7.0. They are organised in the house's 7 categories in `SecurityTests` … `FrameTests` (`Tests/NodeLinesTests.swift`), which `Tests/Cluster11SevenCatTests.swift` extends for 1.1.0 and `Tests/Games14SevenCatTests.swift` extends for the 1.4.0 Games screen (19 cases: Security 2, Performance 2, Retry 2, Unit 4, Integration 2, Functional 3, Frame 4) and `Tests/Games15ChessSevenCatTests.swift` for the 1.5.0 chess rivalry card (15 cases: Security 2, Performance 2, Retry 2, Unit 2, Integration 2, Functional 2, Frame 3) and `Tests/Folding16SevenCatTests.swift` for 1.6.0 Folding@home (13 cases: Security 2, Performance 1, Retry 2, Unit 2, Integration 2, Functional 1, Frame 3) and `Tests/Folding17SevenCatTests.swift` for the 1.7.0 Folding@home view (15 cases: Security 2, Performance 1, Retry 2, Unit 3, Integration 2, Functional 2, Frame 3), plus feature tests (`Tests/ConstellationTests.swift`, `Tests/KioskTests.swift`, `Tests/NodeFactsTests.swift`, `Tests/GamesTests.swift`, `Tests/PhoneLayoutTests.swift`). The constellation tests pin the shared hash and random stream so the screensaver's sky can't shift silently. The test bundle
 is not hosted in the app: it has no window, no live hub, and no real UserDefaults or Keychain. The
 sources under test are compiled straight into the bundle. The network is stubbed with a `URLProtocol`.
 
@@ -527,6 +539,7 @@ Ultra at 1440×900 with live traffic, the app uses about 24–28 % of one core.
 
 | Version | Date | Notes |
 |---|---|---|
+| 1.7.0 (12) | 2026-12-01 | Folding@home view (fifth, after Games; ⌘5, `novacluster://view?mode=folding`, kiosk): count-up hero (donor or team points, rank, WUs; "Awaiting first credit" before the first credit), one animated ring per node (progress, PPD, ETA, project; pulsing atom / pause-reason glyph / grey offline), cluster PPD, counts and why-paused groups. Siri Remote left now steps back one view. The 1.6 dashboard strip is a little tighter so it stays one line with current system fonts; 138/138 tests pass |
 | 1.6.0 (11) | 2026-12-01 | Folding@home on every node: map/card badge with WU progress ring or pause-reason glyph, drill-down section, dashboard strip (team points, rank, WUs today, PPD, folding/paused counts, why paused; "identity pending" until the donor identity exists). Hub `/cluster` `folding` block + `/folding`; 123/123 tests pass |
 | 1.5.0 (10) | 2026-11-11 | GTNW Chess on the Games screen: crown/ivory GameStyle, chess feed icons (live ply, takeback, move, draw offer, resign), WIN/LOSS/DRAW chips, and a CHESS RIVALRY card (Little Mister vs each opponent and vs Nova: score ring, W/D/L bar, current + longest streak, average accuracy, last games, Nova's newest review). Opponents are "Challenger" unless they consented (play.consent); hub `/games` 1.5; 110/110 tests pass |
 | 1.4.1 (8) | 2026-11-11 | Recent sessions: a session left open for more than 10 min shows a muted LEFT OPEN chip, not LIVE (same rule as live tables); 95/95 tests pass |

@@ -129,8 +129,8 @@ extension RetryTests {
 
 extension UnitTests {
     func testViewModeCycleAndSubtitles() {
-        XCTAssertEqual(ViewMode.allCases.map(\.next), [.dashboard, .constellation, .games, .map])
-        XCTAssertEqual(ViewMode.allCases.map(\.subtitle), ["· CLUSTER", "· DASHBOARD", "· MINION", "· GAMES"])
+        XCTAssertEqual(ViewMode.allCases.map(\.next), [.dashboard, .constellation, .games, .folding, .map])
+        XCTAssertEqual(ViewMode.allCases.map(\.subtitle), ["· CLUSTER", "· DASHBOARD", "· MINION", "· GAMES", "· FOLDING"])
     }
 
     func testLinkAndBackdoorWording() {
@@ -170,15 +170,15 @@ extension IntegrationTests {
 // MARK: - Functional
 
 extension FunctionalTests {
-    func testKioskVisitsAllFourViewsThenPausesOnTouch() {
+    func testKioskVisitsAllFiveViewsThenPausesOnTouch() {
         let k = KioskPolicy(enabled: true, interval: 60)
         var mode = ViewMode.map, lastSwitch = Date(timeIntervalSince1970: 0)
         var visited: [ViewMode] = [mode]
-        for s in stride(from: 1.0, through: 200.0, by: 1.0) {
+        for s in stride(from: 1.0, through: 260.0, by: 1.0) {
             let now = Date(timeIntervalSince1970: s)
             if k.shouldAdvance(now: now, lastSwitch: lastSwitch, lastTouch: nil) { mode = mode.next; lastSwitch = now; visited.append(mode) }
         }
-        XCTAssertEqual(visited, [.map, .dashboard, .constellation, .games])
+        XCTAssertEqual(visited, [.map, .dashboard, .constellation, .games, .folding])
         let touch = Date(timeIntervalSince1970: 300)
         XCTAssertFalse(k.shouldAdvance(now: Date(timeIntervalSince1970: 400), lastSwitch: lastSwitch, lastTouch: touch))
     }

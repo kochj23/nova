@@ -84,6 +84,10 @@ struct ContentView: View {
                     GamesScreen(model: games, paused: !isLive, alertStrip: AlertText.headline(snap?.alerts) != nil,
                                 publishedStrip: snap?.published?.isEmpty == false) { u in mark(u: u) }
                         .transition(.opacity)
+                case .folding:
+                    FoldingScreen(summary: snap?.folding, paused: !isLive, stripPad: DeviceLayout.stripPad(snap),
+                                  select: { n in selected = SelectedNode(name: n); noteTouch() }) { u in mark(u: u) }
+                        .transition(.opacity)
                 case .map:
                     mapScreen.transition(.opacity)
                 }
@@ -148,7 +152,7 @@ struct ContentView: View {
             noteTouch()
             switch dir {
             case .right: modeRaw = mode.next.rawValue
-            case .left: modeRaw = mode.next.next.rawValue
+            case .left: modeRaw = mode.previous.rawValue
             default: break
             }
         }
@@ -914,7 +918,7 @@ struct KioskSettingsSection: View {
             .disabled(!on)
             #endif
         } header: { Text("Kiosk") } footer: {
-            Text("Cycles Cluster Map → Dashboard → Constellation → Games. A touch pauses it for two minutes. Also novacluster://kiosk?on=1&interval=60.")
+            Text("Cycles Cluster Map → Dashboard → Constellation → Games → Folding@home. A touch pauses it for two minutes. Also novacluster://kiosk?on=1&interval=60.")
         }
     }
 }
