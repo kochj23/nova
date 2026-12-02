@@ -86,6 +86,9 @@ class Tour:
         self.owner = owner or proc          # window owner name (winrec list), when it differs from the process name
         self.slug, self.proc, self.wid, self.rec, self.t0, self.marks = slug, proc, None, None, None, []
         import atexit; atexit.register(self.stop)   # a tour that dies still finalises its recording
+        # Little Mister's rule: no takes while he is on Screen Sharing. Every tour builds its Tour before it
+        # launches anything, so this blocks before each take (polls every 300 s), never during one.
+        import nova_screen_share; nova_screen_share.wait_until_free()
 
     def guard(self):
         bad = [w for w in onscreen() if len(w) >= 5 and "onscreen=true" in w[4] and
