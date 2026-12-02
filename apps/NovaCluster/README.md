@@ -1,6 +1,6 @@
 # Nova Cluster (Mac + iPad + iPhone + Apple TV)
 
-**Version 1.4.1 (build 8)** · macOS 14+ · iPadOS 17+ · iOS 17+ (iPhone) · tvOS 17+ · SwiftUI · xcodegen
+**Version 1.6.0 (build 11)** · macOS 14+ · iPadOS 17+ · iOS 17+ (iPhone) · tvOS 17+ · SwiftUI · xcodegen
 
 Nova Cluster is a live view of what every machine in Nova's cluster is doing with its language
 models, and what that work turns into. Each machine's Ollama and llama.cpp traffic arrives from
@@ -149,6 +149,26 @@ flowchart LR
 | `fame[]` | top 5 scores: `game, who, score, outcome, at, turns` |
 | `ai_share` | today: `ai`, `other`, `pct`, `sources: [{game, source, n}]` |
 | `partial[]` | names of the parts that failed this pass (the rest still arrive) |
+
+### Folding@home on every node (1.6.0)
+
+Nova's cluster folds proteins for [Folding@home](https://foldingathome.org) when it is otherwise quiet.
+Each node runs the official v8 client, paused and driven by `scripts/nova_folding.py` (night window 21:30–04:00,
+GPU busy / winrec / big builds / LLM generating, memory guard, office-2 only while idle). The hub adds a `folding`
+block to `/cluster` (and serves it alone at `/folding`); every field is optional and a malformed block is ignored,
+so an older hub simply shows no folding. The app only displays it:
+
+- **Cluster Map + dashboard machine cards:** a fixed-size glyph after the node's badge — a green pulsing atom
+  with a work-unit progress ring while folding, a reason glyph while paused (moon = night window, video =
+  GPU busy / winrec, hammer = build, brain = LLM, memory chip, person = user active, key = identity pending,
+  hand = hold), grey when offline. Hidden when the client isn't installed. The label never changes height.
+- **Drill-down:** a Folding@home section — state, the hub's reason, WU progress bar, project, PPD, ETA, CPUs,
+  GPU/memory, install method and any blocker.
+- **Dashboard strip** (above the totals; one line when wide, two or four when narrow): team, points, rank,
+  work units today, PPD, folding/paused/offline counts and the biggest "why paused" groups
+  ("Night window 21:30–04:00 · 9 nodes"). Before the donor identity exists it says *Identity pending* and still
+  shows node status. While it is shown the lesson is capped at two lines, so a 1080p TV with eleven machines
+  still fits. Nothing new is focusable on Apple TV.
 
 ### Machine drill-down and the UPS (1.1.0)
 
@@ -440,7 +460,7 @@ xcodebuild -project NovaCluster.xcodeproj -scheme NovaClusterMac -configuration 
   -destination 'platform=macOS' -derivedDataPath <dd> test
 ```
 
-There are 110 XCTest cases, all passing in 1.5.0. They are organised in the house's 7 categories in `SecurityTests` … `FrameTests` (`Tests/NodeLinesTests.swift`), which `Tests/Cluster11SevenCatTests.swift` extends for 1.1.0 and `Tests/Games14SevenCatTests.swift` extends for the 1.4.0 Games screen (19 cases: Security 2, Performance 2, Retry 2, Unit 4, Integration 2, Functional 3, Frame 4) and `Tests/Games15ChessSevenCatTests.swift` for the 1.5.0 chess rivalry card (15 cases: Security 2, Performance 2, Retry 2, Unit 2, Integration 2, Functional 2, Frame 3), plus feature tests (`Tests/ConstellationTests.swift`, `Tests/KioskTests.swift`, `Tests/NodeFactsTests.swift`, `Tests/GamesTests.swift`, `Tests/PhoneLayoutTests.swift`). The constellation tests pin the shared hash and random stream so the screensaver's sky can't shift silently. The test bundle
+There are 123 XCTest cases, all passing in 1.6.0. They are organised in the house's 7 categories in `SecurityTests` … `FrameTests` (`Tests/NodeLinesTests.swift`), which `Tests/Cluster11SevenCatTests.swift` extends for 1.1.0 and `Tests/Games14SevenCatTests.swift` extends for the 1.4.0 Games screen (19 cases: Security 2, Performance 2, Retry 2, Unit 4, Integration 2, Functional 3, Frame 4) and `Tests/Games15ChessSevenCatTests.swift` for the 1.5.0 chess rivalry card (15 cases: Security 2, Performance 2, Retry 2, Unit 2, Integration 2, Functional 2, Frame 3) and `Tests/Folding16SevenCatTests.swift` for 1.6.0 Folding@home (13 cases: Security 2, Performance 1, Retry 2, Unit 2, Integration 2, Functional 1, Frame 3), plus feature tests (`Tests/ConstellationTests.swift`, `Tests/KioskTests.swift`, `Tests/NodeFactsTests.swift`, `Tests/GamesTests.swift`, `Tests/PhoneLayoutTests.swift`). The constellation tests pin the shared hash and random stream so the screensaver's sky can't shift silently. The test bundle
 is not hosted in the app: it has no window, no live hub, and no real UserDefaults or Keychain. The
 sources under test are compiled straight into the bundle. The network is stubbed with a `URLProtocol`.
 
@@ -453,6 +473,7 @@ sources under test are compiled straight into the bundle. The network is stubbed
 | Integration | all ten nodes carry both lines · the cache goes only to the injected suite |
 | Functional | hub job text is shown verbatim · an older hub never gets an invented job · detail has everything |
 | Frame | height is fixed whatever the text · a narrow width still shows two lines |
+| Folding 1.6 | hub text cleaned in reasons/why/headline · no passkey can be decoded or re-encoded · a 1.5 hub (no `folding`) shows nothing · a malformed `folding` block never breaks `/cluster` · state/symbol/line helpers · why-groups biggest first · identity-pending card still shows node status · the strip fits Mac/TV/iPad/iPhone widths (one line when wide) · the badge has one fixed size |
 | Chess 1.5 | review link opens only nova.digitalnoise.net · opponent names only from the hub, cleaned, "Challenger" fallback · a 1.4 hub (no `chess`) shows no card · odd/partial chess blocks decode · W/D/L, score ring, streak, accuracy helpers · recent games read from Little Mister's side · the wide board with the card (full and empty) still fits TV / Mac / iPad without scrolling |
 | Games 1.4 | old (1.3) and new payloads decode · hostile text is cleaned, only mac/web become a badge · decode + derive is fast · timeline/week/totals/DEFCON/sparkline helpers · the model polls the new payload · the wide board fits a 1920×1080 TV, its 1740×960 safe area, a 1440×900 Mac window and an 1180×820 iPad without scrolling · iPhone and iPad portrait never overflow sideways |
 
@@ -494,6 +515,7 @@ Ultra at 1440×900 with live traffic, the app uses about 24–28 % of one core.
 | `NovaCluster/DashboardView.swift` | Minion-style dashboard: machine hues, traffic starfield, machine cards, lesson, totals |
 | `NovaCluster/GamesModel.swift` | `/games` payload (1.3 + 1.4 + 1.5 `chess`, all optional), 5 s poller, `GameNames`, `GameStyle`, `EventStyle`, `OutcomeStyle`, `Defcon`, `GamesStats`, `ChessStats` |
 | `NovaCluster/GamesView.swift` | the Games screen: `GamesLayout`, `GamesBoard`, tiles, live table cards (timer, DEFCON gauge, approval sparkline), activity + 7-day charts, feed, today, fame, recent, system panel, chess rivalry card (`RivalRow`, `ScoreRing`, `WDLBar`, `ChessGameRow`, `ReviewLine`) |
+| `NovaCluster/Folding.swift` | 1.6 Folding@home: lenient `FoldingSummary`/`FoldingNode` payload, `FoldState`, `FoldingText` helpers, `FoldingBadge`, `FoldingCard` strip, `FoldingDetailRows` |
 | `NovaCluster/PhoneLayout.swift` | iPhone layout: `DeviceLayout` unit, card columns, strip padding, `phoneScroll` |
 | `NovaCluster/Palette.swift` | palette, model-family hues, number and age formatting, dust layer |
 | `NovaClusterMac/MacSettings.swift` | macOS Settings window |
@@ -505,6 +527,7 @@ Ultra at 1440×900 with live traffic, the app uses about 24–28 % of one core.
 
 | Version | Date | Notes |
 |---|---|---|
+| 1.6.0 (11) | 2026-12-01 | Folding@home on every node: map/card badge with WU progress ring or pause-reason glyph, drill-down section, dashboard strip (team points, rank, WUs today, PPD, folding/paused counts, why paused; "identity pending" until the donor identity exists). Hub `/cluster` `folding` block + `/folding`; 123/123 tests pass |
 | 1.5.0 (10) | 2026-11-11 | GTNW Chess on the Games screen: crown/ivory GameStyle, chess feed icons (live ply, takeback, move, draw offer, resign), WIN/LOSS/DRAW chips, and a CHESS RIVALRY card (Little Mister vs each opponent and vs Nova: score ring, W/D/L bar, current + longest streak, average accuracy, last games, Nova's newest review). Opponents are "Challenger" unless they consented (play.consent); hub `/games` 1.5; 110/110 tests pass |
 | 1.4.1 (8) | 2026-11-11 | Recent sessions: a session left open for more than 10 min shows a muted LEFT OPEN chip, not LIVE (same rule as live tables); 95/95 tests pass |
 | 1.4.0 (7) | 2026-11-11 | Games redesign: header tiles, live table cards (timer, APM, last event, GTNW DEFCON gauge + approval sparkline), 60-min activity chart, animated live feed, today per game, 7-day chart, hall of fame, AI/relay/DB panel; fits a 1080p TV; hub `/games` 1.4; 94/94 tests pass |
