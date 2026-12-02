@@ -171,12 +171,12 @@ class Tour:
 
     def find(self, rx, region=None):
         """OCR lines matching rx -> screen points of their centres (region = x0,y0,x1,y1 fractions of the window).
-        OCR runs on a screen grab of the window's exact rectangle (the app is activated first), so fractions map 1:1
-        onto screen points; an atest/shot image can include extra margins (AI Studio: a strip on the left)."""
-        self.activate()
+        OCR runs on a grab of the window itself (screencapture -l, no shadow), so fractions map 1:1 onto its frame.
+        2026-12-01: no activate() here - waiting loops poll find() every second, and activating each time stole
+        focus from whoever is using the Mac (Screen Sharing). A window grab works while the app is in the background."""
         x0, y0, w, h = self.frame()
         p = f"{G}/rec/{self.slug}.find.png"
-        subprocess.run(["screencapture", "-x", f"-R{x0},{y0},{w},{h}", p], capture_output=True, timeout=20)
+        subprocess.run(["screencapture", "-x", "-o", f"-l{self.wid}", p], capture_output=True, timeout=20)
         j = json.loads(subprocess.run([f"{G}/tools/ocr/ocr", p], capture_output=True, text=True).stdout or '{"lines":[]}')
         if not j["lines"]:   # 2026-12-01: under heavy GPU load (ComfyUI) Vision returned nothing for full 2x grabs; a 1x copy works
             subprocess.run(["sips", "-Z", str(int(w)), p, "--out", p], capture_output=True)
