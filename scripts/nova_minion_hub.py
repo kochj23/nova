@@ -36,6 +36,9 @@ screensaver draws: what this Mac is reading now, what it has learned for Nova to
                             name_in_reviews for that account (then only its display_name); no other names leave the hub.
                             Every node carries llm_job {state running|idle|none|silent, text, jobs[], model?, last?}
                             and purpose / alias / display_name / ip (minion_nodes columns, seeded from agent_docs).
+  GET  /folding?node=N      X-Minion-Token (viewer); Folding@home (2026-12-01, Nova Cluster 1.6.0): identity, totals,
+                            team/donor stats, grouped pause reasons (why) and per-node state from nova_folding.py's
+                            folding_samples. The same block is on /cluster as `folding`, and per node as nodes[].folding.
   GET  /health
 1.1 (2026-10-19, Nova Cluster 1.1.0): /cluster also carries, from read-only caches a background thread refreshes
 (so a request never waits on the network): per node `net` (wired link speed + Wi-Fi backdoor), `temps`, and
@@ -1449,8 +1452,76 @@ def games_view(now: float) -> dict:
     return g
 
 
+
+# ---- Folding@home (2026-12-01, Nova Cluster 1.6.0): nova_folding.py samples every node into folding_samples ----
+FOLD_STALE_S = 900          # a node whose newest sample is older than this shows as offline
+
+
+def collect_folding(cur) -> dict:
+    """The `folding` block for /cluster and /folding: latest sample per node, grouped pause reasons, public stats."""
+    cur.execute("SELECT value FROM service_config WHERE service='folding' AND key='identity'")
+    r = cur.fetchone()
+    ident = (r[0] if r else None) or {}
+    cur.execute("SELECT n.node, coalesce(n.hub_node, n.node), n.method, n.blocker, n.installed_at, l.ts, l.state, l.code, "
+                "l.reason, l.progress, l.ppd, l.project, l.eta, l.cpus, l.gpu_util, l.mem_free_pct, l.unit_id, "
+                "extract(epoch FROM now() - l.ts) FROM folding_nodes n LEFT JOIN folding_latest l ON l.node = n.node "
+                "ORDER BY n.node")
+    nodes = []
+    for (name, hub, method, blocker, inst, ts, state, code, reason, prog, ppd, proj, eta, cpus, gpu, mem, unit,
+         age) in cur.fetchall():
+        state, code, reason = state or ("not_installed" if not inst else "offline"), code or "", reason or blocker or ""
+        if ts is None and inst:
+            code, reason = "offline", "no sample yet"
+        if ts is not None and age is not None and age > FOLD_STALE_S and state not in ("not_installed", "blocked"):
+            state, code, reason = "offline", "offline", f"no sample for {int(age // 60)} min"
+        nodes.append({"node": hub, "name": name, "state": state, "code": code, "reason": clean_text(reason, 120),
+                      "progress": round(float(prog), 4) if prog is not None and state in ("folding", "paused", "ready") else None,
+                      "ppd": ppd if state == "folding" else None, "project": proj, "eta": clean_text(eta, 24) if eta else None,
+                      "cpus": cpus, "gpu_util": _n(gpu) if gpu is not None else None,
+                      "mem_free_pct": _n(mem) if mem is not None else None, "method": method,
+                      "blocker": clean_text(blocker, 160) if blocker else None,
+                      "age_s": int(age) if age is not None else None})
+    cur.execute("SELECT count(DISTINCT node || ':' || unit_id) FROM folding_samples WHERE ts::date = current_date "
+                "AND unit_id IS NOT NULL AND progress >= 0.99")
+    wus_today = cur.fetchone()[0] or 0
+    why: dict = {}
+    for n in nodes:
+        if n["state"] in ("paused", "offline", "blocked"):
+            key = n["code"] or n["state"]
+            g = why.setdefault(key, {"code": key, "reason": n["reason"], "nodes": []})
+            g["nodes"].append(n["name"])
+    stats = {}
+    cur.execute("SELECT DISTINCT ON (kind) kind, day, name, team_id, score, wus, rank FROM folding_stats "
+                "ORDER BY kind, day DESC")
+    for kind, day, name, team_id, score, wus, rank in cur.fetchall():
+        cur.execute("SELECT score FROM folding_stats WHERE kind=%s AND day <= %s - 7 ORDER BY day DESC LIMIT 1",
+                    (kind, day))
+        old = cur.fetchone()
+        stats[kind] = {"name": clean_text(name, 64), "id": team_id, "score": score, "rank": rank, "wus": wus,
+                       "day": day.isoformat(), "week_points": (score - old[0]) if old and score is not None else None}
+    team = stats.get("team")
+    return {"updated": iso(datetime.now(timezone.utc)),
+            "identity": {"configured": bool(ident.get("user")), "user": clean_text(ident.get("user"), 64) or None,
+                         "team": ident.get("team")},
+            "totals": {"nodes": len(nodes), "installed": sum(1 for n in nodes if n["state"] not in ("not_installed", "blocked")),
+                       "folding": sum(1 for n in nodes if n["state"] == "folding"),
+                       "paused": sum(1 for n in nodes if n["state"] in ("paused", "ready")),
+                       "offline": sum(1 for n in nodes if n["state"] in ("offline", "blocked", "not_installed")),
+                       "ppd": sum(n["ppd"] or 0 for n in nodes), "wus_today": wus_today},
+            "team": team, "donor": stats.get("donor"),
+            "why": sorted(why.values(), key=lambda g: -len(g["nodes"])),
+            "nodes": nodes}
+
+
+def folding_view() -> dict:
+    with _EXTRAS_LOCK:
+        return dict(_EXTRAS.get("folding") or {"nodes": [], "why": [], "identity": {"configured": False},
+                                               "totals": {}, "error": "not collected yet"})
+
+
 COLLECTORS = [("ups", collect_ups, 10), ("recent_jobs", collect_recent_jobs, 30), ("alerts", collect_alerts, 30),
-              ("published", collect_published, 60), ("games", collect_games, 10)]
+              ("published", collect_published, 60), ("games", collect_games, 10),
+              ("folding", collect_folding, 30)]
 
 
 def refresh_extras(force: bool = False):
@@ -1559,6 +1630,13 @@ def cluster(cur) -> dict:
     snap = {"updated": iso(datetime.now(timezone.utc)), "totals": tot, "nodes": nodes, "events": events, "ups": ups, "alerts": alerts, "published": published,
             "fleet_tonight": fl.get("fleet_tonight"), "queue": fl.get("queue"), "eta_days": fl.get("eta_days"),
             "recent_lessons": fl.get("recent_lessons", [])[:40]}
+    fold = folding_view()              # additive (2026-12-01, Nova Cluster 1.6.0): Folding@home
+    if fold.get("nodes"):
+        snap["folding"] = fold
+        per = {f["node"]: f for f in fold["nodes"]}
+        for n in nodes:
+            if n["node"] in per:
+                n["folding"] = per[n["node"]]
     cc = cc_stats(cur)                 # additive (2026-10-24): Claude Code usage card, OMITTED when there's no row
     if cc is not None:
         snap["claude_code"] = cc
@@ -1605,6 +1683,17 @@ class Handler(BaseHTTPRequestHandler):
                 _LOCAL.conn = None
                 log(f"games failed: {e}")
                 return self._send(503, {"error": "games unavailable"})
+        if u.path == "/folding":
+            node = (parse_qs(u.query).get("node") or [""])[0]
+            try:
+                cur = db()
+                if not authed(cur, node, self.headers.get("X-Minion-Token")):
+                    return self._send(403, {"error": "unknown node or bad token"})
+                return self._send(200, folding_view())
+            except Exception as e:  # noqa: BLE001
+                _LOCAL.conn = None
+                log(f"folding failed: {e}")
+                return self._send(503, {"error": "folding unavailable"})
         if u.path == "/fleet":
             node = (parse_qs(u.query).get("node") or [""])[0]
             try:

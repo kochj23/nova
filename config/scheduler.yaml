@@ -1541,3 +1541,31 @@ tasks:
     schedule: cron 35 5 * * *
     timeout: 300
     overlap: skip
+  folding_sample:                  # every 5 min — Folding@home: ssh fan-out `nova_folding.py status` to every node -> nova_ops.folding_samples (the hub's /folding and the Nova Cluster app read it). agent_docs folding-at-home.
+    script: nova_folding.py
+    args: ["sample"]
+    enabled: true
+    schedule: every 5m
+    timeout: 240
+    overlap: skip
+  folding_stats:                   # daily 06:10 — Folding@home public stats (donor kochj23; team once it has a number) -> folding_stats
+    script: nova_folding.py
+    args: ["stats"]
+    enabled: true
+    schedule: cron 10 6 * * *
+    timeout: 120
+    overlap: skip
+  folding_weekly:                  # Mondays 09:15 — Nova's Folding@home update to Slack C0B3RSRR0DD (points, rank, work units this week + node status)
+    script: nova_folding.py
+    args: ["weekly"]
+    enabled: true
+    schedule: cron 15 9 * * 1
+    timeout: 120
+    overlap: skip
+  folding_drive:                   # every 1 min — Folding@home: keep the clients on ssh-managed Macs (nova-core10/6/4) running; macOS privacy rules refuse launchd jobs on /Volumes/Data there, ssh sessions may. Their pause/fold decisions are made locally by a launchd controller.
+    script: nova_folding.py
+    args: ["drive"]
+    enabled: true
+    schedule: every 1m
+    timeout: 50
+    overlap: skip
