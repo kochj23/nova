@@ -164,7 +164,7 @@ if curl -sf --max-time 3 http://127.0.0.1:11434/api/tags > /dev/null 2>&1; then
     ok "Ollama responding"
 else
     warn "Ollama not responding — launching app..."
-    open -a Ollama 2>/dev/null || true
+    open -g -j -a Ollama 2>/dev/null || true   # -g -j: never steal focus
     for i in $(seq 1 20); do
         if curl -sf --max-time 3 http://127.0.0.1:11434/api/tags > /dev/null 2>&1; then
             ok "Ollama started"

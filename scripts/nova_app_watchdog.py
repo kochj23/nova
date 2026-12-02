@@ -187,14 +187,14 @@ def capture_diagnostics(port, app_name):
 
 
 def restart_app(app_name, bundle_name):
-    """Attempt to restart a macOS app via `open -a` (NovaControl: via its LaunchAgent)."""
+    """Attempt to restart a macOS app via `open -g -j -a` (no focus steal) (NovaControl: via its LaunchAgent)."""
     try:
         if bundle_name == "NovaControl":
             # NovaControl must start from its LaunchAgent, which exports the API token from the
             # Keychain; an `open -a` instance would have no token and answer 401 to everything.
             cmd = ["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/net.digitalnoise.nova-control-app"]
         else:
-            cmd = ["open", "-a", bundle_name]
+            cmd = ["open", "-g", "-j", "-a", bundle_name]   # -g -j: background + hidden, never steal focus
         log(f"Attempting restart: {' '.join(cmd)}")
         result = subprocess.run(
             cmd,

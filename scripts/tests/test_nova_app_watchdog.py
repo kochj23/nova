@@ -57,7 +57,7 @@ class TestSecurity(unittest.TestCase):
         with patch.object(aw.subprocess, "run") as run:
             run.return_value = MagicMock(returncode=0, stderr="")
             aw.restart_app("X", "Evil; rm -rf /")
-        self.assertEqual(run.call_args[0][0], ["open", "-a", "Evil; rm -rf /"])   # argv, not a shell string
+        self.assertEqual(run.call_args[0][0], ["open", "-g", "-j", "-a", "Evil; rm -rf /"])   # argv, not a shell string
 
     def test_probes_are_loopback_only(self):
         with patch.object(aw.urllib.request, "urlopen", side_effect=urllib.error.URLError("x")) as uo:

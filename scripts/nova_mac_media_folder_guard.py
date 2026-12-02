@@ -117,7 +117,7 @@ def main():
     run(["sudo", "-n", "killall", "-u", "kochj", "cfprefsd"])
     run(["pkill", "-x", "AMPLibraryAgent"])  # launchd respawns it; it re-reads the prefs
     for a in relaunch:
-        run(["open", "-a", a]); log(f"{a}: relaunched")
+        run(["open", "-g", "-a", a]); log(f"{a}: relaunched")   # -g: relaunch without stealing focus
     notify(f"re-pointed {', '.join(drifted)} media folder to {MEDIA_URL} on {os.uname().nodename}")
     return 0
 

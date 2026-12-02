@@ -237,7 +237,7 @@ _start_ollama() {
     fi
 
     # Start Ollama.app (which spawns the serve process)
-    open -a Ollama 2>/dev/null
+    open -g -j -a Ollama 2>/dev/null   # -g -j: never steal focus
 
     # Wait for the API to become responsive
     _wait_http "http://127.0.0.1:11434/api/tags" 45 "Ollama API"

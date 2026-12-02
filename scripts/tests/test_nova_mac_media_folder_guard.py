@@ -162,7 +162,7 @@ class TestFunctional(unittest.TestCase):
         self.assertIn(f"sudo -n cp -p {music} {music}.bak-media-guard", flat)        # backup first
         self.assertIn(f"sudo -n plutil -replace media-folder-url -string {mg.MEDIA_URL} {music}", flat)
         self.assertIn(f"sudo -n plutil -replace media-folder-bookmark -data {B64} {music}", flat)
-        self.assertLess(flat.index("pkill -TERM -x Music"), flat.index("open -a Music"))
+        self.assertLess(flat.index("pkill -TERM -x Music"), flat.index("open -g -a Music"))
         self.assertFalse(any(mg.APPS["TV"] in f and "-replace" in f for f in flat))   # TV not drifted
         self.assertIn("re-pointed Music", mg.notify.call_args[0][0])
 

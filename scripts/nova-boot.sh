@@ -270,7 +270,7 @@ if port_listening 11434; then
     log "Ollama already running"
 else
     log "Starting Ollama.app..."
-    open -a Ollama
+    open -g -j -a Ollama   # -g -j: never steal focus
 fi
 
 # PgBouncer (connection pooler — must start after PostgreSQL)

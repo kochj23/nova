@@ -30,6 +30,7 @@ ls -1 "$DIR"/nova-cluster-*.png 2>/dev/null | sort -r | tail -n +49 | xargs -I{}
 echo "$(date '+%F %T') folder $SHARE now $(ls -1 "$SHARE"/*.png 2>/dev/null | wc -l | tr -d ' ') frames, newest $(basename "$NEWEST")"
 
 [ -e "$HOME/.nova-tv-dash-photos" ] || exit 0
+pgrep -xq Photos || open -g -j -a Photos   # launch it background+hidden so the AppleScript tell never pulls it to the front
 RES=$(osascript -e 'with timeout of 120 seconds' \
   -e 'tell application "Photos"' \
   -e 'if not (exists album "Nova") then make new album named "Nova"' \
