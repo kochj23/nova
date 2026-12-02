@@ -95,7 +95,10 @@ class Tour:
             raise PromptOnScreen(f"prompt on screen: {bad[0][1]} {bad[0][2]!r}")
 
     def launch(self, path, args=(), wait=25):
-        subprocess.run(["open", "-a", path, *(["--args", *args] if args else [])])
+        # -g -j: launch in the background and hidden, never taking focus from whoever is using the Mac (Screen
+        # Sharing); wait_window() unhides it without making it frontmost. Focus is taken only right before a
+        # synthesized click/keystroke (activate()).
+        subprocess.run(["open", "-g", "-j", "-a", path, *(["--args", *args] if args else [])])
         return self.wait_window(wait)
 
     def wait_window(self, wait=25, title=None):
@@ -108,7 +111,8 @@ class Tour:
             if rows:
                 self.wid = int(max(rows, key=lambda w: int(w[3].split("x")[0]) * int(w[3].split("x")[1]))[0])
                 return self.wid
-            self.activate()   # a full-screen Terminal Space in front puts every other window offscreen
+            # launched hidden (open -j) or hidden since: show it WITHOUT making it frontmost (no focus change)
+            osa(f'tell application "System Events" to set visible of process "{self.proc}" to true')
             time.sleep(1)
         raise SystemExit(f"no window for {self.proc}")
 
@@ -127,7 +131,7 @@ class Tour:
         return (sz.index(max(sz)) + 1) if sz else 1
 
     def place(self, w=None, h=None):
-        self.activate()
+        # no activate(): AX position/size work on a background window
         w, h = w or self.WW, h or self.WH
         i = self.main_index()
         if "true" in osa(f'tell application "System Events" to tell process "{self.proc}" to get value of attribute "AXFullScreen" of window {i}').stdout:
@@ -190,9 +194,13 @@ class Tour:
     def find_rect(self, rx, rx0, ry0, rw, rh):
         """OCR only a window-relative rectangle (small labels such as truncated 'In...' buttons that whole-window OCR
         misses) -> screen points of matching line centres."""
-        self.activate(); x0, y0, _, _ = self.frame()
+        from PIL import Image
+        x0, y0, w, _ = self.frame()
         p = f"{G}/rec/{self.slug}.rect.png"
-        subprocess.run(["screencapture", "-x", f"-R{x0 + rx0},{y0 + ry0},{rw},{rh}", p], capture_output=True, timeout=20)
+        # window grab + crop instead of a screen-rect grab: works in the background, so no activate() (focus)
+        subprocess.run(["screencapture", "-x", "-o", f"-l{self.wid}", p], capture_output=True, timeout=20)
+        im = Image.open(p); k = im.width / w
+        im.crop((int(rx0 * k), int(ry0 * k), int((rx0 + rw) * k), int((ry0 + rh) * k))).save(p)
         j = json.loads(subprocess.run([f"{G}/tools/ocr/ocr", p], capture_output=True, text=True).stdout or '{"lines":[]}')
         return [(x0 + rx0 + (x + bw / 2) * rw, y0 + ry0 + (y + bh / 2) * rh, t) for t, x, y, bw, bh in j["lines"] if re.search(rx, t)]
 
