@@ -323,7 +323,7 @@ def decide(policy: dict, m: dict, state: dict | None, runtime: dict, now: dateti
     if mg.get("max_swapin_rate") is not None and (m.get("swapin_rate") or 0) > float(mg["max_swapin_rate"]):
         return False, "memory", f"{REASONS['memory']}: swapping in {m['swapin_rate']:.0f} pages/s"
     busy = m.get("procs_busy")
-    if not busy and m.get("llm"):
+    if not busy and m.get("llm") and not policy.get("ignore_llm"):
         busy = ("llm", REASONS["llm"])
     if not busy and m.get("gpu_util") is not None and m["gpu_util"] >= float(policy.get("gpu_busy_pct", GPU_BUSY_PCT)):
         busy = ("gpu_busy", f"{REASONS['gpu_busy']} ({m['gpu_util']:.0f}%)")
@@ -1150,6 +1150,7 @@ def selftest() -> int:
     check("night pauses", decide({}, m, ident, {}, d, False)[1] == "night")
     check("winrec pauses", decide({}, dict(m, procs_busy=("winrec", "x")), ident, {}, noon, False)[1] == "winrec")
     check("llm pauses", decide({}, dict(m, llm=True), ident, {}, noon, False)[1] == "llm")
+    check("ignore_llm folds", decide({"ignore_llm": True}, dict(m, llm=True), ident, {}, noon, False)[0])
     check("gpu pauses", decide({}, dict(m, gpu_util=80.0), ident, {}, noon, False)[1] == "gpu_busy")
     check("cooldown", decide({}, m, ident, {"last_busy_ts": 1e9 - 60, "last_busy_code": "llm"}, noon, False)[1] == "llm")
     check("cooldown over", decide({}, m, ident, {"last_busy_ts": 1e9 - 600}, noon, False)[0])
