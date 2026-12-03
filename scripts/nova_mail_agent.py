@@ -300,7 +300,7 @@ def _ollama_generate(prompt: str, max_tokens: int = 600, temperature: float = 0.
         payload = json.dumps({
             "model": MODEL, "prompt": f"/no_think\n\n{prompt}",
             "stream": False, "think": False,
-            "options": {"temperature": temperature, "num_predict": max_tokens, "num_ctx": 8192}
+            "options": {"temperature": temperature, "num_predict": max_tokens}   # server-default num_ctx: 8192 reloaded the pinned deepseek-r1:8b runner
         }).encode()
         req = urllib.request.Request(OLLAMA_URL, data=payload,
                                      headers={"Content-Type": "application/json"})

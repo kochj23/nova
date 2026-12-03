@@ -90,6 +90,34 @@ def warm(url, model):
     return "warm" if was_warm else f"loaded in {time.time()-t0:.0f}s"
 
 
+def expire_extras(cur, place):
+    """Always-loaded nodes run OLLAMA_KEEP_ALIVE=-1, so a model nobody placed (an ad-hoc fallback, an eval) would stay
+    resident forever and, once memory runs short, push a placed model out. service_config nova_model_warm/expire_extras
+    = {node_url: keep_alive}: re-arm a finite expiry on every pinned model there that is not in the node's placement."""
+    cur.execute("SELECT value FROM service_config WHERE service='nova_model_warm' AND key='expire_extras'")
+    row = cur.fetchone()
+    done = []
+    for url, ka in ((row[0] if row else None) or {}).items():
+        try:
+            ps = _get(f"{url}/api/ps").get("models", [])
+        except Exception as e:
+            log(f"expire_extras {url}: ps failed ({e})"); continue
+        for m in ps:
+            name = m.get("name") or ""
+            if name in place.get(url, []) or not (m.get("expires_at") or "").startswith("2319"):
+                continue
+            try:
+                if "embed" in name:
+                    _post(f"{url}/api/embed", {"model": name, "input": "x", "keep_alive": ka})
+                else:
+                    _post(f"{url}/api/generate", {"model": name, "prompt": "", "keep_alive": ka})
+                done.append(f"{url} {name}")
+            except Exception as e:
+                log(f"expire_extras {url} {name}: {str(e)[:80]}")
+    if done: log(f"unplaced models re-armed to a finite keep_alive: {'; '.join(done)}")
+    return done
+
+
 def status(place):
     for url, models in place.items():
         try:
@@ -112,6 +140,7 @@ def main():
         log(f"{url.split('//')[1].split(':')[0]}: " + ", ".join(f"{m}={r}" for m, r in results.items()))
         cold += [f"{url} {m}" for m, r in results.items() if r.startswith("loaded")]
         fails += [f"{url} {m} ({r})" for m, r in results.items() if r.startswith("fail")]
+    expire_extras(cur, place)
     if cold: log(f"cold loads this run: {len(cold)} — {'; '.join(cold)}")
     if fails: log(f"FAILED to pin: {len(fails)} — {'; '.join(fails)}")
     return 1 if fails else 0

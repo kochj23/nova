@@ -147,6 +147,22 @@ class TestUnit(unittest.TestCase):
         self.assertIn("missing=['nomic-embed-text:latest'] unpinned=['qwen3:8b'] extra=['llama3.2:3b']", out.getvalue())
 
 
+    def test_expire_extras_rearms_only_pinned_unplaced_models(self):
+        # 2026-12-02 always-loaded Studio (OLLAMA_KEEP_ALIVE=-1): an unplaced model must not stay resident forever
+        ps = {"models": [{"name": "qwen3:8b", "expires_at": "2319-01-01T00:00:00Z"},            # placed: untouched
+                         {"name": "qwen3-coder:30b", "expires_at": "2319-01-01T00:00:00Z"},     # unplaced + pinned
+                         {"name": "qwen3-embedding:4b", "expires_at": "2319-01-01T00:00:00Z"},  # unplaced embed
+                         {"name": "gemma3:12b", "expires_at": "2026-12-02T20:00:00Z"}]}         # already finite
+        posts = []
+        with patch.object(mw, "_get", lambda url, timeout=5: ps), \
+                patch.object(mw, "_post", lambda url, body, timeout=600: posts.append((url, body))):
+            done = mw.expire_extras(_Cur(placement={"http://h:11434": "30m"}), PLACE)
+            self.assertEqual(mw.expire_extras(_Cur(), PLACE), [])                         # no config row: no-op
+        self.assertEqual(done, ["http://h:11434 qwen3-coder:30b", "http://h:11434 qwen3-embedding:4b"])
+        self.assertEqual(posts[0], ("http://h:11434/api/generate", {"model": "qwen3-coder:30b", "prompt": "", "keep_alive": "30m"}))
+        self.assertEqual(posts[1][0], "http://h:11434/api/embed")
+
+
 class TestIntegration(unittest.TestCase):
     def test_http_helpers_use_urllib_and_send_json(self):
         seen = []
