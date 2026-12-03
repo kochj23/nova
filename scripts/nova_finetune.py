@@ -436,7 +436,7 @@ def ensure_schema(oc):
 
 def chat(prompt: str, model: str = TEACHER, max_tokens: int = 900, temperature: float = 0.7) -> str:
     # qwen3:30b-a3b narrates its reasoning as plain text even with think=False: /no_think + format=json stop it
-    body = json.dumps({"model": model, "stream": False, "think": False, "keep_alive": "30m", "format": "json",
+    body = json.dumps({"model": model, "stream": False, "think": False, "format": "json",   # server-default keep_alive (Studio pins)
                        "options": {"temperature": temperature, "num_predict": max_tokens},
                        "messages": [{"role": "user", "content": prompt + "\n/no_think"}]}).encode()
     req = urllib.request.Request(OLLAMA + "/api/chat", data=body, headers={"Content-Type": "application/json"})

@@ -170,7 +170,7 @@ def _b64(path, side=768):
 
 
 def _ask(path, model, urlopen=urllib.request.urlopen, timeout=600, side=768):
-    body = {"model": model, "stream": False, "format": "json", "keep_alive": "30m",
+    body = {"model": model, "stream": False, "format": "json",   # server-default keep_alive: gemma3:27b is pinned on the Studio
             "options": {"temperature": 0, "num_predict": NUM_PREDICT},
             "messages": [{"role": "user", "content": RUBRIC, "images": [_b64(path, side)]}]}
     if model.startswith("qwen3"):

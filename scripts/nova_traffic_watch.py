@@ -149,7 +149,7 @@ def watch(role=None, limit=None):
     try:
         urllib.request.urlopen(urllib.request.Request(
             "http://127.0.0.1:11434/api/generate",
-            data=f'{{"model":"{VISION_MODEL}","prompt":"ok","stream":false,"keep_alive":"30m"}}'.encode(),
+            data=f'{{"model":"{VISION_MODEL}","prompt":"ok","stream":false}}'.encode(),
             headers={"Content-Type": "application/json"}), timeout=120).read()
     except Exception as e:
         log(f"warmup skipped: {e}")

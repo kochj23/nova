@@ -349,7 +349,7 @@ def embed(texts: list[str]) -> list | None:
 
 
 def llm_json(prompt: str, max_tokens: int = 300) -> str:
-    body = json.dumps({"model": LLM_MODEL, "stream": False, "think": False, "keep_alive": "30m", "format": "json",
+    body = json.dumps({"model": LLM_MODEL, "stream": False, "think": False, "format": "json",   # server-default keep_alive: Studio pins (-1)
                        "options": {"temperature": 0.2, "num_predict": max_tokens},
                        "messages": [{"role": "user", "content": prompt + "\n/no_think"}]}).encode()
     for base in LLM_URLS:

@@ -6,7 +6,7 @@
     <string>com.nova.embed-keepwarm</string>
     <!-- Holds nomic-embed-text resident so memory ingest never cold-loads past the
          service's 30s timeout (which aborts the load and perpetually stalls ingest).
-         keep_alive 1h + ping every 150s = always warm. -->
+         keep_alive -1 (pinned, matches nova_model_warm placement) + ping every 150s = always warm. -->
     <key>ProgramArguments</key>
     <array>
         <string>/usr/bin/curl</string>
@@ -15,7 +15,7 @@
         <string>60</string>
         <string>http://127.0.0.1:11434/api/embed</string>
         <string>-d</string>
-        <string>{"model":"nomic-embed-text","input":"keepwarm","keep_alive":"1h"}</string>
+        <string>{"model":"nomic-embed-text","input":"keepwarm","keep_alive":-1}</string>
     </array>
     <key>RunAtLoad</key>
     <true/>

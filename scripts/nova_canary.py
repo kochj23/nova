@@ -63,7 +63,7 @@ def _quick_status() -> dict:
             "model": "deepseek-r1:8b",
             "prompt": "1+1=",
             "stream": False,
-            "options": {"num_predict": 1, "num_ctx": 128}
+            "options": {"num_predict": 1}   # server-default num_ctx: any other value spawns a 2nd runner (reload)
         }).encode()
         req = urllib.request.Request(
             "http://127.0.0.1:11434/api/generate",

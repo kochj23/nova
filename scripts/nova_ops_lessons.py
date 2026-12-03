@@ -265,8 +265,8 @@ def gather(oc, since: datetime, until: datetime) -> list[dict]:
 # ── io ────────────────────────────────────────────────────────────────────────
 
 def chat(prompt: str, max_tokens: int = 900) -> str:
-    body = json.dumps({"model": MODEL, "stream": False, "think": False, "keep_alive": "30m", "format": "json",
-                       "options": {"temperature": 0.2, "num_predict": max_tokens, "num_ctx": 16384},
+    body = json.dumps({"model": MODEL, "stream": False, "think": False, "format": "json",   # server defaults: a 16384 num_ctx reloaded the Studio's pinned 32k runner
+                       "options": {"temperature": 0.2, "num_predict": max_tokens},
                        "messages": [{"role": "user", "content": prompt + "\n/no_think"}]}).encode()
     for base in OLLAMA_URLS:
         try:

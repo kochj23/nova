@@ -1160,15 +1160,14 @@ _STUDIO = {"conn": None, "lock": threading.Lock()}
 
 
 def embed_p50(base: str, n: int = 3) -> float | None:
-    """Median latency of a tiny /api/embed on `base` (keep_alive 24h so nomic-embed-text stays resident);
+    """Median latency of a tiny /api/embed on `base` (server-default keep_alive: nomic-embed-text is pinned by nova_model_warm);
     None when it fails. This is what every memory write in Nova waits on."""
     lat = []
     for _ in range(n):
         t = time.monotonic()
         try:
             req = urllib.request.Request(base + "/api/embed", method="POST", headers={"Content-Type": "application/json"},
-                                         data=json.dumps({"model": "nomic-embed-text", "input": "ping",
-                                                          "keep_alive": "24h"}).encode())
+                                         data=json.dumps({"model": "nomic-embed-text", "input": "ping"}).encode())
             ps._http_json(req, timeout=5, attempts=1)
             lat.append(time.monotonic() - t)
         except Exception:  # noqa: BLE001
