@@ -43,6 +43,7 @@ Written by Jordan Koch.
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -53,10 +54,16 @@ import psycopg2
 import psycopg2.extras
 
 import nova_dsn as _nova_dsn  # noqa: E402
+import nova_claude_msg as _msg  # noqa: E402
 DSN = _nova_dsn.pg_dsn("nova_ops")
 SLACK_CLAUDE_CHANNEL = "C0B3RSRR0DD"  # #nova-claude
 SLACK_TOKEN_KEYCHAIN = "nova-slack-bot-token"
-CLAUDE_BIN = "/opt/homebrew/bin/claude"
+# Every node installs the CLI somewhere different (/opt/homebrew, /usr/local, ~/.local).
+CLAUDE_BIN = shutil.which("claude") or next(
+    (p for p in ("/opt/homebrew/bin/claude", "/usr/local/bin/claude", os.path.expanduser("~/.local/bin/claude"))
+     if os.path.exists(p)), "/opt/homebrew/bin/claude")
+HOST = _msg.host()
+CLAIM_WINDOW = "1 day"   # unclaimed rows younger than this are picked up after a restart
 
 # A stable namespace UUID so the Claude Code session persists across restarts. This
 # is the headless analogue of the gateway's CLAUDE_BRIDGE_SESSION constant.
@@ -224,29 +231,58 @@ def post_to_slack(token, text, channel=SLACK_CLAUDE_CHANNEL, thread_ts=None):
 
 
 # ── PG row claiming + reply ───────────────────────────────────────────────────
-def claim_messages(conn, last_id, limit=5):
+def claim_messages(conn, last_id, limit=5, default=False):
+    """Atomically claim unclaimed to_claude_code rows addressed to this host (and, for the default responder,
+    rows with no to_host). Claiming in the row itself means a restart resumes instead of skipping, and two
+    responders can never run the same row."""
     with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute(
-            """SELECT id, message, metadata
-               FROM claude_messages
-               WHERE direction = 'to_claude_code' AND id > %s
-               ORDER BY id ASC LIMIT %s""",
-            (last_id, limit))
-        return cur.fetchall()
+            """UPDATE claude_messages
+               SET metadata = coalesce(metadata, '{}'::jsonb)
+                   || jsonb_build_object('claimed_by', %s::text, 'claimed_at', extract(epoch from now())::bigint)
+               WHERE id IN (
+                   SELECT id FROM claude_messages
+                   WHERE direction = 'to_claude_code' AND id > %s
+                     AND created_at > now() - %s::interval
+                     AND NOT coalesce(metadata, '{}'::jsonb) ? 'claimed_by'
+                     AND (lower(metadata->>'to_host') = %s OR (%s AND metadata->>'to_host' IS NULL))
+                   ORDER BY id ASC LIMIT %s FOR UPDATE SKIP LOCKED)
+               RETURNING id, sender, message, metadata""",
+            (HOST, last_id, CLAIM_WINDOW, HOST, default, limit))
+        return sorted(cur.fetchall(), key=lambda r: r["id"])
 
 
-def write_reply(conn, reply, in_reply_to):
-    meta = json.dumps({"channel": "bridge", "in_reply_to": in_reply_to,
-                       "agent_id": "claude-code", "ts": time.time()})
+def trust_level(conn, row, meta):
+    """(trusted, reason). Trusted = valid signature, fresh, first use of its nonce, and not external."""
+    if bool(meta.get("external")) or str(meta.get("origin", "")).startswith("external/"):
+        return False, "external origin"
+    ok, why = _msg.verify("to_claude_code", row.get("sender") or "", row["message"], meta)
+    if not ok:
+        return False, why
+    if _msg.nonce_replayed(conn, meta["nonce"], row["id"]):
+        return False, "replayed nonce"
+    return True, "signed"
+
+
+def write_reply(conn, reply, in_reply_to, to_host=None):
+    """Signed reply addressed back to the asker's host. Falls back to an unsigned row if the key is missing,
+    so an answer is never lost."""
+    sender = f"claude-code@{HOST}"
+    base = {"channel": "bridge", "in_reply_to": in_reply_to, "agent_id": "claude-code"}
+    try:
+        meta = _msg.sign_meta("from_claude_code", sender, reply, base, to_host=to_host)
+    except Exception as e:  # noqa: BLE001
+        log(f"reply unsigned ({type(e).__name__}: {e})")
+        meta = {**base, "ts": int(time.time()), "from_host": HOST, **({"to_host": to_host} if to_host else {})}
     with conn.cursor() as cur:
         cur.execute(
             """INSERT INTO claude_messages (direction, sender, message, metadata)
-               VALUES ('from_claude_code', 'claude-code', %s, %s::jsonb)""",
-            (reply, meta))
+               VALUES ('from_claude_code', %s, %s, %s::jsonb)""",
+            (sender, reply, json.dumps(meta)))
 
 
-def process_once(conn, token, last_id, allow_edits=False, post_slack=True):
-    rows = claim_messages(conn, last_id)
+def process_once(conn, token, last_id, allow_edits=False, post_slack=True, default=False):
+    rows = claim_messages(conn, last_id, default=default)
     for row in rows:
         last_id = row["id"]
         msg = row["message"]
@@ -264,14 +300,19 @@ def process_once(conn, token, last_id, allow_edits=False, post_slack=True):
         # the CLI to Read/Grep/Glob/WebSearch/WebFetch, so no external caller can
         # mutate anything even if the message text tries to talk its way into it.
         # Ring 2/3 work must go through claude_queue for Jordan's approval.
-        msg_external = bool(meta.get("external")) or str(meta.get("origin", "")).startswith("external/")
-        effective_edits = allow_edits and not msg_external
-        if msg_external:
-            log(f"  #{row['id']} is EXTERNAL (origin={meta.get('origin')}) — isolated session, "
+        # SIGNING (2026-12-03): only a validly signed, fresh, non-replayed, non-external row reaches the
+        # privileged path. Everything else (external, unsigned, tampered, replayed) is answered from an
+        # isolated single-use session with read-only tools and no egress, so it can neither edit nor plant
+        # context in the persistent session a later privileged turn resumes.
+        trusted, why = trust_level(conn, row, meta)
+        msg_external = not trusted
+        effective_edits = allow_edits and trusted
+        if not trusted:
+            log(f"  #{row['id']} untrusted ({why}; sender={row.get('sender')}) — isolated session, "
                 f"read-only tools, no egress")
         log(f"processing #{row['id']}: {msg[:70]} (origin={origin_channel})")
         reply = run_claude_code(msg, allow_edits=effective_edits, external=msg_external)
-        write_reply(conn, reply, row["id"])
+        write_reply(conn, reply, row["id"], to_host=meta.get("from_host"))
         if post_slack:
             post_to_slack(token, f":robot_face: *Claude Code:* {reply}",
                           channel=origin_channel, thread_ts=origin_thread)
@@ -290,6 +331,8 @@ def main(argv=None):
     ap.add_argument("--no-slack", action="store_true", help="do not post replies to Slack")
     ap.add_argument("--message", help="run a single ad-hoc message through Claude Code and print the reply (no PG)")
     ap.add_argument("--reset-session", action="store_true", help="forget the persistent session id")
+    ap.add_argument("--default", action="store_true",
+                    help="also take rows with no to_host (exactly one responder in the fleet: the Studio)")
     args = ap.parse_args(argv)
 
     if args.reset_session:
@@ -302,33 +345,49 @@ def main(argv=None):
         return 0
 
     token = "" if args.no_slack else _keychain(SLACK_TOKEN_KEYCHAIN)
-    conn = psycopg2.connect(DSN)
-    conn.autocommit = True
+    conn = _connect(forever=args.daemon)
 
-    # Start from current max so we never replay history on first boot.
-    with conn.cursor() as cur:
-        cur.execute("SELECT COALESCE(MAX(id),0) FROM claude_messages "
-                    "WHERE direction = 'to_claude_code'")
-        last_id = cur.fetchone()[0] or 0
-
+    # Unclaimed rows inside CLAIM_WINDOW are picked up after a restart (claimed rows never run twice).
+    last_id = 0
+    kw = dict(allow_edits=args.allow_edits, post_slack=not args.no_slack, default=args.default)
     if args.daemon:
-        log(f"daemon mode; session={SESSION_UUID}; starting from id {last_id}")
+        log(f"daemon mode; host={HOST}; default={args.default}; claude={CLAUDE_BIN}; session={SESSION_UUID}")
         try:
             while True:
-                last_id, n = process_once(conn, token, last_id,
-                                          allow_edits=args.allow_edits,
-                                          post_slack=not args.no_slack)
+                try:
+                    last_id, n = process_once(conn, token, last_id, **kw)
+                except psycopg2.Error as e:
+                    # A dropped PG connection used to kill the daemon (see the log before 2026-12-03).
+                    log(f"PG error, reconnecting: {type(e).__name__}: {str(e).strip()[:200]}")
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+                    time.sleep(POLL_INTERVAL)
+                    conn = _connect(forever=True)
+                    continue
                 time.sleep(POLL_INTERVAL)
         except KeyboardInterrupt:
             log("shutting down")
     else:
-        # --once: process whatever is already queued (id > 0 so backlog is included)
-        last_id, n = process_once(conn, token, 0,
-                                  allow_edits=args.allow_edits,
-                                  post_slack=not args.no_slack)
+        last_id, n = process_once(conn, token, 0, **kw)
         log(f"processed {n} message(s)")
     conn.close()
     return 0
+
+
+def _connect(forever=False):
+    """--once fails fast (raises); the daemon retries forever so it outlives a PG failover."""
+    while True:
+        try:
+            conn = psycopg2.connect(DSN)
+            conn.autocommit = True
+            return conn
+        except psycopg2.Error as e:
+            if not forever:
+                raise
+            log(f"PG connect failed, retrying in 30s: {str(e).strip()[:200]}")
+            time.sleep(30)
 
 
 if __name__ == "__main__":

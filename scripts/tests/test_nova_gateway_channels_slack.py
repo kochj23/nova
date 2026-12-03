@@ -87,6 +87,24 @@ class TestSecurity(unittest.TestCase):
         self.assertIsNone(pat.search(SRC))
         self.assertNotRegex(SRC, r"xox[bpa]-\d")
 
+    def test_only_jordan_is_signed_for_claude_code(self):
+        import json
+        import nova_claude_msg
+        key = b"g" * 64
+        with mock.patch.object(nova_claude_msg, "load_key", return_value=key):
+            mine = json.loads(sl._claude_meta({"user": JORDAN}, "fix it", {"channel": "slack-claude"}))
+            guest = json.loads(sl._claude_meta({"user": GUEST}, "fix it", {"channel": "slack-claude"}))
+        self.assertEqual(nova_claude_msg.verify("to_claude_code", JORDAN, "fix it", mine, key=key), (True, "ok"))
+        self.assertNotIn("sig", guest)
+
+    def test_signing_failure_degrades_to_unsigned(self):
+        import json
+        import nova_claude_msg
+        with mock.patch.object(nova_claude_msg, "load_key", side_effect=KeyError("gone")), \
+                self.assertLogs("nova_gateway_v2", level="WARNING"):
+            meta = json.loads(sl._claude_meta({"user": JORDAN}, "x", {"channel": "slack-claude"}))
+        self.assertEqual(meta, {"channel": "slack-claude"})
+
     def test_sql_is_parameterized(self):
         self.assertNotRegex(SRC, r'(execute|fetchval)\(\s*f"')
         self.assertIn("WHERE ts = $1", SRC)

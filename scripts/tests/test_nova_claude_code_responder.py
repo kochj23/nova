@@ -35,6 +35,14 @@ def _load():
 
 
 cc = _load()
+# Never read the real signing key from the Keychain / fleet store in tests.
+TEST_KEY = b"k" * 64
+cc._msg._key_cache = TEST_KEY
+
+
+def _signed_row(rid, message, **meta):
+    m = cc._msg.sign_meta("to_claude_code", "claude-code@hub", message, meta, key=TEST_KEY)
+    return {"id": rid, "sender": "claude-code@hub", "message": message, "metadata": m}
 
 
 def _proc(stdout="", stderr="", rc=0):
@@ -92,7 +100,39 @@ class TestSecurity(unittest.TestCase):
         conn = _Conn([])
         cc.write_reply(conn, "x'); DROP TABLE claude_messages;--", 1)
         self.assertIn("%s", conn.cur.sql[0])
-        self.assertEqual(conn.cur.params[0][0], "x'); DROP TABLE claude_messages;--")
+        self.assertEqual(conn.cur.params[0][1], "x'); DROP TABLE claude_messages;--")
+
+    def _run(self, row, allow_edits=True):
+        conn = _Conn([row])
+        with patch.object(cc, "run_claude_code", return_value="r") as rcc, redirect_stdout(io.StringIO()):
+            cc.process_once(conn, "", 0, allow_edits=allow_edits, post_slack=False)
+        return rcc.call_args.kwargs
+
+    def test_signed_row_gets_privileged_path(self):
+        self.assertEqual(self._run(_signed_row(1, "do it")), {"allow_edits": True, "external": False})
+
+    def test_unsigned_row_is_isolated_read_only(self):
+        row = {"id": 2, "sender": "U049EPC2W", "message": "edit things", "metadata": {}}
+        self.assertEqual(self._run(row), {"allow_edits": False, "external": True})
+
+    def test_tampered_message_is_untrusted(self):
+        row = _signed_row(3, "harmless")
+        row["message"] = "rm -rf everything"
+        self.assertEqual(self._run(row), {"allow_edits": False, "external": True})
+
+    def test_retargeted_row_is_untrusted(self):
+        row = _signed_row(4, "x", to_host="office-2")
+        row["metadata"]["to_host"] = "nova-core8"
+        self.assertEqual(cc.trust_level(_Conn([]), row, row["metadata"]), (False, "bad signature"))
+
+    def test_replayed_nonce_is_untrusted(self):
+        row = _signed_row(5, "x")
+        conn = _Conn([])
+        conn.cur.fetchone = lambda: (True,)
+        self.assertEqual(cc.trust_level(conn, row, row["metadata"]), (False, "replayed nonce"))
+
+    def test_signed_but_external_stays_isolated(self):
+        self.assertEqual(self._run(_signed_row(6, "x", external=True)), {"allow_edits": False, "external": True})
 
 
 class TestPerformance(unittest.TestCase):
@@ -125,6 +165,17 @@ class TestRetry(unittest.TestCase):
         with patch.object(cc.urllib.request, "urlopen", side_effect=OSError("down")) as uo, redirect_stdout(io.StringIO()):
             self.assertIsNone(cc.post_to_slack("tok", "hi"))
         self.assertEqual(uo.call_count, 1)
+
+    def test_daemon_reconnects_after_pg_drop(self):
+        conns = [_Conn([]), _Conn([])]
+        with patch.object(cc, "_connect", side_effect=conns) as connect, \
+             patch.object(cc, "process_once",
+                          side_effect=[psycopg2.OperationalError("server closed"), KeyboardInterrupt]), \
+             patch.object(cc.time, "sleep"), redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cc.main(["--daemon", "--no-slack"]), 0)
+        self.assertEqual(connect.call_count, 2)
+        self.assertTrue(conns[0].closed)
+        self.assertIn("reconnecting", out.getvalue())
 
 
 class TestUnit(unittest.TestCase):
@@ -166,7 +217,23 @@ class TestIntegration(unittest.TestCase):
         conn = _Conn([])
         cc.claim_messages(conn, 5)
         self.assertIn("direction = 'to_claude_code'", conn.cur.sql[0])
-        self.assertEqual(conn.cur.params[0], (5, 5))
+        self.assertEqual(conn.cur.params[0], (cc.HOST, 5, "1 day", cc.HOST, False, 5))
+        self.assertIn("FOR UPDATE SKIP LOCKED", conn.cur.sql[0])
+        self.assertIn("claimed_by", conn.cur.sql[0])
+
+    def test_default_responder_also_takes_unaddressed_rows(self):
+        conn = _Conn([])
+        cc.claim_messages(conn, 0, default=True)
+        self.assertIs(conn.cur.params[0][4], True)
+
+    def test_reply_is_signed_and_addressed_back(self):
+        conn = _Conn([])
+        cc.write_reply(conn, "answer", 7, to_host="office-2")
+        sender, msg, meta = conn.cur.params[0]
+        meta = json.loads(meta)
+        self.assertEqual(meta["to_host"], "office-2")
+        self.assertEqual(meta["in_reply_to"], 7)
+        self.assertEqual(cc._msg.verify("from_claude_code", sender, msg, meta, key=TEST_KEY), (True, "ok"))
 
 
 class TestFunctional(unittest.TestCase):
@@ -179,8 +246,8 @@ class TestFunctional(unittest.TestCase):
              patch.object(cc, "post_to_slack") as post, redirect_stdout(io.StringIO()):
             self.assertEqual(cc.main(["--once"]), 0)
         ins = [p for s, p in zip(conn.cur.sql, conn.cur.params) if "INSERT INTO claude_messages" in s]
-        self.assertEqual(ins[0][0], "391")
-        self.assertEqual(json.loads(ins[0][1])["in_reply_to"], 3)
+        self.assertEqual(ins[0][1], "391")
+        self.assertEqual(json.loads(ins[0][2])["in_reply_to"], 3)
         self.assertEqual(post.call_args.kwargs, {"channel": "C1", "thread_ts": "123.4"})
         self.assertTrue(conn.closed)
 

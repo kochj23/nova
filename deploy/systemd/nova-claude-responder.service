@@ -1,0 +1,22 @@
+[Unit]
+Description=Nova Claude Code responder — runs signed claude_messages addressed to this host (nova_claude_msg)
+Documentation=https://nova.digitalnoise.net
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kochj
+Environment=HOME=/home/kochj
+Environment=PYTHONUNBUFFERED=1
+WorkingDirectory=/home/kochj/.openclaw
+# Read-only on non-Studio nodes (no --allow-edits) until the node has a real deny-list; replies go back to the
+# asker through claude_messages only (--no-slack). The signing key comes from the fleet store (sudo -n fallback).
+ExecStart=/usr/bin/python3 /home/kochj/.openclaw/scripts/nova_claude_code_responder.py --daemon --no-slack
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

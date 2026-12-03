@@ -23,6 +23,19 @@ _SLACK_LISTEN_CHANNELS = {SLACK_CHAT_CHANNEL, SLACK_CLAUDE_CHANNEL, JORDAN_DM_CH
 _JORDAN_SLACK_USER = "U049EPC2W"
 
 
+def _claude_meta(event: dict, text: str, meta: dict) -> str:
+    """JSON metadata for a to_claude_code row. Only Jordan's messages are signed (nova_claude_msg), so only they
+    reach the responder's edit-capable path; anyone else in the channel gets the isolated read-only tier.
+    A signing failure degrades to unsigned (read-only answer), never to a dropped message."""
+    if (event or {}).get("user") == _JORDAN_SLACK_USER:
+        try:
+            import nova_claude_msg
+            meta = nova_claude_msg.sign_meta("to_claude_code", event.get("user", "slack"), text, meta)
+        except Exception as e:  # noqa: BLE001
+            log.warning(f"claude_messages signing failed, sending unsigned (read-only): {type(e).__name__}: {e}")
+    return json.dumps(meta)
+
+
 def _person_of(event: dict) -> str:
     """'jordan' for Jordan's Slack user; anyone else in the channel is 'slack:<user>' (not remembered as him)."""
     u = (event or {}).get("user") or "?"
@@ -314,8 +327,8 @@ async def _slack_handle_event(ctx: GatewayContext, event: dict, bot_user_id: str
                         """INSERT INTO claude_messages (direction, sender, message, metadata)
                            VALUES ('to_claude_code', $1, $2, $3::jsonb)""",
                         event.get("user", "slack"), text,
-                        json.dumps({"channel": "slack-claude", "thread_ts": thread_ts,
-                                    "timestamp": time.time()}),
+                        _claude_meta(event, text, {"channel": "slack-claude", "thread_ts": thread_ts,
+                                                   "timestamp": time.time()}),
                     )
                     log.info(f"[{trace_id}] Slack #nova-claude -> to_claude_code (real Claude Code)")
                     return
@@ -369,8 +382,8 @@ async def _slack_handle_event(ctx: GatewayContext, event: dict, bot_user_id: str
                         """INSERT INTO claude_messages (direction, sender, message, metadata)
                            VALUES ('to_claude_code', $1, $2, $3::jsonb)""",
                         event.get("user", "slack"), text,
-                        json.dumps({"origin_channel": channel, "origin_thread": thread_ts,
-                                    "channel": "slack-action-router", "timestamp": time.time()}),
+                        _claude_meta(event, text, {"origin_channel": channel, "origin_thread": thread_ts,
+                                                   "channel": "slack-action-router", "timestamp": time.time()}),
                     )
                     log.info(f"[{trace_id}] Slack action -> to_claude_code (real executor): {text[:50]}")
                     await slack_post_message(ctx, bot_token, channel, _action_ack(text), thread_ts=thread_ts)
