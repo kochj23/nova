@@ -30,7 +30,7 @@ backends:
   # Uses deepseek-r1:8b via Ollama — fast reasoning for quick tasks and email
   tinychat:
     url: "http://192.168.1.6:8000"
-    enabled: true
+    enabled: false   # 2026-12-02: nothing listens on .6:8000 (TinyChat runs on .2:8000 and talks to Ollama itself)
     default_model: "deepseek-r1:8b"
 
   # MLXCode — Apple Neural Engine coding app (port 37422)
