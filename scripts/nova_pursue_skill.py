@@ -59,7 +59,7 @@ OPS_DSN = _nova_dsn.pg_dsn("nova_ops")
 import nova_dsn as _nova_dsn  # noqa: E402
 MEM_DSN = _nova_dsn.pg_dsn("nova_memories")
 MEMSRV = "http://memory-server.digitalnoise.net:18790"
-LLM_MODEL = os.environ.get("NOVA_PURSUE_MODEL", "qwen3:8b")
+LLM_MODEL = os.environ.get("NOVA_PURSUE_MODEL", "qwen3.5:9b")   # 2026-12-02: follows the gateway chat model (was qwen3:8b)
 # OpenAI-compatible endpoints, first non-empty wins. The fleet Ollama batch nodes serve qwen3:8b
 # (the inference router has no qwen3:8b class — its 'fast' class lands on llama3.2:3b, so it is the
 # last resort only). reasoning_effort=none + /no_think keeps qwen3 out of its thinking channel.
@@ -71,14 +71,13 @@ LLM_ENDPOINTS_ENV = [e for e in os.environ.get("NOVA_PURSUE_LLM", "").split(",")
 CPU_ONLY_HOSTS = {h for h in os.environ.get("NOVA_PURSUE_CPU_ONLY", "192.168.1.150").split(",") if h}
 ROUTER_FALLBACK = "http://192.168.1.2:37475/v1/chat/completions|fast"
 # Static fallback when the ranking is unreadable: GPU nodes first, CPU-only last, router last of all.
+# 2026-12-02: chat nodes only. .5/.86 are dedicated fast-tier nodes (gemma4:e4b; loading the chat model there spills it
+# to CPU) and .7 (nova-core9) is out of service. The model is LLM_MODEL, never a hardcoded name.
 LLM_ENDPOINTS = LLM_ENDPOINTS_ENV or [
-    "http://192.168.1.6:11434/v1/chat/completions|qwen3:8b",
-    "http://192.168.1.77:11434/v1/chat/completions|qwen3:8b",
-    "http://192.168.1.7:11434/v1/chat/completions|qwen3:8b",
-    "http://192.168.1.252:11434/v1/chat/completions|qwen3:8b",
-    "http://192.168.1.5:11434/v1/chat/completions|qwen3:8b",
-    "http://192.168.1.86:11434/v1/chat/completions|qwen3:8b",
-    "http://192.168.1.150:11434/v1/chat/completions|qwen3:8b",
+    f"http://192.168.1.6:11434/v1/chat/completions|{LLM_MODEL}",
+    f"http://192.168.1.77:11434/v1/chat/completions|{LLM_MODEL}",
+    f"http://192.168.1.252:11434/v1/chat/completions|{LLM_MODEL}",
+    f"http://192.168.1.150:11434/v1/chat/completions|{LLM_MODEL}",
     ROUTER_FALLBACK,
 ]
 RANK_TTL_S = 120

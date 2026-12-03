@@ -807,7 +807,7 @@ async def _generate_cross_channel_summary(ctx: GatewayContext, session_id: str, 
 
         resp = await ctx.http.post(
             OLLAMA_ENDPOINT,
-            json={"model": SUMMARY_MODEL, "prompt": prompt, "stream": False},
+            json={"model": SUMMARY_MODEL, "prompt": prompt, "stream": False, "think": False},
             timeout=15.0,
         )
         if resp.status_code != 200:

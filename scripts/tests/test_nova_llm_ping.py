@@ -123,6 +123,14 @@ class TestRetry(unittest.TestCase):
             lp.probe(("n", "ollama", "http://n"))
         self.assertEqual(calls, [(lp.CHAT_MODEL, "15m")])
 
+    def test_chat_model_is_configuration(self):
+        # 2026-12-02: gateway chat moved to qwen3.5:9b; has_chat_model must follow service_config, default kept
+        conn = MagicMock(); conn.cursor.return_value.fetchone.return_value = ("qwen3.5:9b",)
+        with patch("psycopg2.connect", return_value=conn):
+            self.assertEqual(lp.load_chat_model(), "qwen3.5:9b")
+        with patch("psycopg2.connect", side_effect=OSError("pg down")):
+            self.assertEqual(lp.load_chat_model("qwen3:8b"), "qwen3:8b")
+
     def test_probe_fails_open_to_down(self):
         # probe: _get retries internally (see test_nova_llm_ping_7cat); a final failure -> status down, never raises
         with patch.object(lp, "_get", side_effect=OSError("refused")) as g:

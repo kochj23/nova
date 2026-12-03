@@ -66,6 +66,8 @@ CHAT_NODE_ORDER = os.environ.get("NOVA_CHAT_NODE_ORDER", "192.168.1.6,192.168.1.
 # 5.7-8.5 s (350-420 hidden tokens, and it invented tool calls for "how are you feeling"), think=False 1.3 s. On the
 # slower pool nodes the hidden thinking ran past the 45 s timeout — the empty-message "failed mid-request:" errors
 # behind the "Something went wrong on my end" replies on 09-26/09-28/10-03. NOVA_CHAT_THINK=1 turns it back on.
+# 2026-12-02: chat model is qwen3.5:9b (NOVA_CHAT_MODEL drop-in on .2). It thinks by DEFAULT, so think:false is sent on
+# every /api/chat call (Ollama's native switch; on /v1 the equivalent is reasoning_effort="none" — think:false is ignored there).
 CHAT_THINK = os.environ.get("NOVA_CHAT_THINK", "0") == "1"
 # How many distinct ollama nodes one turn may try before falling through to MLX/llama.cpp.
 OLLAMA_TRIES = max(1, int(os.environ.get("NOVA_OLLAMA_TRIES", "2")))
@@ -455,6 +457,16 @@ class ModelRouter:
                         resp = await http.post(f"{node_url}/api/chat", json=payload, timeout=tmo)
                     resp.raise_for_status()
                     data = resp.json()
+                    _m = data.get("message") or {}
+                    if not (_m.get("content") or "").strip() and not _m.get("tool_calls"):
+                        # 2026-12-02 (chat -> qwen3.5:9b): an empty reply is a failed attempt, not an answer. With
+                        # thinking on, qwen3.5/gemma4 spend num_predict on hidden reasoning and stop with
+                        # done_reason=length and no content — try the next node rather than send Jordan nothing.
+                        last_exc = RuntimeError(f"empty reply from {node_url} (done_reason={data.get('done_reason')}, "
+                                                f"thinking_chars={len(_m.get('thinking') or '')})")
+                        log.warning(f"ModelRouter: {last_exc} — trying next node")
+                        data = None
+                        continue
                     break
                 except (DeadlineExceeded, RetryBudgetExceeded):
                     raise
@@ -585,7 +597,7 @@ class ModelRouter:
     # Lets inference_latency.model carry a real, groupable name for Grafana
     # instead of the placeholder "default".
     _DEFAULT_MODELS = {
-        "ollama":     "qwen3:8b",
+        "ollama":     CHAT_MODEL,
         "mlx":        "qwen2.5-32b-4bit",
         "llamacpp":   "llamacpp",
         "openrouter": "qwen/qwen3-235b-a22b-2507",

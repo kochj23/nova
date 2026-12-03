@@ -29,7 +29,9 @@ from datetime import datetime
 import nova_dsn as _nova_dsn  # noqa: E402
 OPS_DSN = _nova_dsn.pg_dsn("nova_ops")
 CHECKED_BY = "nova_llm_ping"
-CHAT_MODEL = "qwen3:8b"          # what the gateway asks Ollama for (router.py _DEFAULT_MODELS)
+CHAT_MODEL = "qwen3:8b"          # default; the live value is service_config nova_llm_ping/chat_model (load_chat_model)
+# 2026-12-02: the gateway's chat model moved to qwen3.5:9b (NOVA_CHAT_MODEL drop-in on .2). has_chat_model must name the
+# SAME model or the gateway sees no chat node at all, so it is configuration now, kept next to the ranking it feeds.
 MLX_CHAT_MATCH = "qwen2.5-32b-4bit"   # the --model both MLX servers run; the id is a path that differs per box, so match by name
 SLOW_MS = 8000
 DEAD_MS = 30000
@@ -137,6 +139,22 @@ def pick_model(available: list, loaded: list) -> str | None:
 PLACEMENT: dict = {}   # url -> [models]; empty (PG unreadable) = the old behaviour
 
 
+def load_chat_model(default: str = CHAT_MODEL) -> str:
+    try:
+        import psycopg2
+        conn = psycopg2.connect(OPS_DSN, connect_timeout=5)
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT value FROM service_config WHERE service='nova_llm_ping' AND key='chat_model'")
+            row = cur.fetchone()
+        finally:
+            conn.close()
+        v = row[0] if row else None
+        return v if isinstance(v, str) and v else default
+    except Exception:
+        return default
+
+
 def load_placement() -> dict:
     try:
         import psycopg2
@@ -239,6 +257,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
+    global CHAT_MODEL
+    CHAT_MODEL = load_chat_model()
     PLACEMENT.clear(); PLACEMENT.update(load_placement())
     with ThreadPoolExecutor(max_workers=len(ENDPOINTS)) as ex:
         results = list(ex.map(probe, ENDPOINTS))

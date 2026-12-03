@@ -164,6 +164,25 @@ class TestFunctional(unittest.TestCase):
         self.assertEqual(body["options"]["num_predict"], 100)
         self.assertFalse(body["think"])
 
+    def test_empty_length_reply_fails_over_to_next_node(self):
+        # 2026-12-02: a thinking model can stop with done_reason=length and no content; that is not an answer
+        class H(_Http):
+            async def post(self, url, json=None, headers=None, timeout=None):
+                self.calls.append(("POST", url, json))
+                if url.startswith("http://a"):
+                    return _Resp({"message": {"content": "", "thinking": "x" * 900}, "done_reason": "length"})
+                return _Resp({"message": {"content": "real answer"}, "done_reason": "stop"})
+        http = H()
+        with patch.object(rt, "_ollama_candidates", return_value=["http://a:1", "http://b:2"]):
+            _, out = _route(http)
+        self.assertEqual(out, "real answer")
+        bodies = [j for m, u, j in http.calls if m == "POST"]
+        self.assertTrue(all(b["think"] is False for b in bodies))
+        self.assertEqual(bodies[0]["model"], rt.CHAT_MODEL)
+
+    def test_default_model_label_follows_chat_model(self):
+        self.assertEqual(rt.ModelRouter._DEFAULT_MODELS["ollama"], rt.CHAT_MODEL)
+
     def test_raw_response_carries_tool_calls(self):
         http = _Http(posts={"/api/chat": {"message": {"content": "", "tool_calls": [{"function": {"name": "f"}}]}}})
         _, out = _route(http, raw_response=True, tools=[{"type": "function"}])

@@ -153,9 +153,11 @@ psr.log = lambda m: None
 CPU = "192.168.1.125"
 
 
-def _row(ip, status="up", lat=100, loaded=("qwen3:8b",), chat=True):
+def _row(ip, status="up", lat=100, loaded=None, chat=True):
+    # 2026-12-02: the resident model is whatever LLM_MODEL is (chat moved qwen3:8b -> qwen3.5:9b)
+    loaded = (psr.LLM_MODEL,) if loaded is None else loaded
     return {"node": ip, "url": f"http://{ip}:11434", "status": status, "latency_ms": lat,
-            "has_chat_model": chat, "model": "qwen3:8b", "loaded": list(loaded)}
+            "has_chat_model": chat, "model": psr.LLM_MODEL, "loaded": list(loaded)}
 
 
 # The ranking as llm-ping wrote it on 2026-10-08 except .125 made FAST — the case that used to win.
@@ -270,6 +272,11 @@ class TestRoutingUnit(unittest.TestCase):
     def test_resident_model_beats_cold_node(self):
         r = {"ollama": [_row("192.168.1.6", lat=50, loaded=()), _row("192.168.1.7", lat=300)]}
         self.assertEqual(psr._host(psr.ranked_endpoints(r)[0]), "192.168.1.7")
+
+    def test_static_fallback_never_targets_fast_tier_or_core9(self):
+        hosts = {psr._host(e) for e in psr.LLM_ENDPOINTS if e != psr.ROUTER_FALLBACK}
+        self.assertFalse(hosts & {"192.168.1.5", "192.168.1.86", "192.168.1.7"})
+        self.assertTrue(all(e.endswith("|" + psr.LLM_MODEL) for e in psr.LLM_ENDPOINTS if e != psr.ROUTER_FALLBACK))
 
     def test_nodes_without_chat_model_skipped(self):
         r = {"ollama": [_row("192.168.1.6", chat=False), _row("192.168.1.7")]}
