@@ -190,7 +190,7 @@ class TestFunctional(_Base):
         self.assertEqual(_status(h), 200)
         self.assertEqual(sent["url"], f"http://{ir.N6}:11434/api/chat")
         self.assertEqual(sent["body"]["model"], "deepseek-r1:8b")
-        self.assertEqual(sent["body"]["keep_alive"], ir.KEEP_ALIVE)
+        self.assertEqual(sent["body"]["keep_alive"], -1)   # Studio backend: always-loaded pin
         self.assertIn(b"X-Nova-Backend", h.wfile.getvalue())
         self.assertEqual((ir._state[key]["ok"], ir._state[key]["inflight"]), (1, 0))
 
@@ -236,6 +236,19 @@ class TestFunctional(_Base):
         self.assertEqual(body["keep_alive"], ir.KEEP_ALIVE)
         body = ir._apply_class_policy("fast", "mlx", "/v1/chat/completions", {"model": "m"})
         self.assertNotIn("keep_alive", body)
+
+    def test_studio_backends_forced_pinned_and_default_ctx(self):
+        # 2026-12-02 always-loaded Studio: a caller's 30m or num_ctx must not downgrade the pin or spawn a new runner
+        body = ir._apply_class_policy("reasoner", "ollama", "/api/chat",
+                                      {"model": "deepseek-r1:8b", "keep_alive": "30m",
+                                       "options": {"num_ctx": 128, "temperature": 0}}, ir.N6)
+        self.assertEqual(body["keep_alive"], -1)
+        self.assertEqual(body["options"], {"temperature": 0})
+        body = ir._apply_class_policy("nova", "ollama", "/api/chat", {"model": "nova:latest"}, ir.N190)
+        self.assertEqual(body["keep_alive"], -1)
+        body = ir._apply_class_policy("code", "ollama", "/api/chat", {"model": "qwen3:30b-a3b"}, ir.N190)
+        self.assertEqual(body["keep_alive"], ir.KEEP_ALIVE)
+        self.assertEqual(ir.N6, "nova-core8")
 
     def test_fast_pool_is_gemma4_without_core9(self):
         pool = ir.POOLS["fast"]

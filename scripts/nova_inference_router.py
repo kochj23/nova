@@ -67,12 +67,22 @@ NO_THINK_CLASSES = {"fast"}
 # Pools whose every backend is pinned by nova_model_warm: keep them pinned (-1) instead of the 30m default, which
 # would otherwise downgrade the pin on the first routed request.
 PINNED_CLASSES = {"fast"}
+# Backends pinned by nova_model_warm placement (2026-12-02 always-loaded policy). The Studio keeps EVERY model it serves
+# resident, so anything routed there is forced to keep_alive -1 (a caller's own "30m" would downgrade the pin) and loses
+# any options.num_ctx (a num_ctx other than the server default spawns a second runner = a reload). Host None = unknown.
+PINNED_HOSTS = {"nova-core8"}   # N6
+PINNED_BACKENDS = {("nova-core10", "nova:latest")}
 
 
-def _apply_class_policy(cls, kind, up_path, payload):
+def _apply_class_policy(cls, kind, up_path, payload, host=None):
     """Per-class request rewrites (thinking off, keep pinned). Mutates and returns payload."""
     if kind == "ollama":
-        payload.setdefault("keep_alive", -1 if cls in PINNED_CLASSES else KEEP_ALIVE)
+        if host in PINNED_HOSTS or (host, payload.get("model")) in PINNED_BACKENDS:
+            payload["keep_alive"] = -1
+            if isinstance(payload.get("options"), dict):
+                payload["options"].pop("num_ctx", None)
+        else:
+            payload.setdefault("keep_alive", -1 if cls in PINNED_CLASSES else KEEP_ALIVE)
     if cls in NO_THINK_CLASSES:
         if up_path.startswith("/v1/"):
             payload["reasoning_effort"] = "none"
@@ -308,7 +318,7 @@ class Handler(BaseHTTPRequestHandler):
             up_path = "/v1/chat/completions"
         else:
             up_path = self.path                   # /api/chat, /api/generate, /v1/...
-        _apply_class_policy(info, kind, up_path, payload)   # keep resident; thinking off for NO_THINK_CLASSES
+        _apply_class_policy(info, kind, up_path, payload, host)   # keep resident; thinking off for NO_THINK_CLASSES
         self._proxy(host, port, up_path, payload, model)
 
     def _proxy(self, host, port, up_path, payload, model):
