@@ -32,7 +32,8 @@ ONE SCRIPT, TWO SIDES
 
 The client: official Folding@home v8 fah-client from download.foldingathome.org. Macs run the Developer-ID-signed,
 notarized binary taken out of the official .pkg (no installer, no admin) as a launchd user agent with
-ProcessType Background (efficiency cores) and Nice 20. Linux runs it as systemd nova-fah-client.service with
+ProcessType Background (efficiency cores) and Nice 19 (not 20: at nice 20 the client
+cannot set the core's priority, "Failed to set process priority: Permission denied", and no core ever starts). Linux runs it as systemd nova-fah-client.service with
 Nice=19, CPUSchedulingPolicy=idle, IOSchedulingClass=idle, CPUQuota and MemoryMax.
 Written by Jordan Koch (via Claude).
 """
@@ -499,9 +500,12 @@ def client_running(binp: str, cfg: str) -> bool:
     return any(p["args"].startswith(binp) and cfg in p["args"] for p in proc_table())
 
 
+MAC_NICE = 19   # 20 makes the client's setpriority() on the core fail with EPERM: the core never runs
+
+
 def cmd_ensure(a) -> int:
     """SSH-managed Macs (macOS privacy rules refuse launchd jobs on /Volumes/Data there, but an ssh session may):
-    start the client if it is not running, detached, background QoS (efficiency cores) and nice 20."""
+    start the client if it is not running, detached, background QoS (efficiency cores) and nice 19."""
     data = a.data or default_data()
     policy = load_json(os.path.join(data, "policy.json"))
     if policy.get("external_client"):           # a client someone installed with the official .pkg: leave it be
@@ -516,7 +520,7 @@ def cmd_ensure(a) -> int:
     if client_running(binp, cfg):
         print(json.dumps({"ensure": "running"}))
         return 0
-    subprocess.Popen(["/usr/sbin/taskpolicy", "-b", "/usr/bin/nice", "-n", "20", binp, "--config", cfg,
+    subprocess.Popen(["/usr/sbin/taskpolicy", "-b", "/usr/bin/nice", "-n", str(MAC_NICE), binp, "--config", cfg,
                       "--log-to-screen=false", "--log-color=false"], cwd=cdata, stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     time.sleep(2)
@@ -531,11 +535,18 @@ def cmd_hold(a, on: bool) -> int:
         open(p, "w").close()
     elif os.path.exists(p):
         os.remove(p)
-    if on:          # pause right now, don't wait for the next tick
+    # Act now, don't wait for the next tick: hold pauses the client; release runs one control pass,
+    # which sends "fold" only if every other rule (night, memory, GPU...) allows it.
+    if on:
         try:
             ws_session(port_of(load_json(os.path.join(data, "policy.json"))), [{"cmd": "state", "state": "pause"}])
         except Exception:  # noqa: BLE001
             pass
+    else:
+        try:
+            cmd_control(argparse.Namespace(data=data, explain=False))
+        except Exception as e:  # noqa: BLE001
+            log(f"release: control pass failed: {e}")
     print(json.dumps({"hold": on}))
     return 0
 
@@ -610,7 +621,7 @@ MAC_CLIENT_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
   </array>
   <key>WorkingDirectory</key><string>{data}</string>
   <key>ProcessType</key><string>Background</string>
-  <key>Nice</key><integer>20</integer>
+  <key>Nice</key><integer>{nice}</integer>
   <key>LowPriorityIO</key><true/>
   <key>LowPriorityBackgroundIO</key><true/>
   <key>RunAtLoad</key><true/>
@@ -722,7 +733,7 @@ def install_mac(n: dict, a) -> str:
     files = {
         f"{cdata}/config.xml": CONFIG_XML.format(port=port, node=n["node"], cpus=n["cpus_cap"] or 1),
         f"{data}/policy.json": json.dumps(policy_file(n), indent=1),
-        f"{home}/Library/LaunchAgents/net.digitalnoise.nova-fah-client.plist": MAC_CLIENT_PLIST.format(bin=binp, data=data),
+        f"{home}/Library/LaunchAgents/net.digitalnoise.nova-fah-client.plist": MAC_CLIENT_PLIST.format(bin=binp, data=data, nice=MAC_NICE),
         f"{home}/Library/LaunchAgents/net.digitalnoise.nova-folding-control.plist":
             MAC_CONTROL_PLIST.format(script=script, data=data, home=home, python=node_python(n)),
     }
@@ -1150,6 +1161,18 @@ def selftest() -> int:
     check("night pauses", decide({}, m, ident, {}, d, False)[1] == "night")
     check("winrec pauses", decide({}, dict(m, procs_busy=("winrec", "x")), ident, {}, noon, False)[1] == "winrec")
     check("llm pauses", decide({}, dict(m, llm=True), ident, {}, noon, False)[1] == "llm")
+    check("mac nice 19", "<integer>19</integer>" in MAC_CLIENT_PLIST.format(bin="b", data="d", nice=MAC_NICE))
+    import tempfile
+    calls = []
+    _orig = globals()["cmd_control"]
+    globals()["cmd_control"] = lambda x: calls.append(x.data) or 0
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            open(os.path.join(td, "hold"), "w").close()
+            cmd_hold(argparse.Namespace(data=td), False)
+            check("release runs a control pass", calls == [td] and not os.path.exists(os.path.join(td, "hold")))
+    finally:
+        globals()["cmd_control"] = _orig
     check("ignore_llm folds", decide({"ignore_llm": True}, dict(m, llm=True), ident, {}, noon, False)[0])
     check("gpu pauses", decide({}, dict(m, gpu_util=80.0), ident, {}, noon, False)[1] == "gpu_busy")
     check("cooldown", decide({}, m, ident, {"last_busy_ts": 1e9 - 60, "last_busy_code": "llm"}, noon, False)[1] == "llm")
