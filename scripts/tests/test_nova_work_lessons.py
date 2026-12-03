@@ -665,3 +665,18 @@ def test_proposal_lesson_label_like_L4_is_filed(monkeypatch):
     monkeypatch.setattr(wl, "book_belief", lambda *a, **k: (7, "reinforced:7"))
     wl._write_back(None, res, rd, [{"lesson": 4, "ref": "belief:7"}], [], "T", "book", {"work_key": "k"}, mj, None, {})
     assert filed == ["lesson 4"] and res["proposal"]["action"] == "do the thing"
+
+
+def test_ollama_chat_never_sends_num_ctx_to_the_studio(monkeypatch):
+    # 2026-12-02 always-loaded Studio: a num_ctx other than the server default spawns a second runner (a reload)
+    sent = []
+    def fake(req, **kw):
+        sent.append((req.full_url, json.loads(req.data)["options"]))
+        return {"message": {"content": "{}"}}
+    monkeypatch.setattr(wl.ps, "_http_json", fake)
+    monkeypatch.setattr(wl, "local_hosts", lambda: {"127.0.0.1", "localhost", "10.0.0.6"})
+    for base in ("http://10.0.0.6:11434", "http://127.0.0.1:11434", "http://127.0.0.1:11436", "http://10.0.0.150:11434"):
+        wl.ollama_chat(base, "qwen3:8b", "p", 10, 0.2, 8192)
+    ctx = {u.split("//")[1].split("/")[0]: o.get("num_ctx") for u, o in sent}
+    assert ctx == {"10.0.0.6:11434": None, "127.0.0.1:11434": None, "127.0.0.1:11436": 8192,
+                   "10.0.0.150:11434": 8192}

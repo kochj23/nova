@@ -1141,9 +1141,12 @@ def installed(base: str) -> set[str]:
 
 def ollama_chat(base: str, model: str, prompt: str, max_tokens: int, temperature: float, num_ctx: int) -> str:
     think = model in THINKING_MODELS
+    if base.split("//")[-1].split("/")[0] in {f"{h}:11434" for h in local_hosts()}:
+        num_ctx = None   # this host's (the Studio's) always-loaded Ollama: server default 32768 covers it; any other
+                         # num_ctx spawns a second runner = a reload of a pinned model (2026-12-02)
     body = {"model": model, "stream": False, "think": think, "format": "json",
             "options": {"temperature": temperature, "num_predict": max_tokens + (6000 if think else 0),
-                        "num_ctx": num_ctx},
+                        **({"num_ctx": num_ctx} if num_ctx else {})},
             "messages": [{"role": "system", "content": "You read carefully and answer only in JSON. /no_think"},
                          {"role": "user", "content": prompt}]}
     req = urllib.request.Request(base + "/api/chat", data=json.dumps(body).encode(), method="POST",
