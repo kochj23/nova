@@ -93,6 +93,36 @@ class TestRetry(unittest.TestCase):
         self.assertEqual(calls, [lp.CHAT_MODEL, "tiny"])
         self.assertEqual((r["status"], r["model"], r["has_chat_model"]), ("up", "tiny", False))
 
+    def test_dedicated_node_never_loads_chat_model(self):
+        # 2026-12-02: .5/.86 hold gemma4:e4b only; the ping used to load qwen3:8b next to it every 5 min
+        calls = []
+        def post(url, payload, timeout):
+            calls.append((payload["model"], payload["keep_alive"])); return {}
+        g, p = _ollama([{"name": lp.CHAT_MODEL, "size": 5}, {"name": "gemma4:e4b", "size": 6}], post=post)
+        with g, p, patch.dict(lp.PLACEMENT, {"http://n": ["gemma4:e4b"]}, clear=True):
+            r = lp.probe(("n", "ollama", "http://n"))
+        self.assertEqual(calls, [("gemma4:e4b", -1)])
+        self.assertEqual((r["status"], r["model"], r["has_chat_model"]), ("up", "gemma4:e4b", False))
+
+    def test_placed_chat_model_ping_keeps_pin(self):
+        calls = []
+        def post(url, payload, timeout):
+            calls.append((payload["model"], payload["keep_alive"])); return {}
+        g, p = _ollama([{"name": lp.CHAT_MODEL, "size": 5}], post=post)
+        with g, p, patch.dict(lp.PLACEMENT, {"http://n": [lp.CHAT_MODEL]}, clear=True):
+            r = lp.probe(("n", "ollama", "http://n"))
+        self.assertEqual(calls, [(lp.CHAT_MODEL, -1)])
+        self.assertTrue(r["has_chat_model"])
+
+    def test_no_placement_keeps_legacy_behaviour(self):
+        calls = []
+        def post(url, payload, timeout):
+            calls.append((payload["model"], payload["keep_alive"])); return {}
+        g, p = _ollama([{"name": lp.CHAT_MODEL, "size": 5}], post=post)
+        with g, p, patch.dict(lp.PLACEMENT, {}, clear=True):
+            lp.probe(("n", "ollama", "http://n"))
+        self.assertEqual(calls, [(lp.CHAT_MODEL, "15m")])
+
     def test_probe_fails_open_to_down(self):
         # probe: _get retries internally (see test_nova_llm_ping_7cat); a final failure -> status down, never raises
         with patch.object(lp, "_get", side_effect=OSError("refused")) as g:
@@ -179,7 +209,9 @@ class TestFunctional(unittest.TestCase):
                 patch.object(lp, "ENDPOINTS", [None]), patch.object(sys, "argv", ["x", "--dry-run"]), \
                 redirect_stdout(io.StringIO()) as out:
             self.assertEqual(lp.main(), 0)
-        pc.assert_not_called()
+        # dry-run may READ the placement (so it probes exactly like a real run) but never writes
+        writes = [c for c in pc.mock_calls if "execute" in str(c) and "INSERT" in str(c).upper()]
+        self.assertEqual(writes, [])
         self.assertIn('"chat_model"', out.getvalue())
 
 

@@ -130,6 +130,34 @@ def pick_model(available: list, loaded: list) -> str | None:
     return None
 
 
+# 2026-12-02 model refresh: the fast tier (gemma4:e4b) runs on DEDICATED nodes (.5/.86) whose nova_model_warm
+# placement excludes CHAT_MODEL. Pinging qwen3:8b there loaded it next to gemma4 every 5 min (it does not fit their
+# 14 GB GTT -> qwen3:8b half on CPU) and advertised those nodes to the gateway as chat nodes. And a ping with
+# keep_alive 15m downgraded nova_model_warm's keep_alive=-1 pins to 15 minutes on every node. So: placement decides.
+PLACEMENT: dict = {}   # url -> [models]; empty (PG unreadable) = the old behaviour
+
+
+def load_placement() -> dict:
+    try:
+        import psycopg2
+        conn = psycopg2.connect(OPS_DSN, connect_timeout=5)
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT value FROM service_config WHERE service='nova_model_warm' AND key='placement'")
+            row = cur.fetchone()
+        finally:
+            conn.close()
+        v = row[0] if row else {}
+        return v if isinstance(v, dict) else json.loads(v)
+    except Exception:
+        return {}
+
+
+def placed_for(url: str):
+    """The node's placement list, or None when the node has no placement entry (=> legacy behaviour)."""
+    return PLACEMENT.get(url)
+
+
 def smallest_model(available: list) -> str | None:
     gen = [m for m in available if "embed" not in (m.get("name") or "").lower()]
     return sorted(gen, key=lambda m: m.get("size", 10**15))[0].get("name") if gen else None
@@ -149,14 +177,22 @@ def probe(ep):
                 ps = []
             r["loaded"] = [m.get("name") for m in ps]
             r["has_chat_model"] = any((m.get("name") or "") == CHAT_MODEL for m in tags)
+            placed = placed_for(url)
+            if placed is not None and CHAT_MODEL not in placed:
+                # dedicated non-chat node: never load the chat model here, never offer it to the gateway
+                r["has_chat_model"] = False
+                tags = [m for m in tags if (m.get("name") or "") in placed] or tags
+                ps = [m for m in ps if (m.get("name") or "") in placed]
             model = pick_model(tags, ps)
             if not model:
                 r["error"] = "no models"; r["status"] = "down"; return r
             r["model"] = model
             def _gen(mdl):
                 t0 = time.time()
+                # a placed model is pinned by nova_model_warm (-1); a 15m ping would silently un-pin it
+                ka = -1 if (placed is not None and mdl in placed) else "15m"
                 _post(f"{url}/api/generate", {"model": mdl, "prompt": "ping", "stream": False,
-                                               "think": False, "keep_alive": "15m",
+                                               "think": False, "keep_alive": ka,
                                                "options": {"num_predict": 1}}, GEN_TIMEOUT)
                 return int((time.time() - t0) * 1000)
             try:
@@ -203,6 +239,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
+    PLACEMENT.clear(); PLACEMENT.update(load_placement())
     with ThreadPoolExecutor(max_workers=len(ENDPOINTS)) as ex:
         results = list(ex.map(probe, ENDPOINTS))
     for r in results:
