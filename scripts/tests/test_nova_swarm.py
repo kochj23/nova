@@ -43,13 +43,22 @@ sw = _load("swarm_under_test", SCRIPT)
 _NO_RUN = patch.object(sw.subprocess, "run", side_effect=AssertionError("subprocess.run must be mocked"))
 _NO_NET = patch.object(sw.urllib.request, "urlopen", side_effect=AssertionError("urlopen must be mocked"))
 
+# Deterministic roster for tests: build_nodes() over a canned lb_pool_status snapshot (local = .6 Studio).
+_ROWS = [
+    {"name": "mac-studio", "ip": "192.168.1.6", "accel": {"mlx": "mlx", "ollama": "metal", "llamacpp": "metal"}, "resident": {"ollama": ["qwen3:8b", "nova:latest"]}},
+    {"name": "nova-core2", "ip": "192.168.1.86", "accel": {"ollama": "rocm"}, "resident": {"ollama": ["gemma4:e4b"]}},
+    {"name": "tv-movies-mini", "ip": "192.168.1.7", "accel": {"mlx": "mlx", "ollama": "metal"}, "resident": {"ollama": []}},
+]
+_CANNED = sw.build_nodes(_ROWS, local_ips={"192.168.1.6"})
+_NODES_PATCH = patch.object(sw, "get_nodes", lambda: _CANNED)
+
 
 def setUpModule():
-    _NO_RUN.start(); _NO_NET.start()
+    _NO_RUN.start(); _NO_NET.start(); _NODES_PATCH.start()
 
 
 def tearDownModule():
-    _NO_RUN.stop(); _NO_NET.stop()
+    _NO_RUN.stop(); _NO_NET.stop(); _NODES_PATCH.stop()
 
 
 class _Resp:
@@ -132,9 +141,9 @@ class TestRetry(unittest.TestCase):
     def test_run_agent_fails_open_on_timeout_and_junk(self):
         # RETRY GAP: run_agent — one ssh/subprocess attempt; a timeout becomes an ERROR assessment, never an exception
         with patch.object(sw.subprocess, "run", side_effect=subprocess.TimeoutExpired("ssh", 240)) as run:
-            r = sw.run_agent(sw.BYNAME["nova-core"], "check disks")
+            r = sw.run_agent(sw.BYNAME["nova-core2"], "check disks")
         self.assertEqual(run.call_count, 1)
-        self.assertEqual(r["node"], "nova-core")
+        self.assertEqual(r["node"], "nova-core2")
         self.assertTrue(r["assessment"].startswith("ERROR:"))
         self.assertEqual(r["steps"], 0)
         with patch.object(sw.subprocess, "run", return_value=_proc("garbage\n{not json")):
@@ -160,12 +169,35 @@ class TestRetry(unittest.TestCase):
 
 
 class TestUnit(unittest.TestCase):
+    def test_build_nodes_from_pool_rows(self):
+        rows = [{"name": "mac-studio", "ip": "192.168.1.6", "accel": {"ollama": "metal", "mlx": "mlx"},
+                 "resident": {"ollama": ["a", "b"]}},
+                {"name": "nova-core10", "ip": "192.168.1.77", "accel": {"ollama": "metal"}, "resident": {}},
+                {"name": "nova-core7", "ip": "192.168.1.150", "accel": {"ollama": "rocm"}, "resident": {}},
+                {"name": "ghost", "ip": "", "accel": {}, "resident": {}}]
+        nodes = {n[0]: n for n in sw.build_nodes(rows, local_ips={"192.168.1.6"})}
+        self.assertEqual(nodes["mac-studio"][1], "local")
+        self.assertEqual(nodes["nova-core10"][1:3], ("192.168.1.77", "/opt/homebrew/bin/python3"))
+        self.assertEqual(nodes["nova-core7"][2], "python3")
+        self.assertNotIn("ghost", nodes)                     # no IP and not local -> unreachable, dropped
+        self.assertIn("2 model(s)", nodes["mac-studio"][3])
+
+    def test_no_hardcoded_fleet_ips(self):
+        # The stale literal roster sent "mac-mini" work to the Bose soundbar at .190.
+        self.assertNotIn("192.168.1.190", SRC)
+
+    def test_roster_load_failure_falls_back_local(self):
+        with patch.object(sw, "_NODES_CACHE", None), patch.object(sw, "_pool_rows", side_effect=OSError("pg")), \
+                redirect_stderr(io.StringIO()):
+            nodes = _NODES_PATCH.temp_original()                 # the real get_nodes (module-wide stub above)
+        self.assertEqual([n[1] for n in nodes], ["local"])
+
     def test_decompose_parses_json_and_filters_unknown_nodes(self):
-        raw = ('Sure:\n[{"node":"nova-core","task":"check pg"},{"node":"mars","task":"x"},'
-               '{"node":"mac-mini","task":""},{"node":"tv-movies","task":"check plex"}]')
+        raw = ('Sure:\n[{"node":"nova-core2","task":"check pg"},{"node":"mars","task":"x"},'
+               '{"node":"mac-studio","task":""},{"node":"tv-movies-mini","task":"check plex"}]')
         with patch.object(sw, "llm", MagicMock(return_value=raw)) as llm:
             out = sw.decompose("audit")
-        self.assertEqual(out, [(sw.BYNAME["nova-core"], "check pg"), (sw.BYNAME["tv-movies"], "check plex")])
+        self.assertEqual(out, [(sw.BYNAME["nova-core2"], "check pg"), (sw.BYNAME["tv-movies-mini"], "check plex")])
         self.assertIn("JOB: audit", llm.call_args[0][1])
         with patch.object(sw, "llm", MagicMock(return_value='[{"node":"mars","task":"x"}]')), redirect_stderr(io.StringIO()):
             self.assertEqual(sw.decompose("audit"), [(n, "audit") for n in sw.NODES])
@@ -187,6 +219,16 @@ class TestUnit(unittest.TestCase):
         self.assertEqual(run.call_args[0][0][:2], ["ssh", "-o"])
         self.assertIn("kochj@192.168.1.86", run.call_args[0][0])
 
+    def test_build_nodes_derives_python_and_local_from_accel(self):
+        nodes = sw.build_nodes(_ROWS, local_ips={"192.168.1.6"})
+        by = {n[0]: n for n in nodes}
+        self.assertEqual(by["mac-studio"][1:3], ("local", "/opt/homebrew/bin/python3"))   # mlx/metal -> Mac, and it is us
+        self.assertEqual(by["nova-core2"][1:3], ("192.168.1.86", "python3"))               # rocm -> Linux, remote
+        self.assertEqual(by["tv-movies-mini"][2], "/opt/homebrew/bin/python3")
+        self.assertEqual(sum(1 for n in nodes if n[1] == "local"), 1)
+        self.assertIn("resident", by["nova-core2"][3])
+        self.assertEqual(sw.build_nodes([]), [])
+
     def test_llm_request_shape(self):
         uo = MagicMock(return_value=_Resp("answer"))
         with patch.object(sw.urllib.request, "urlopen", uo):
@@ -205,14 +247,20 @@ class TestIntegration(unittest.TestCase):
         self.assertNotIn("37475", SRC)
 
     def test_decompose_output_feeds_run_agent(self):
-        raw = json.dumps([{"node": "nova-core5", "task": "ping"}])
+        raw = json.dumps([{"node": "nova-core2", "task": "ping"}])
         with patch.object(sw, "llm", MagicMock(return_value=raw)):
             (node, task), = sw.decompose("j")
         with patch.object(sw.subprocess, "run", return_value=_proc('{"assessment":"up","steps":1}')) as run:
             r = sw.run_agent(node, task)
-        self.assertEqual(r["node"], "nova-core5")
-        self.assertIn("kochj@192.168.1.10", run.call_args[0][0])
+        self.assertEqual(r["node"], "nova-core2")
+        self.assertIn("kochj@192.168.1.86", run.call_args[0][0])
         self.assertEqual(run.call_args[0][0][-1], f"python3 {sw.AGENT_REMOTE}")
+
+    def test_roster_is_derived_from_the_pool_not_a_stale_literal(self):
+        self.assertIn("lb_pool_status", SRC)          # roster comes from the pool table
+        self.assertNotIn("192.168.1.190", SRC)        # the Bose soundbar IP is gone
+        self.assertNotIn("NODES = [", SRC)            # no hardcoded roster literal remains
+        self.assertIn("local fallback", SRC)          # get_nodes fails open to a local-only node
 
     def test_node_roster_is_consistent(self):
         self.assertEqual(set(sw.BYNAME), {n[0] for n in sw.NODES})
@@ -224,20 +272,20 @@ class TestIntegration(unittest.TestCase):
 
 class TestFunctional(unittest.TestCase):
     def test_golden_path_records_job_tasks_synthesis_and_telemetry(self):
-        sub = [(sw.BYNAME["nova-core"], "check pg"), (sw.BYNAME["mac-mini"], "check inference")]
+        sub = [(sw.BYNAME["nova-core2"], "check pg"), (sw.BYNAME["tv-movies-mini"], "check inference")]
         job_id, psql, llm, out = _dispatch("audit the fleet", decompose=sub, synth="Fleet is healthy.")
         self.assertRegex(job_id, r"^swarm-[0-9a-f]{10}$")
         sqls = [c[0][0] for c in psql.call_args_list]
         self.assertIn(f"INSERT INTO swarm.jobs (job_id, description, status) VALUES ('{job_id}', 'audit the fleet', 'running');", sqls[0])
-        self.assertIn(f"VALUES ('{job_id}', 'nova-core', 'check pg', 'running')", sqls[1])
-        self.assertIn(f"VALUES ('{job_id}', 'mac-mini', 'check inference', 'running')", sqls[2])
+        self.assertIn(f"VALUES ('{job_id}', 'nova-core2', 'check pg', 'running')", sqls[1])
+        self.assertIn(f"VALUES ('{job_id}', 'tv-movies-mini', 'check inference', 'running')", sqls[2])
         done = [s for s in sqls if "UPDATE swarm.tasks SET status='done'" in s]
         self.assertEqual(len(done), 2)
-        self.assertIn("result='nova-core looked at: check pg', steps=2", done[0])
+        self.assertIn("result='nova-core2 looked at: check pg', steps=2", done[0])
         self.assertIn(f"synthesis='Fleet is healthy.', finished_at=now() WHERE job_id='{job_id}'", sqls[-2])
         self.assertRegex(sqls[-1], rf"INSERT INTO telemetry\.events .*'Swarm job {job_id}: 2 agents, \d+s', 'audit the fleet'")
         self.assertEqual(llm.call_args[1]["model"], "conversation")
-        self.assertIn("nova-core: nova-core looked at: check pg", llm.call_args[0][1])
+        self.assertIn("nova-core2: nova-core2 looked at: check pg", llm.call_args[0][1])
         self.assertIn("=== SYNTHESIS ===\nFleet is healthy.", out)
         self.assertIn(f"job {job_id}: 2 subtasks fanned", out)
 
@@ -250,14 +298,14 @@ class TestFunctional(unittest.TestCase):
 
     def test_agent_error_is_recorded_not_fatal(self):
         def flaky(node, task):
-            if node[0] == "nova-core":
-                raise_free = {"node": "nova-core", "assessment": "ERROR: ssh timed out", "steps": 0, "secs": 240}
+            if node[0] == "nova-core2":
+                raise_free = {"node": "nova-core2", "assessment": "ERROR: ssh timed out", "steps": 0, "secs": 240}
                 return raise_free
             return _agent_result(node, task)
         job_id, psql, _, out = _dispatch("j", fan_each=True, run_agent=flaky)
         done = [c[0][0] for c in psql.call_args_list if "UPDATE swarm.tasks" in c[0][0]]
-        self.assertTrue(any("result='ERROR: ssh timed out', steps=0" in s and "node='nova-core'" in s for s in done))
-        self.assertIn("[nova-core]  0 tool-calls · 240s", out)
+        self.assertTrue(any("result='ERROR: ssh timed out', steps=0" in s and "node='nova-core2'" in s for s in done))
+        self.assertIn("[nova-core2]  0 tool-calls · 240s", out)
 
 
 class TestFrame(unittest.TestCase):

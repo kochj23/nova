@@ -151,7 +151,9 @@ def _init_pool():
 
 _init_pool()
 
-_JOIN_DSN = "dbname=nova_ops user=kochj host=localhost"
+# localhost = the pgbouncer shim on fleet nodes; off-fleet hosts (office-2) set NOVA_PG_HOST.
+_PG_DSN = f"dbname=nova_ops user=kochj host={os.environ.get('NOVA_PG_HOST', 'localhost')}"
+_JOIN_DSN = _PG_DSN
 
 
 MINION_FRESH_S = 90   # a minion whose heartbeat is older than this is not lent to anyone
@@ -439,7 +441,7 @@ _NODE_BY_NAME = {n["name"]: n for n in NODES}
 
 def pick_node_shared(require_gpu: bool = False, exclude: list[str] = None,
                       strategy: str = "latency", protocol: str = None,
-                      max_staleness_s: float = 30.0, dsn: str = "dbname=nova_ops user=kochj host=localhost"
+                      max_staleness_s: float = 30.0, dsn: str = _PG_DSN
                       ) -> dict | None:
     """Same contract as pick_node(), but sourced from lb_pool_status in PG instead
     of this process's own probe loop. Use this from any process that isn't the
@@ -551,7 +553,7 @@ def candidates(model: str, **kw) -> list[dict]:
 
 
 def candidates_shared(model: str, max_staleness_s: float = 60.0,
-                      dsn: str = "dbname=nova_ops user=kochj host=localhost", **kw) -> list[dict]:
+                      dsn: str = _PG_DSN, **kw) -> list[dict]:
     """rank_candidates() from the daemon's lb_pool_status + rosetta_perf in PG (any process). [] when PG is
     unreachable or the daemon is stale — callers keep their own fallback."""
     import psycopg2
@@ -595,7 +597,7 @@ def _report_to_pg():
     """Write pool state to PG for dashboard consumption."""
     try:
         import psycopg2
-        conn = psycopg2.connect("dbname=nova_ops user=kochj host=localhost", connect_timeout=5)
+        conn = psycopg2.connect(_PG_DSN, connect_timeout=5)
         conn.autocommit = True
         cur = conn.cursor()
 

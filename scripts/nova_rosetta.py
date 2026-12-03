@@ -25,6 +25,7 @@ discovers those), so routing across the fleet can't trigger cold loads either.
 
 import argparse
 import json
+import os
 import re
 import sys
 import time
@@ -32,7 +33,8 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 
-PG_DSN = "dbname=nova_ops user=kochj host=localhost"
+# localhost = the pgbouncer shim on fleet nodes; off-fleet hosts (office-2) set NOVA_PG_HOST.
+PG_DSN = f"dbname=nova_ops user=kochj host={os.environ.get('NOVA_PG_HOST', 'localhost')}"
 DEFAULT_TIMEOUT = 300
 
 # Which wire API each runtime speaks. "openai" = any other OpenAI-compatible server (vLLM on CUDA/ROCm, LM Studio,
@@ -74,6 +76,8 @@ CATALOG = {
     "gemma3-27b":      Model("gemma3", vision=True, artifacts={"ollama": ["gemma3:27b"], "mlx": ["gemma-3-27b"]}),
     "llama3.2-3b":     Model("llama3.2", artifacts={"ollama": ["llama3.2:3b"], "mlx": ["llama-3.2-3b"]}),
     "nova":            Model("qwen3", artifacts={"ollama": ["nova:latest"]}),
+    "qwen3.5-9b":      Model("qwen3.5", think=True, vision=True, artifacts={"ollama": ["qwen3.5:9b"]}),   # resident: mac-studio, nova-core10, nova-core6 (2026-12-03); jr-tier default for nova_delegate
+    "gemma4-e4b":      Model("gemma4", think=True, vision=True, artifacts={"ollama": ["gemma4:e4b"]}),    # resident: nova-core2, nova-core3 (2026-12-03)
 }
 
 

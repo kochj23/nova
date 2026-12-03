@@ -140,6 +140,12 @@ class TestRetry(_Base):
 
 
 class TestUnit(_Base):
+    def test_resident_models_added_2026_12_03(self):
+        self.assertEqual(R.canonical("qwen3.5:9b"), "qwen3.5-9b")
+        self.assertEqual(R.canonical("gemma4:e4b"), "gemma4-e4b")
+        self.assertEqual(R.canonical("qwen3:8b"), "qwen3-8b")          # no collision with qwen3.5
+        self.assertTrue(R.CATALOG["qwen3.5-9b"].vision and R.CATALOG["gemma4-e4b"].think)
+
     def test_canonical_from_any_runtime_name(self):
         self.assertEqual(R.canonical("qwen3:30b-a3b"), "qwen3-30b-a3b")
         self.assertEqual(R.canonical("mlx-community/Qwen3-8B-4bit"), "qwen3-8b")
@@ -148,6 +154,17 @@ class TestUnit(_Base):
                          "qwen3-coder-30b")
         self.assertEqual(R.canonical("nova"), "nova")
         self.assertIsNone(R.canonical("gpt-4o"))
+
+    def test_resident_models_are_catalogued(self):
+        # 2026-12-03: models resident per lb_pool_status; nova_delegate jr tier prefers qwen3.5-9b.
+        self.assertEqual(R.canonical("qwen3.5:9b"), "qwen3.5-9b")
+        self.assertEqual(R.canonical("gemma4:e4b"), "gemma4-e4b")
+        self.assertEqual(R.resolve("qwen3.5-9b", "ollama", ["qwen3.5:9b", "qwen3:8b"]), "qwen3.5:9b")
+        self.assertEqual(R.resolve("gemma4-e4b", "ollama", ["gemma4:e4b"]), "gemma4:e4b")
+        for cid in ("qwen3.5-9b", "gemma4-e4b"):
+            m = R.CATALOG[cid]
+            self.assertTrue(m.think and m.vision, cid)   # ollama show: completion, vision, tools, thinking
+        self.assertIsNone(R.resolve("qwen3.5-9b", "ollama", ["qwen3.5:9b-q4_K_M"]))   # exact-tag discipline holds
 
     def test_omni_is_not_the_30b(self):
         self.assertIsNone(R.resolve("qwen3-30b-a3b", "mlx", ["mlx-community/Qwen3-Omni-30B-A3B-Instruct-4bit"]))
