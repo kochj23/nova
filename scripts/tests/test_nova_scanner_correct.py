@@ -66,6 +66,14 @@ class TestSecurity(unittest.TestCase):
         self.assertIn(hostile, body["messages"][1]["content"])    # intact inside the user turn, not parsed
         self.assertEqual(r.requests[0][0].get_header("Content-type"), "application/json")
 
+    def test_request_disables_thinking_on_openai_path(self):
+        # fast class = gemma4:e4b (2026-12-02); thinking on = 500 tokens of reasoning and no JSON
+        r = _Router({"corrected": "ok", "confidence": 0.9})
+        with patch("urllib.request.urlopen", r):
+            sc.correct(RAW, "scanner")
+        self.assertEqual(r.body()["reasoning_effort"], "none")
+        self.assertNotIn("think", r.body())
+
     def test_model_output_cannot_inject_beyond_the_two_fields(self):
         r = _Router({"corrected": "A-12", "confidence": 0.8, "__import__": "os"})
         with patch("urllib.request.urlopen", r):

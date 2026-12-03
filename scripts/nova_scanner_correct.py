@@ -72,6 +72,10 @@ def correct(raw_text: str, domain: str, timeout: int = 30) -> tuple[str, float |
         "model": "fast",
         "messages": [{"role": "system", "content": _SYS}, {"role": "user", "content": user}],
         "max_tokens": 500, "temperature": 0.1,
+        # 2026-12-02: the fast class is gemma4:e4b, which thinks by default and would spend all 500 tokens
+        # reasoning (empty content). On /v1 Ollama only honours reasoning_effort="none" (think:false is ignored);
+        # the router forces it too — this keeps the call correct if it is ever pointed at a node directly.
+        "reasoning_effort": "none",
     }).encode()
     try:
         req = urllib.request.Request(ROUTER, data=body, headers={"Content-Type": "application/json"})

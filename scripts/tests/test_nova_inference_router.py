@@ -194,6 +194,55 @@ class TestFunctional(_Base):
         self.assertIn(b"X-Nova-Backend", h.wfile.getvalue())
         self.assertEqual((ir._state[key]["ok"], ir._state[key]["inflight"]), (1, 0))
 
+    def _send_fast(self, path, payload):
+        key = (ir.N5, 11434)
+        ir._state[key] = _st(models=["gemma4:e4b"])
+        sent = {}
+
+        def uo(req, timeout=None):
+            sent["url"] = req.full_url; sent["body"] = json.loads(req.data)
+            return _Resp(b'{"message": {"content": "hi"}}')
+
+        h = _handler(path, payload)
+        with patch.object(ir.urllib.request, "urlopen", side_effect=uo):
+            h.do_POST()
+        self.assertEqual(_status(h), 200)
+        return sent
+
+    def test_fast_native_forces_think_off_and_pinned(self):
+        # 2026-12-02: gemma4 thinks by default and burns max_tokens -> empty replies; caller cannot re-enable it
+        sent = self._send_fast("/api/chat", {"model": "fast", "messages": [], "think": True})
+        self.assertEqual(sent["body"]["model"], "gemma4:e4b")
+        self.assertIs(sent["body"]["think"], False)
+        self.assertEqual(sent["body"]["keep_alive"], -1)
+        sent = self._send_fast("/api/generate", {"model": "fast", "prompt": "x"})
+        self.assertIs(sent["body"]["think"], False)
+
+    def test_fast_openai_path_uses_reasoning_effort_none(self):
+        # Ollama ignores think:false on /v1 (measured 0.40.19); only reasoning_effort="none" disables thinking there
+        sent = self._send_fast("/v1/chat/completions", {"model": "fast", "messages": [], "think": False,
+                                                         "reasoning_effort": "high"})
+        self.assertEqual(sent["url"], f"http://{ir.N5}:11434/v1/chat/completions")
+        self.assertEqual(sent["body"]["reasoning_effort"], "none")
+        self.assertNotIn("think", sent["body"])
+
+    def test_fast_by_concrete_model_name_also_no_think(self):
+        sent = self._send_fast("/api/chat", {"model": "gemma4:e4b", "messages": []})
+        self.assertIs(sent["body"]["think"], False)
+
+    def test_other_classes_untouched(self):
+        body = ir._apply_class_policy("reasoner", "ollama", "/api/chat", {"model": "m"})
+        self.assertNotIn("think", body)
+        self.assertEqual(body["keep_alive"], ir.KEEP_ALIVE)
+        body = ir._apply_class_policy("fast", "mlx", "/v1/chat/completions", {"model": "m"})
+        self.assertNotIn("keep_alive", body)
+
+    def test_fast_pool_is_gemma4_without_core9(self):
+        pool = ir.POOLS["fast"]
+        self.assertTrue(pool)
+        self.assertTrue(all(m == "gemma4:e4b" and k == "ollama" for _, _, k, m in pool))
+        self.assertNotIn(ir.N7, {h for h, _, _, _ in pool})
+
     def test_health_and_status_endpoints(self):
         ir._state[("a", 1)] = _st(models=["m"])
         h = _handler("/health"); h.command = "GET"; h.do_GET()

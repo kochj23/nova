@@ -60,6 +60,27 @@ KEEP_ALIVE = os.environ.get("NOVA_OLLAMA_KEEP_ALIVE", "30m")
 # the bandit can be validated from real data before being switched on.
 BANDIT = os.environ.get("NOVA_ROUTER_BANDIT", "") not in ("", "0", "false", "no")
 
+# Classes whose models think by default but must not (2026-12-02: gemma4:e4b). On Ollama's native API the switch is
+# think:false; on the OpenAI-compatible /v1 path Ollama IGNORES think:false and only honours reasoning_effort="none"
+# (measured on 0.40.19). Forced, not setdefault — a caller cannot turn thinking back on for these pools.
+NO_THINK_CLASSES = {"fast"}
+# Pools whose every backend is pinned by nova_model_warm: keep them pinned (-1) instead of the 30m default, which
+# would otherwise downgrade the pin on the first routed request.
+PINNED_CLASSES = {"fast"}
+
+
+def _apply_class_policy(cls, kind, up_path, payload):
+    """Per-class request rewrites (thinking off, keep pinned). Mutates and returns payload."""
+    if kind == "ollama":
+        payload.setdefault("keep_alive", -1 if cls in PINNED_CLASSES else KEEP_ALIVE)
+    if cls in NO_THINK_CLASSES:
+        if up_path.startswith("/v1/"):
+            payload["reasoning_effort"] = "none"
+            payload.pop("think", None)
+        else:
+            payload["think"] = False
+    return payload
+
 # ── The fabric registry ──────────────────────────────────────────────────────
 # class -> list of backends. Each backend: (host, port, kind, model).
 # kind: "ollama" (:11434), "mtplx"/"mlx" (OpenAI on :5050), "tinychat" (:8000).
@@ -85,19 +106,15 @@ POOLS = {
     # same template/params) so the voice survives the Studio; the router prefers the healthy, least-loaded one.
     "nova":         [(N6, 11434, "ollama", "nova:latest"),
                      (N190, 11434, "ollama", "nova:latest")],
-    # fast / cheap chat — .7's light tier. llama3.2:3b (~25 tok/s on the M2 Pro);
-    # qwen3:8b was a chronic 4 tok/s straggler there, dropped. (tinychat is a UI,
-    # not an API — removed.)
-    # fast / cheap chat. .7 is primary; .5 (NPU) + .86 (ROCm) are backups so a sustained
-    # burst spreads instead of collapsing .7 (load test 2026-07-14). All run llama3.2:3b.
-    # nova-core6 (.252, M1 mini 16GB) joined 2026-07-27 — inference-only by design.
-    # 16GB cannot host the 30B MoE models, so it serves the fast tier alongside .7/.5/.86.
-    "fast":         [(N7, 5050, "mlx", "mlx-community/Qwen3-8B-4bit"),   # 2026-10-05: MLX Qwen3-8B on the M2 Pro mini — faster prefill than the 3B ollama tier, resident per process
-                     (N252, 11434, "ollama", "llama3.2:3b"),
-                     (N7, 11434, "ollama", "llama3.2:3b"),
-                     (N5, 11434, "ollama", "llama3.2:3b"),
-                     (N86, 11434, "ollama", "llama3.2:3b"),
-                     (N125, 11434, "ollama", "llama3.2:3b")],
+    # fast / cheap chat. 2026-12-02 model refresh (blind pairwise eval, gpt-oss:120b judge, 48 real gateway prompts):
+    # gemma4:e4b beat llama3.2:3b in 76% of decided pairs; Jordan accepted its higher TTFT (~0.6 s vs ~0.07 s warm —
+    # gemma4's sliding-window cache gets no prefix reuse) for the quality. Thinking MUST be off (it thinks by default
+    # and burns the whole max_tokens budget: 52/52 empty replies as-called) — enforced below for every fast request.
+    # Dedicated nodes: gemma4 (~9 GB real, ROCm /api/ps under-reports it as ~0.5 GB) does not co-fit with qwen3:8b on
+    # the 890M/860M nodes' 14 GB GTT, so .5/.86 hold gemma4 only. nova-core9 (.7) is out: its Ollama 500s on load.
+    # Rollback: llama3.2:3b stays pulled on .5/.86/.150/.252 (see agent_docs nova-inference).
+    "fast":         [(N5, 11434, "ollama", "gemma4:e4b"),
+                     (N86, 11434, "ollama", "gemma4:e4b")],
     # low-latency single-stream — MTPLX speculative decoding
     "mtplx":        [(N6, 5050, "mtplx", "mtplx-qwen36-27b-optimized-speed"),
                      (N190, 5050, "mtplx", "mtplx-qwen36-27b-optimized-speed")],
@@ -284,8 +301,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(503, {"error": info})
         host, port, kind, model = chosen
         payload["model"] = model                 # rewrite to node's actual model
-        if kind == "ollama":                     # keep the model resident between calls
-            payload.setdefault("keep_alive", KEEP_ALIVE)
         # OpenAI path for mtplx/mlx; Ollama-native path otherwise
         if kind in ("mtplx", "mlx"):
             up_path = "/v1/chat/completions"
@@ -293,6 +308,7 @@ class Handler(BaseHTTPRequestHandler):
             up_path = "/v1/chat/completions"
         else:
             up_path = self.path                   # /api/chat, /api/generate, /v1/...
+        _apply_class_policy(info, kind, up_path, payload)   # keep resident; thinking off for NO_THINK_CLASSES
         self._proxy(host, port, up_path, payload, model)
 
     def _proxy(self, host, port, up_path, payload, model):
