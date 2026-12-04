@@ -102,9 +102,18 @@ def expire_extras(cur, place):
             ps = _get(f"{url}/api/ps").get("models", [])
         except Exception as e:
             log(f"expire_extras {url}: ps failed ({e})"); continue
+        # 2026-12-04: Ollama keys runners by the weights blob, so an alias of a placed model (qwen3-coder:30b ==
+        # nova:latest) shows up in /api/ps as its own name — re-arming it would downgrade the PLACED model's pin.
+        try:
+            tags = {t["name"]: t.get("digest") for t in _get(f"{url}/api/tags").get("models", [])}
+        except Exception:
+            tags = {}
+        placed_digests = {tags.get(p) for p in place.get(url, []) if tags.get(p)}
         for m in ps:
             name = m.get("name") or ""
             if name in place.get(url, []) or not (m.get("expires_at") or "").startswith("2319"):
+                continue
+            if m.get("digest") and m.get("digest") in placed_digests:
                 continue
             try:
                 if "embed" in name:

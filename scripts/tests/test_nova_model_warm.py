@@ -162,6 +162,17 @@ class TestUnit(unittest.TestCase):
         self.assertEqual(posts[0], ("http://h:11434/api/generate", {"model": "qwen3-coder:30b", "prompt": "", "keep_alive": "30m"}))
         self.assertEqual(posts[1][0], "http://h:11434/api/embed")
 
+    def test_expire_extras_skips_an_alias_of_a_placed_model(self):
+        # 2026-12-04: qwen3-coder:30b and nova:latest are one blob = one runner; re-arming the alias downgraded the pin
+        def get(url, timeout=5):
+            if url.endswith("/api/tags"):
+                return {"models": [{"name": "nova:latest", "digest": "d1"}, {"name": "qwen3-coder:30b", "digest": "d1"}]}
+            return {"models": [{"name": "qwen3-coder:30b", "digest": "d1", "expires_at": "2319-01-01T00:00:00Z"}]}
+        posts = []
+        with patch.object(mw, "_get", get), patch.object(mw, "_post", lambda url, body, timeout=600: posts.append(body)):
+            done = mw.expire_extras(_Cur(placement={"http://h:11434": "30m"}), {"http://h:11434": ["nova:latest"]})
+        self.assertEqual((done, posts), ([], []))
+
 
 class TestIntegration(unittest.TestCase):
     def test_http_helpers_use_urllib_and_send_json(self):
