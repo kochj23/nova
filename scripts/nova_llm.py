@@ -38,6 +38,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -75,6 +76,20 @@ SENSITIVE_TASKS = frozenset(("homekit_summary camera_analysis vision_analysis sl
                              "relationship_tracker").split())
 
 _THINK_RE = re.compile(r"<think>.*?</think>\s*", re.S)
+_DOWN = {}          # router url -> monotonic time until which it is tried LAST (it just failed to connect / timed out)
+DOWN_S = 60
+
+
+def _order(routers):
+    """Routers in configured order, except ones that just failed go last (a long-lived caller stops paying the
+    timeout of a dead or black-holed instance on every call)."""
+    now = time.monotonic()
+    return sorted(routers, key=lambda u: _DOWN.get(u, 0) > now)
+
+
+def _mark_down(base, exc):
+    if not isinstance(exc, urllib.error.HTTPError):
+        _DOWN[base] = time.monotonic() + DOWN_S
 
 
 def router_intent(name: str) -> str:
@@ -102,7 +117,7 @@ def post(path: str, payload: dict, timeout: float = 120, routers=None):
     """POST to the first router that answers 2xx. Returns (json, router_url, backend) or raises the last error.
     4xx from a router is final (bad request / unknown intent); connection errors and 5xx try the next router."""
     last = None
-    for base in (routers or ROUTERS):
+    for base in _order(routers or ROUTERS):
         try:
             req = urllib.request.Request(base + path, method="POST", data=json.dumps(payload).encode(),
                                          headers={"Content-Type": "application/json"})
@@ -115,6 +130,7 @@ def post(path: str, payload: dict, timeout: float = 120, routers=None):
                 raise
         except Exception as e:  # noqa: BLE001 — any transport failure: next router
             last = e
+            _mark_down(base, e)
     raise last or RuntimeError("no router configured")
 
 
@@ -133,7 +149,7 @@ def chat(prompt: str = "", system: str = None, *, intent: str = "chat", model: s
         body["think"] = False
     if fmt is not None:
         body["format"] = fmt
-    for base in (routers or ROUTERS):
+    for base in _order(routers or ROUTERS):
         try:
             req = urllib.request.Request(base + "/api/chat", method="POST", data=json.dumps(body).encode(),
                                          headers={"Content-Type": "application/json"})
@@ -141,7 +157,8 @@ def chat(prompt: str = "", system: str = None, *, intent: str = "chat", model: s
                 out = _strip((json.load(r).get("message") or {}).get("content", ""))
             if out:
                 return out
-        except Exception:  # noqa: BLE001 — next router
+        except Exception as e:  # noqa: BLE001 — next router
+            _mark_down(base, e)
             continue
     return ""
 

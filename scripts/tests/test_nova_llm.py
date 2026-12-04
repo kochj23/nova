@@ -95,6 +95,16 @@ class TestRetry(unittest.TestCase):
         with patch.object(urllib.request, "urlopen", Fake({})):
             self.assertEqual(L.chat("hi"), "")
 
+    def test_dead_router_is_tried_last_next_time(self):
+        L._DOWN.clear()
+        f = Fake({"http://192.168.1.2": OSError("black hole"), "http://192.168.1.86": {"message": {"content": "ok"}}})
+        with patch.object(urllib.request, "urlopen", f):
+            L.chat("a")
+            L.chat("b")
+        self.assertEqual([c[0].split(":37475")[0] for c in f.calls],
+                         ["http://192.168.1.2", "http://192.168.1.86", "http://192.168.1.86"])
+        L._DOWN.clear()
+
     def test_post_4xx_is_final(self):
         def boom(req, timeout=None):
             raise urllib.error.HTTPError(req.full_url, 400, "bad", {}, None)
@@ -158,7 +168,7 @@ class TestFunctional(unittest.TestCase):
 class TestFrame(unittest.TestCase):
     def test_stdlib_only(self):
         tops = set(re.findall(r"^(?:import|from) (\w+)", SRC, re.M))
-        self.assertTrue(tops <= {"json", "os", "re", "sys", "urllib", "argparse"}, tops)
+        self.assertTrue(tops <= {"json", "os", "re", "sys", "time", "urllib", "argparse"}, tops)
 
     def test_documented_intents(self):
         for i in L.INTENTS:

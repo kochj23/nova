@@ -471,7 +471,8 @@ class ModelRouter:
             for rurl in (getattr(_cfg, "ROUTER_URLS", None) or ROUTER_URLS):
                 try:
                     with _slot(rurl):
-                        resp = await http.post(f"{rurl}{path}", json=payload, timeout=_t(60))
+                        # connect timeout 3 s: a black-holed router instance (firewall DROP) must not eat the turn
+                        resp = await http.post(f"{rurl}{path}", json=payload, timeout=httpx.Timeout(_t(60), connect=3.0))
                 except (DeadlineExceeded, RetryBudgetExceeded):
                     raise
                 except (httpx.ConnectError, httpx.ConnectTimeout) as e:
