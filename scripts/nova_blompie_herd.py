@@ -26,6 +26,7 @@ Written by Jordan Koch.
 """
 
 import json
+import nova_llm   # noqa: E402 — the one LLM client (inference-router front door)
 import sys
 import urllib.request
 import subprocess
@@ -61,7 +62,7 @@ def log(msg):
 
 def blompie_new_session():
     payload = json.dumps({
-        "model": "qwen3:8b",
+        "model": "qwen3.5:9b",   # 2026-12-04: the chat model (qwen3:8b is no longer pinned anywhere)
         "tone":   "balanced",
         "detail": "normal"
     }).encode()
@@ -108,7 +109,7 @@ def save_state(state):
 sys.path.insert(0, str(SCRIPTS))
 import nova_config
 
-OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
+OLLAMA_URL = nova_llm.ROUTERS[0] + "/api/generate"   # 2026-12-04: the inference-router front door
 
 
 def send_mail(to, subject, body, in_reply_to=None):
@@ -149,7 +150,7 @@ No explanation. Just the command."""
 
     try:
         payload = json.dumps({
-            "model": "qwen3:8b", "prompt": prompt, "stream": False,
+            "model": "fast", "prompt": prompt, "stream": False,   # router intent: a 30-token command
             "think": False, "options": {"temperature": 0.9, "num_predict": 30}
         }).encode()
         req = urllib.request.Request(OLLAMA_URL, data=payload,

@@ -51,6 +51,7 @@ collisions and flag a few false ones. The false ones are cheap (one line in a bu
 are the same misses she had before, now with a place to land when a human spots one.
 """
 import argparse, hashlib, json, os, re, sys, urllib.request
+import nova_llm   # noqa: E402 — the one LLM client (inference-router front door)
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -60,8 +61,8 @@ import psycopg2.extras  # noqa: E402
 from nova_notify import notify  # noqa: E402
 
 DSN = os.environ.get("NOVA_OPS_DSN", _nova_dsn.pg_dsn("nova_ops"))
-OLLAMA_NODES = ["http://192.168.1.5:11434", "http://192.168.1.150:11434", "http://192.168.1.86:11434"]
-MODEL = os.environ.get("NOVA_DIRECTIVE_MODEL", "qwen3:8b")
+OLLAMA_NODES = nova_llm.ROUTERS   # 2026-12-04: the inference-router front door (.2/.86/.10), not Ollama nodes
+MODEL = os.environ.get("NOVA_DIRECTIVE_MODEL", "background")   # router intent
 IMPERATIVE = re.compile(r"\b(never|always|do not|don't|must|must not|only|refuse|hold|held|no [a-z]+ (content|alerts?)|require[sd]?|forbid|prohibit|allowed|not allowed)\b", re.I)
 
 
@@ -128,7 +129,7 @@ def llm(prompt: str, max_tokens: int = 1200) -> str:
             return json.loads(r.read())["message"]["content"]
         except Exception as e:
             last = e
-    raise RuntimeError(f"no ollama node answered: {last}")
+    raise RuntimeError(f"no inference router answered: {last}")
 
 
 def parse_json(txt: str):

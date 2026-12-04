@@ -21,6 +21,7 @@ Written by Jordan Koch (via Claude).
 from __future__ import annotations
 
 import argparse
+import nova_llm   # noqa: E402 — the one LLM client (inference-router front door)
 import hashlib
 import json
 import os
@@ -32,9 +33,8 @@ from datetime import datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import nova_dsn as _nova_dsn  # noqa: E402
 OPS_DSN = _nova_dsn.pg_dsn("nova_ops")
-LLM_MODEL = os.environ.get("NOVA_SKILL_MODEL", "qwen3:8b")
-OLLAMA_NODES = ["http://192.168.1.150:11434", "http://192.168.1.5:11434", "http://192.168.1.86:11434",
-                "http://192.168.1.77:11434", "http://192.168.1.6:11434"]
+LLM_MODEL = os.environ.get("NOVA_SKILL_MODEL", "background")   # router intent (see nova_llm.py)
+OLLAMA_NODES = nova_llm.ROUTERS   # 2026-12-02: the inference-router front door (.2/.86/.10), not Ollama nodes
 WINDOW_DAYS = 60
 MIN_REPEATS = {"coagency": 3, "handoff": 3, "pursuit": 3, "ledger": 5}
 MAX_NEW_PER_RUN = 2
@@ -113,19 +113,8 @@ def pick_new(candidates: list[dict], known_keys: set[str], limit: int = MAX_NEW_
 
 # ─────────────────────────── I/O ───────────────────────────
 def llm(prompt: str, max_tokens: int = 700) -> str:
-    body = json.dumps({"model": LLM_MODEL, "stream": False, "think": False, "format": "json",
-                       "options": {"temperature": 0.4, "num_predict": max_tokens},
-                       "messages": [{"role": "user", "content": prompt}]}).encode()
-    for node in OLLAMA_NODES:
-        try:
-            req = urllib.request.Request(node + "/api/chat", method="POST", headers={"Content-Type": "application/json"}, data=body)
-            with urllib.request.urlopen(req, timeout=120) as r:
-                out = json.load(r).get("message", {}).get("content", "").strip()
-            if out:
-                return out
-        except Exception:
-            continue
-    return ""
+    return nova_llm.chat(prompt, None, intent=LLM_MODEL, max_tokens=max_tokens, temperature=0.4, timeout=120,
+                         fmt="json", routers=OLLAMA_NODES)
 
 
 def gather(cur) -> list[dict]:

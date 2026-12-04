@@ -41,7 +41,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 SERVICE = "ops_lessons"
-MODEL = os.environ.get("NOVA_OPS_LESSONS_MODEL", "qwen3:30b-a3b")
+MODEL = os.environ.get("NOVA_OPS_LESSONS_MODEL", "glm-4.7-flash:latest")   # 2026-12-04 heavy (was qwen3:30b-a3b)
 OLLAMA_URLS = [u for u in os.environ.get("NOVA_OPS_LESSONS_OLLAMA",
                                          "http://127.0.0.1:11436,http://127.0.0.1:11434").split(",") if u]
 FIRST_HOURS = 24

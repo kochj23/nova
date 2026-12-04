@@ -32,7 +32,7 @@ MEM_DSN = _nova_dsn.pg_dsn("nova_memories")
 import nova_dsn as _nova_dsn  # noqa: E402
 OPS_DSN = _nova_dsn.pg_dsn("nova_ops")
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434/api/generate")
-OLLAMA_MODEL = os.environ.get("NOVA_COLUMN_MODEL", "qwen3:30b-a3b")
+OLLAMA_MODEL = os.environ.get("NOVA_COLUMN_MODEL", "glm-4.7-flash:latest")   # 2026-12-04 heavy
 
 # PER LITTLE MISTER (2026-09-09): the column draws from the OTA NEWS BROADCASTS recorded
 # into the TV Shows library (national networks -> 'news' [PBS NewsHour, CBS/NBC Evening

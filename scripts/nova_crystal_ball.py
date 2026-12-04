@@ -15,6 +15,7 @@ this module: any failure returns None.
 Written by Jordan Koch (via Claude).
 """
 import json
+import nova_llm   # noqa: E402 — the one LLM client (inference-router front door)
 import re
 import sys
 import time
@@ -23,8 +24,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-OLLAMA = "http://localhost:11434/api/chat"
-MODEL = "qwen3:8b"
+OLLAMA = nova_llm.ROUTERS[0] + "/api/chat"   # 2026-12-04: the inference-router front door
+MODEL = "background"                           # router intent (qwen3.5:9b, thinking off)
 SECTIONS = {"news", "local", "security"}
 MAX_SCENARIOS = 3
 MAX_CHARS = 4000

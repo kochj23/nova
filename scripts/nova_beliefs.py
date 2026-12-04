@@ -54,7 +54,7 @@ PENDING_DAYS = 10              # an unpromoted candidate expires after this (4 u
                                # over MIN_SCORE aged out behind each day's best, which fill the 50/day cap)
 MAX_CONF = 0.95
 LLM_URLS = ("http://127.0.0.1:11436", "http://127.0.0.1:11434")
-LLM_MODEL = "qwen3:30b-a3b"
+LLM_MODEL = "glm-4.7-flash:latest"   # 2026-12-04: the heavy model (was qwen3:30b-a3b); local only by design
 
 CRED_BASE = {"observed": 0.65, "established": 0.60, "unknown": 0.55, "opinion": 0.45, "fiction": 0.40}
 CRED_WEIGHT = {"observed": 1.0, "established": 0.9, "unknown": 0.75, "opinion": 0.5, "fiction": 0.45, "fringe": 0.0}

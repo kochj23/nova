@@ -2512,7 +2512,7 @@ def _check_ollama_latency() -> float | None:
         return None
 
     payload = json.dumps({
-        "model": "qwen3:30b-a3b",
+        "model": "qwen3.5:9b",   # 2026-12-04: a model the Studio pins (qwen3:30b-a3b is leaving placement)
         "prompt": "hi",
         "stream": False,
         "options": {"num_predict": 1},
@@ -2845,6 +2845,13 @@ def _check_gpu_contention(issues: list, fixes: list):
                     log(f"[gpu] Unloaded model {model_name} to free Metal",
                         level=LOG_INFO, source="big-brother")
             fixes.append("Unloaded Ollama models to reset stuck Metal GPU")
+            # 2026-12-04: the Studio keeps its placement PINNED (keep_alive -1). An unload leaves those models cold
+            # until the next model_warm run (10 min) and the first caller pays a reload — re-pin them right away.
+            try:
+                urllib.request.urlopen("http://127.0.0.1:37460/run/model_warm", timeout=10).read()
+                fixes.append("Queued model_warm to re-pin the placement after the unload")
+            except Exception as e:  # noqa: BLE001 — the scheduled run re-pins within 10 min anyway
+                log(f"[gpu] model_warm re-pin request failed: {e}", level=LOG_WARN, source="big-brother")
             _gpu_last_kill = now
             _gpu_contention_first_seen = 0.0
         except Exception as e:
@@ -3797,7 +3804,7 @@ def _full_sweep():
             resp = urllib.request.urlopen("http://127.0.0.1:11434/api/ps", timeout=8)
             ps_data = json.loads(resp.read())
             loaded = [m["name"] for m in ps_data.get("models", [])]
-            needed = {"qwen3:30b-a3b", "qwen3-coder:30b"}  # qwen3-next:80b replaced by 30b-a3b interim
+            needed = {"qwen3.5:9b", "nova:latest"}  # 2026-12-04: chat + voice (qwen3-coder:30b rides nova:latest's runner)
             cold = needed - {m.split(":")[0] + ":" + m.split(":")[1] if ":" in m else m for m in loaded}
             # Only warn during active hours — models unload when idle
             if cold and not _is_quiet_hours():

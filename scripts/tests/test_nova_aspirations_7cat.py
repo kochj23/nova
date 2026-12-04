@@ -163,9 +163,9 @@ class TestSecurity(unittest.TestCase):
         self.assertEqual(cur.executed("INSERT INTO feature_wishes"), [])
 
     def test_embedding_stays_local_and_bounded(self):
-        # PII never leaves the LAN: embeddings only go to the local ollama pool, text capped at 2000.
+        # PII never leaves the LAN: embeddings only go to the local inference routers, text capped at 2000.
         for n in asp.OLLAMA_NODES:
-            self.assertRegex(n, r"^http://192\.168\.\d+\.\d+:11434$")
+            self.assertRegex(n, r"^http://192\.168\.\d+\.\d+:(11434|37475)$")
         seen = []
 
         def fake(req, timeout=20):

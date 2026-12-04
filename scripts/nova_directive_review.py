@@ -27,8 +27,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import nova_dsn as _nova_dsn  # noqa: E402
 DSN = _nova_dsn.pg_dsn()
-OLLAMA = "http://localhost:11434/api/chat"
-DEFAULT_MODEL = "qwen3:8b"
+OLLAMA = "http://localhost:11434/api/chat"   # loopback only by design (a test enforces it)
+DEFAULT_MODEL = "qwen3.5:9b"                  # 2026-12-04: the chat model, pinned on the Studio (was qwen3:8b)
 MAX_CHARS = 700
 
 PROMPT = """You are checking two standing instructions for an AI assistant for conflict.

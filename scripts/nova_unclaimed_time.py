@@ -35,6 +35,7 @@ Herd refinements (2026-09-15):
     findings. Orthogonal to the pursuit 'mode' (preoccupation/thread/tangent).
 """
 import json
+import nova_llm   # noqa: E402 — the one LLM client (inference-router front door)
 import os
 import re
 import sys
@@ -54,15 +55,13 @@ OPS_DSN = _nova_dsn.pg_dsn("nova_ops")
 import nova_dsn as _nova_dsn  # noqa: E402
 MEM_DSN = _nova_dsn.pg_dsn("nova_memories")
 MEMSRV = "http://memory-server.digitalnoise.net:18790"
-LLM_MODEL = "qwen3:8b"
+LLM_MODEL = "background"   # router intent (qwen3.5:9b, thinking off, organ nodes first) — see nova_llm.py
 # Resilient inference: try idle/dedicated nodes first, fall back down the list.
 # .6 (control plane) thrashes models (vision/embed/chat) and the router's OpenAI
 # shim returns empty for qwen3's thinking output — so hit ollama natively across
 # nodes, first non-empty wins. mac-mini is DHCP (may drift off .251); the fleet
 # nodes cover it. (Resolving by IP here rather than a possibly-stale hostname.)
-OLLAMA_NODES = ["http://192.168.1.150:11434", "http://192.168.1.5:11434",   # batch pool: idle 24-thread Ryzens first (2026-10-01)
-                "http://192.168.1.86:11434", "http://192.168.1.77:11434",
-                "http://192.168.1.7:11434", "http://192.168.1.6:11434"]      # .251 was the Mac mini's stale DHCP lease; it is .77
+OLLAMA_NODES = nova_llm.ROUTERS   # 2026-12-02: the inference-router front door (.2/.86/.10), not Ollama nodes
 TODAY = date.today().isoformat()
 
 # Tunable (env-overridable, mainly for deterministic testing). ~15% private-notebook.
@@ -131,20 +130,8 @@ def looks_looped(note, recent_texts, n=60):
 
 
 def llm(prompt, max_tokens=700, temperature=0.85):
-    body = json.dumps({"model": LLM_MODEL, "stream": False, "think": False,
-                       "options": {"temperature": temperature, "num_predict": max_tokens},
-                       "messages": [{"role": "user", "content": prompt}]}).encode()
-    for node in OLLAMA_NODES:
-        try:
-            req = urllib.request.Request(node + "/api/chat", method="POST",
-                                         headers={"Content-Type": "application/json"}, data=body)
-            with urllib.request.urlopen(req, timeout=90) as r:
-                out = json.load(r).get("message", {}).get("content", "").strip()
-            if out:
-                return out
-        except Exception:
-            continue
-    return ""
+    return nova_llm.chat(prompt, None, intent=LLM_MODEL, max_tokens=max_tokens, temperature=temperature,
+                         timeout=90, routers=OLLAMA_NODES)
 
 
 def remember(text, source, metadata, attempts=3):

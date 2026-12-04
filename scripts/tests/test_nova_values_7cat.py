@@ -219,12 +219,12 @@ class TestRetry(unittest.TestCase):
 
         def urlopen(req, timeout=None):
             seen.append(req.full_url)
-            if len(seen) < 4:
+            if len(seen) < len(nv.OLLAMA_NODES):        # 2026-12-02: the nodes are the router front doors
                 raise OSError("down")
             return _Resp({"message": {"content": "ok"}})
         with mock.patch.object(nv.urllib.request, "urlopen", urlopen):
             self.assertEqual(nv.llm("p"), "ok")
-        self.assertEqual(len(seen), 4)
+        self.assertEqual(len(seen), len(nv.OLLAMA_NODES))
 
     def test_empty_model_answer_is_treated_as_a_failed_attempt(self):
         answers = iter(["", "", "fine"])

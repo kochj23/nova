@@ -336,8 +336,8 @@ class TestRetry(unittest.TestCase):
                     system_prompt=lambda ctx, section="": ctx)}):
                 col = gr.write_column(session(), gr.build_facts(session(), [], [], dict(gr.DEFAULTS)),
                                       dict(gr.DEFAULTS))
-            self.assertEqual(col[2], "ollama:qwen3:30b-a3b")
-            self.assertTrue(any("column written by ollama:qwen3:30b-a3b" in m for m in nj.logs))
+            self.assertEqual(col[2], "ollama:glm-4.7-flash:latest")
+            self.assertTrue(any("column written by ollama:glm-4.7-flash:latest" in m for m in nj.logs))
 
     def test_ollama_request_keeps_server_context_and_strips_reasoning(self):
         class R:
@@ -362,7 +362,7 @@ class TestRetry(unittest.TestCase):
             out = real("http://127.0.0.1:11434", "qwen3:30b-a3b", "s", "u")
         self.assertEqual(out, "TITLE: X\n\nbody")
         self.assertNotIn("num_ctx", seen.get("options", {}))
-        self.assertEqual(seen["keep_alive"], "30m")  # 2026-11-16: batch report must not pin models forever (Studio OOM)
+        self.assertNotIn("keep_alive", seen)  # 2026-12-04: the Studio pins its placement; a caller's keep_alive downgraded it
 
     def test_games_connect_retries_with_backoff(self):
         import psycopg2
@@ -550,7 +550,7 @@ class TestUnit(unittest.TestCase):
 class TestIntegration(unittest.TestCase):
     def test_uses_shared_helpers_and_config_keys(self):
         self.assertEqual(gr.DEFAULTS["writer_chain"][0]["kind"], "cloud")
-        self.assertEqual(SRC.count('"qwen3:30b-a3b"'), 1)  # the local model is named in exactly one place
+        self.assertEqual(SRC.count('"glm-4.7-flash:latest"'), 1)  # the local model is named in exactly one place
         for s in ("nova_voice", "system_prompt(ctx", "nj.publish_hugo(", "nj.git_push(", "nj.new_numbers(",
                   "nova_dsn.pg_dsn(\"nova_ops\")", "profile=PROFILE", "sources=facts_text(facts)"):
             self.assertIn(s, SRC)

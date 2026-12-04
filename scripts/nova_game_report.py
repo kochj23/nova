@@ -106,7 +106,7 @@ DEFAULTS = {
     # model passes the same check. Never pass num_ctx to ollama: a non-default context reloads the model.
     "writer_chain": [
         {"kind": "cloud", "model": "anthropic/claude-sonnet-4.5"},
-        {"kind": "ollama", "url": "http://127.0.0.1:11434", "model": "qwen3:30b-a3b", "timeout": 420},
+        {"kind": "ollama", "url": "http://127.0.0.1:11434", "model": "glm-4.7-flash:latest", "timeout": 420},   # 2026-12-04 heavy
     ],
     "live_check_hours": 6,       # how long to keep checking a published URL before alerting
     "spectator_min_minutes": 0.0,  # autoplay can be fast: only min_actions applies to AI vs AI sessions
@@ -1421,7 +1421,7 @@ _THINK_RE = re.compile(r"<think>.*?</think>", re.S)
 
 def ollama_chat(url: str, model: str, system: str, user: str, timeout: int = 420) -> str | None:
     """One non-streaming chat on a local ollama server (server-default context, thinking off)."""
-    body = json.dumps({"model": model, "stream": False, "think": True, "keep_alive": "30m",
+    body = json.dumps({"model": model, "stream": False, "think": False,   # no keep_alive: never downgrade a pin
                        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
                        "options": {"temperature": 0.8}}).encode()
     req = urllib.request.Request(url.rstrip("/") + "/api/chat", data=body,

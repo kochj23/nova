@@ -171,7 +171,7 @@ TOPICS = {"automotive": "automotive", "horology": "horology", "music": "music", 
           "cooking": "cooking", "television": "television", "film": "film", "comedy": "comedy",
           "science": "science"}
 CLASSIFIER_URL = "http://127.0.0.1:11434/api/chat"
-CLASSIFIER_MODEL = "qwen3:30b-a3b"
+CLASSIFIER_MODEL = "glm-4.7-flash:latest"   # 2026-12-04 heavy (was qwen3:30b-a3b), Studio-pinned
 
 
 def classify(channel, title):

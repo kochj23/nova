@@ -87,14 +87,17 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 SERVICE = "work_lessons"
 MEM_SOURCE = "work_lessons"
 FILM_PIPELINE = "claude-movie-ingest-2026-10-15"
-STRONG_MODELS = [m for m in os.environ.get("NOVA_WORK_MODELS", "nova:latest,qwen3:30b-a3b").split(",") if m]
+# 2026-12-04 one-front-door: qwen3:30b-a3b -> glm-4.7-flash (the 'heavy' intent; Jordan approved, r2 eval 14-7-19, no
+# <think> leak). Strong models are only used on nodes whose nova_model_warm placement PINS them (placed_on) — a node
+# that merely has one pulled (.77 with qwen3:30b-a3b) is never asked to load it: that evicted .77's pinned nova:latest.
+STRONG_MODELS = [m for m in os.environ.get("NOVA_WORK_MODELS", "nova:latest,glm-4.7-flash:latest").split(",") if m]
 # Tier A (one work, read closely) gets the strongest local model: the thinking qwen3 30B-A3B; tier B the reader
 # above; tier C the fleet 8b. 2026-10-15 review: nova:latest alone wrote generic lessons.
-TIER_A_MODELS = [m for m in os.environ.get("NOVA_WORK_A_MODELS", "qwen3:30b-a3b,nova:latest").split(",") if m]
+TIER_A_MODELS = [m for m in os.environ.get("NOVA_WORK_A_MODELS", "glm-4.7-flash:latest,nova:latest").split(",") if m]
 # the "what it means for me" pass for tier A: the same model as its reading (no model swap on one node)
 MAP_MODELS = TIER_A_MODELS
 THINKING_MODELS = {"qwen3:30b-a3b"}          # thinking-only build on the fleet: think=True keeps it out of content
-FLEET_MODEL = os.environ.get("NOVA_WORK_FLEET_MODEL", "qwen3:8b")
+FLEET_MODEL = os.environ.get("NOVA_WORK_FLEET_MODEL", "background")   # an inference-router INTENT (qwen3.5:9b), not a node model
 NUM_CTX = int(os.environ.get("NOVA_WORK_NUM_CTX", "16384"))
 GATEWAY_HEALTH = os.environ.get("NOVA_GATEWAY_HEALTH", "http://localhost:18792/health")
 GPU_LOCK = "nova_gpu_whisper"                # nova_media_reingest.GPU_WHISPER_LOCK — observed, never taken
@@ -1116,8 +1119,7 @@ def strong_endpoints(ranking: dict | None, avoid_local: bool = False, models=Non
     for model in (models or STRONG_MODELS):
         for r in rows:
             base = r["url"].rstrip("/")
-            if (model in (r.get("loaded") or []) or model in installed(base)) \
-                    and not (avoid_local and ps._host(r["url"]) in me):
+            if placed_on(base, model) and not (avoid_local and ps._host(r["url"]) in me):
                 out.append((base, model))
     return out
 
@@ -1139,11 +1141,37 @@ def installed(base: str) -> set[str]:
     return names
 
 
+_PLACE = {"t": 0.0, "val": {}}
+
+
+def placement() -> dict:
+    """nova_model_warm placement {node_url: [models]} from PG, cached 60 s ({} on error: then nothing is 'placed')."""
+    if time.time() - _PLACE["t"] > 60:
+        try:
+            cur = _minion_conn().cursor()
+            cur.execute("SELECT value FROM service_config WHERE service='nova_model_warm' AND key='placement'")
+            row = cur.fetchone()
+            v = row[0] if row else {}
+            _PLACE["val"] = {k.rstrip("/"): list(m) for k, m in (json.loads(v) if isinstance(v, str) else v).items()}
+        except Exception as e:  # noqa: BLE001
+            log(f"placement unavailable ({e}); keeping the last one")
+        _PLACE["t"] = time.time()
+    return _PLACE["val"]
+
+
+def placed_on(base: str, model: str) -> bool:
+    """True when nova_model_warm pins `model` on the Ollama at `base` (matched by host:port, IP or name)."""
+    host = ps._host(base)
+    for url, models in placement().items():
+        if model in models and (url.rstrip("/") == base.rstrip("/") or ps._host(url) == host):
+            return True
+    return False
+
+
 def ollama_chat(base: str, model: str, prompt: str, max_tokens: int, temperature: float, num_ctx: int) -> str:
     think = model in THINKING_MODELS
-    if base.split("//")[-1].split("/")[0] in {f"{h}:11434" for h in local_hosts()}:
-        num_ctx = None   # this host's (the Studio's) always-loaded Ollama: server default 32768 covers it; any other
-                         # num_ctx spawns a second runner = a reload of a pinned model (2026-12-02)
+    num_ctx = None   # 2026-12-04: never send num_ctx — any value other than the node's server default spawns a second
+                     # runner = a reload of a pinned model (this is what kept reloading nova:latest on .77)
     body = {"model": model, "stream": False, "think": think, "format": "json",
             "options": {"temperature": temperature, "num_predict": max_tokens + (6000 if think else 0),
                         **({"num_ctx": num_ctx} if num_ctx else {})},
@@ -1575,11 +1603,10 @@ def llm_work(prompt: str, oc=None, max_tokens: int = 1400, temperature: float = 
     except Exception:  # noqa: BLE001
         enrolled, cpu_minions = set(), set()
     fleet = [(u.rstrip("/"), FLEET_MODEL) for _, u, ms in minions if FLEET_MODEL in (ms or []) and ps._host(u) not in me]
-    fleet += [(r["url"].rstrip("/"), FLEET_MODEL) for r in ((ps.load_ranking() or {}).get("ollama") or [])
-              if r.get("status") == "up" and FLEET_MODEL in (r.get("loaded") or [])
-              and ps._host(r["url"]) not in ps.CPU_ONLY_HOSTS and ps._host(r["url"]) not in me
-              and (r["url"].rstrip("/") not in enrolled or r["url"].rstrip("/") in usable)
-              and (r["url"].rstrip("/"), FLEET_MODEL) not in fleet]
+    # 2026-12-04: the fleet tier goes through the inference-router front door by intent (it picks a node where the
+    # model is pinned); the old per-node qwen3:8b list is gone with qwen3:8b's pins.
+    import nova_llm  # noqa: E402
+    fleet += [(r, FLEET_MODEL) for r in nova_llm.ROUTERS if (r, FLEET_MODEL) not in fleet]
     fleet = [e for e in fleet if not is_quiet(e[0])]
     fleet.sort(key=lambda e: e[0] in cpu_minions)                  # CPU-only minions last (stable)
     for base, model in fleet:

@@ -29,6 +29,7 @@ Written by Jordan Koch.
 """
 
 import json
+import nova_llm   # noqa: E402 — the one LLM client (inference-router front door)
 import re
 import time
 import urllib.request
@@ -53,12 +54,8 @@ LOG_FILE = Path.home() / ".openclaw/logs/nova_herd_profiles.log"
 MEMORY_URL = "http://memory-server.digitalnoise.net:18790/remember"
 
 # Native Ollama, failover order per Jordan's spec. First non-empty wins.
-OLLAMA_HOSTS = [
-    "http://192.168.1.251:11434",
-    "http://192.168.1.86:11434",
-    "http://192.168.1.6:11434",
-]
-OLLAMA_MODEL = "qwen3:8b"
+OLLAMA_HOSTS = nova_llm.ROUTERS   # 2026-12-04: the inference-router front door (.2/.86/.10), not Ollama nodes
+OLLAMA_MODEL = "background"       # router intent (qwen3.5:9b, thinking off)
 
 MAX_RUNNING_IDEAS = 8
 MAX_OPEN_THREADS = 8
@@ -133,7 +130,7 @@ def _ollama_chat(system_prompt: str, user_prompt: str, timeout: int = 150) -> st
         ],
         "stream": False,
         "think": False,
-        "options": {"temperature": 0.4, "num_ctx": 8192, "num_predict": 1024},
+        "options": {"temperature": 0.4, "num_predict": 1024},   # no num_ctx: it spawned a second runner (a reload)
     }).encode()
 
     for host in OLLAMA_HOSTS:

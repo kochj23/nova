@@ -60,7 +60,7 @@ SYSLOG_CAP = 200_000
 MIN_COUNT = 5                     # a pattern has to repeat to be a demand
 RHYTHM = 0.6                      # regularity at or above this reads as "on a rhythm"
 MODEL_URL = os.environ.get("NOVA_OLLAMA_URL", "http://localhost:11434/api/generate")
-MODEL = os.environ.get("NOVA_MORSE_MODEL", "qwen3:8b")
+MODEL = os.environ.get("NOVA_MORSE_MODEL", "qwen3.5:9b")   # localhost-only by design (syslog text); the Studio pins it
 MODEL_CALLS = 5                   # unmapped templates phrased per run, at most
 FALLBACK_DEMAND = "wants someone to read it (no rule maps this pattern yet)"
 

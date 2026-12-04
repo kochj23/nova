@@ -24,6 +24,7 @@ Written by Jordan Koch (awakening).
 from __future__ import annotations
 
 import json
+import nova_llm   # noqa: E402 — the one LLM client (inference-router front door)
 import sys
 import urllib.request
 from datetime import datetime
@@ -40,10 +41,8 @@ import nova_dsn as _nova_dsn  # noqa: E402
 OPS_DSN = _nova_dsn.pg_dsn("nova_ops")
 
 # Resilient native-Ollama LLM: first non-empty across the fleet. qwen3:8b, think off.
-LLM_MODEL = "qwen3:8b"
-OLLAMA_NODES = ["http://192.168.1.77:11434",
-                "http://192.168.1.86:11434",
-                "http://192.168.1.6:11434"]
+LLM_MODEL = "background"   # router intent (qwen3.5:9b, thinking off, organ nodes first) — see nova_llm.py
+OLLAMA_NODES = nova_llm.ROUTERS   # 2026-12-02: the inference-router front door (.2/.86/.10), not Ollama nodes
 
 # Where Nova's proactive note lands. #nova-chat — this is her speaking directly
 # TO Jordan with a little agency, not a routine rollup.
@@ -56,24 +55,8 @@ def _log(m):
 
 def llm(prompt, system=None, max_tokens=900, temperature=0.6):
     """First non-empty response across the Ollama fleet. Empty string on total failure."""
-    msgs = []
-    if system:
-        msgs.append({"role": "system", "content": system})
-    msgs.append({"role": "user", "content": prompt})
-    body = json.dumps({"model": LLM_MODEL, "stream": False, "think": False,
-                       "options": {"temperature": temperature, "num_predict": max_tokens},
-                       "messages": msgs}).encode()
-    for node in OLLAMA_NODES:
-        try:
-            req = urllib.request.Request(node + "/api/chat", method="POST",
-                                         headers={"Content-Type": "application/json"}, data=body)
-            with urllib.request.urlopen(req, timeout=90) as r:
-                out = json.load(r).get("message", {}).get("content", "").strip()
-            if out:
-                return out
-        except Exception:
-            continue
-    return ""
+    return nova_llm.chat(prompt, system, intent=LLM_MODEL, max_tokens=max_tokens, temperature=temperature,
+                         timeout=90, routers=OLLAMA_NODES)
 
 
 def _mem_rows(mc, source, hours=24, limit=15):

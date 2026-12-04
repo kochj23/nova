@@ -22,12 +22,13 @@ Pipeline per paragraph: respell(guarded(rewrite(gloss(p)))) -> spoken() -> XTTS.
 ponytail: the grounding guard is token-level, not semantic — it stops invented numbers/names, not a subtly changed claim.
 """
 import hashlib, json, os, re, sys, time, unicodedata, urllib.request
+import nova_llm   # noqa: E402 — the one LLM client (inference-router front door)
 from concurrent.futures import ThreadPoolExecutor
 
 DSN = os.environ.get("NOVA_OPS_DSN", "dbname=nova_ops user=kochj host=pg-primary.digitalnoise.net port=5432 connect_timeout=5")
-OLLAMA = os.environ.get("NOVA_SPEAKS_OLLAMA", "http://192.168.1.6:11434")      # the Studio; qwen3:8b is resident there
-ROUTER = os.environ.get("NOVA_SPEAKS_ROUTER", "http://192.168.1.2:37475")      # fleet inference router (OpenAI-compatible)
-MODEL = os.environ.get("NOVA_SPEAKS_REWRITE_MODEL", "qwen3:8b")
+OLLAMA = os.environ.get("NOVA_SPEAKS_OLLAMA", nova_llm.ROUTERS[0])   # 2026-12-04: the inference-router front door (native API)
+ROUTER = os.environ.get("NOVA_SPEAKS_ROUTER", nova_llm.ROUTERS[1])   # a second router instance (OpenAI-compatible) as fallback
+MODEL = os.environ.get("NOVA_SPEAKS_REWRITE_MODEL", "background")   # router intent (qwen3.5:9b, thinking off)
 REWRITE_TIMEOUT = float(os.environ.get("NOVA_SPEAKS_REWRITE_TIMEOUT", "30"))
 PROMPT_VERSION = "ear-v1"
 WER_MAX = 0.35
@@ -663,15 +664,15 @@ def _post(url, body, timeout):
 
 
 def llm(text, timeout=REWRITE_TIMEOUT):
-    """Ollama qwen3:8b directly (think off, server-default num_ctx); the router's conversation pool as fallback."""
+    """The router's background intent (think off, server-default num_ctx); a second router over /v1 as fallback."""
     try:
-        r = _post(f"{OLLAMA}/api/chat", {"model": MODEL, "stream": False, "think": False, "keep_alive": -1,
+        r = _post(f"{OLLAMA}/api/chat", {"model": MODEL, "stream": False, "think": False,
                                          "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": text}],
                                          "options": {"temperature": 0.3}}, timeout)
         return r["message"]["content"]
     except Exception as e:
         log(f"ollama rewrite failed ({type(e).__name__}); trying router")
-    r = _post(f"{ROUTER}/v1/chat/completions", {"model": "conversation", "temperature": 0.3,
+    r = _post(f"{ROUTER}/v1/chat/completions", {"model": MODEL, "temperature": 0.3,
                                                "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": "/no_think\n" + text}]}, timeout)
     return r["choices"][0]["message"]["content"]
 

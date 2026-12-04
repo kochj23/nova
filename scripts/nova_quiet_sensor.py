@@ -39,6 +39,7 @@ directly runs `nova_empathy_core.py --section quiet`.
   nova_quiet_sensor.py --selftest # pure-logic assertions, no DB, no memory, no model
 """
 import hashlib
+import nova_llm   # noqa: E402 — the one LLM client (inference-router front door)
 import json
 import re
 import sys
@@ -54,9 +55,9 @@ OPS_DSN = ec.OPS_DSN
 SOURCE = "quiet_sensor"
 STATE_SERVICE = "nova_quiet_sensor"
 LATEST_KEY = "latest"
-OLLAMA = "http://192.168.1.6:11434"      # Studio; qwen3:8b resident
-ROUTER = "http://192.168.1.2:37475"      # fleet inference router (local pools only)
-MODEL = "qwen3:8b"
+OLLAMA = nova_llm.ROUTERS[0]             # 2026-12-04: the inference-router front door (native API)
+ROUTER = nova_llm.ROUTERS[1]             # a second router instance (OpenAI-compatible) as fallback
+MODEL = "background"                     # router intent (qwen3.5:9b, thinking off)
 LLM_TIMEOUT = 45
 try:
     from nova_contact_sense import JORDAN_SLACK  # one definition of "his Slack id"
@@ -218,11 +219,11 @@ def _post(url, body, timeout):
 
 
 def llm_close(fs, post=None):
-    """Ollama qwen3:8b direct (think off), the router's local 'conversation' pool as fallback. None on any failure."""
+    """The router's background intent (think off), a second router over /v1 as fallback. None on any failure."""
     post = post or _post
     user = "\n".join(f"- I notice {x['text']}" for x in fs)
     try:
-        r = post(f"{OLLAMA}/api/chat", {"model": MODEL, "stream": False, "think": False, "keep_alive": -1,
+        r = post(f"{OLLAMA}/api/chat", {"model": MODEL, "stream": False, "think": False,
                                         "messages": [{"role": "system", "content": SYSTEM},
                                                      {"role": "user", "content": user}],
                                         "options": {"temperature": 0.3}}, LLM_TIMEOUT)
@@ -230,7 +231,7 @@ def llm_close(fs, post=None):
     except Exception as e:  # noqa: BLE001
         log(f"ollama close failed ({type(e).__name__}); trying router")
     try:
-        r = post(f"{ROUTER}/v1/chat/completions", {"model": "conversation", "temperature": 0.3,
+        r = post(f"{ROUTER}/v1/chat/completions", {"model": MODEL, "temperature": 0.3,
                                                    "messages": [{"role": "system", "content": SYSTEM},
                                                                 {"role": "user", "content": "/no_think\n" + user}]},
                  LLM_TIMEOUT)

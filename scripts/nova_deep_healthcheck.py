@@ -19,6 +19,7 @@ reads it); each check also lands in selfcheck_runs as deep-*. Report: #nova-aler
 was fixed or broken, else #nova-digest (was #nova-warning, mirrored to Discord).
 """
 import nova_dsn as _nova_dsn  # noqa: E402
+import nova_llm   # noqa: E402 — the one LLM client (inference-router front door)
 import argparse
 import json
 import os
@@ -36,9 +37,7 @@ import nova_selfcheck as _sc  # noqa: E402  — the one fix gate (redline + --dr
 MEMSRV = "http://memory-server.digitalnoise.net:18790"
 GATEWAY = "http://127.0.0.1:18792"
 PLEX_HOST = "192.168.1.2"
-OLLAMA_NODES = ["http://192.168.1.150:11434", "http://192.168.1.5:11434",   # batch pool: idle 24-thread Ryzens first (2026-10-01)
-                "http://192.168.1.86:11434", "http://192.168.1.77:11434",
-                "http://192.168.1.7:11434", "http://192.168.1.6:11434"]      # .251 was the Mac mini's stale DHCP lease; it is .77
+OLLAMA_NODES = nova_llm.ROUTERS   # 2026-12-04: the inference-router front door (.2/.86/.10)
 _REDLINE = _sc._REDLINE
 
 
@@ -209,7 +208,7 @@ def check_inference():
     for node in OLLAMA_NODES:
         try:
             req = urllib.request.Request(node + "/api/chat", method="POST", headers={"Content-Type": "application/json"},
-                data=json.dumps({"model": "qwen3:8b", "stream": False, "think": False, "options": {"num_predict": 5}, "messages": [{"role": "user", "content": "hi"}]}).encode())
+                data=json.dumps({"model": "fast", "stream": False, "think": False, "options": {"num_predict": 5}, "messages": [{"role": "user", "content": "hi"}]}).encode())
             with urllib.request.urlopen(req, timeout=60) as r:
                 if json.load(r).get("message", {}).get("content"):
                     return result("inference", True, f"model answered via {node.split('//')[1]}")

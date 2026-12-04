@@ -58,6 +58,7 @@ Written by Jordan Koch (via Claude).
 """
 from __future__ import annotations
 import nova_dsn as _nova_dsn  # noqa: E402
+import nova_llm   # noqa: E402 — the one LLM client (inference-router front door)
 
 import argparse
 import hashlib
@@ -77,10 +78,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 OPS_DSN = os.environ.get("NOVA_OPS_DSN", _nova_dsn.pg_dsn("nova_ops"))
 MEM_DSN = os.environ.get("NOVA_MEM_DSN", _nova_dsn.pg_dsn("nova_memories"))
 MEMSRV = os.environ.get("NOVA_MEMSRV", "http://memory-server.digitalnoise.net:18790")
-OLLAMA_NODES = ["http://192.168.1.150:11434", "http://192.168.1.5:11434",
-                "http://192.168.1.86:11434", "http://192.168.1.77:11434",
-                "http://192.168.1.7:11434", "http://192.168.1.6:11434"]
-LLM_MODEL = "qwen3:8b"
+OLLAMA_NODES = nova_llm.ROUTERS   # 2026-12-02: the inference-router front door (.2/.86/.10), not Ollama nodes
+LLM_MODEL = "background"   # router intent (qwen3.5:9b, thinking off) — see nova_llm.py
 JORDAN_SLACK = "U049EPC2W"
 MACHINE_CHANNELS = ("hc", "healthcheck", "test", "cron", "system", "scheduler", "internal", "selfcheck",
                     "machine", "ingest-reaction", "ingest-notice", "bench", "verify", "claude", "claude-code",

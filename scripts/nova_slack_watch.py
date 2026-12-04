@@ -75,7 +75,7 @@ MAX_LOOKBACK_S = 3 * 3600                      # never sweep a backlog older tha
 LOOKBACK_FIRST_RUN_S = 70 * 60                 # first ever scan: look back ~70 min
 
 OLLAMA_URL   = "http://localhost:11434/api/chat"
-OLLAMA_MODEL = "qwen3:30b-a3b"
+OLLAMA_MODEL = "glm-4.7-flash:latest"   # 2026-12-04 heavy (was qwen3:30b-a3b); local-only by design
 
 # A message is inherently notable if it lands in these channels...
 SEVERE_CHANNELS = {"#nova-warning", "#nova-critical"}

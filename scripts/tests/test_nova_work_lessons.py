@@ -505,6 +505,11 @@ class TestElasticMinions(unittest.TestCase):
             ("nova-core3", "http://nova-core3:11434", ["qwen3:8b"]),           # fleet-only: not strong capacity
             ("studio", "http://localhost:11434", ["nova:latest"])]             # this host: never counted
 
+
+    def setUp(self):   # 2026-12-04: capacity logic is tested with the pre-glm strong list (minions advertise 30b-a3b)
+        p = mock.patch.object(wl, "STRONG_MODELS", ["nova:latest", "qwen3:30b-a3b"])
+        p.start()
+        self.addCleanup(p.stop)
     def test_capacity_counts_strong_remote_minions_only(self):
         with mock.patch.object(wl, "minion_rows", return_value=self.ROWS), \
                 mock.patch.object(wl, "quiet_hosts", return_value=frozenset()), \
@@ -543,6 +548,11 @@ class TestPerNodeSlots(unittest.TestCase):
 
     OVER = {"192.168.1.77": 4, "nova-core9": 3}
 
+
+    def setUp(self):   # 2026-12-04: capacity logic is tested with the pre-glm strong list (minions advertise 30b-a3b)
+        p = mock.patch.object(wl, "STRONG_MODELS", ["nova:latest", "qwen3:30b-a3b"])
+        p.start()
+        self.addCleanup(p.stop)
     def test_slots_by_ip_then_name_then_default(self):
         self.assertEqual(wl.slots_for("http://192.168.1.77:11434", "nova-core10", self.OVER), 4)
         self.assertEqual(wl.slots_for("http://192.168.1.7:11434", "nova-core9", self.OVER), 3)
@@ -596,6 +606,11 @@ class TestBedroomQuietOfficeLoud(unittest.TestCase):
 
     QUIET = frozenset({"nova-core10", "192.168.1.77", "192.168.1.252"})
 
+
+    def setUp(self):   # 2026-12-04: capacity logic is tested with the pre-glm strong list (minions advertise 30b-a3b)
+        p = mock.patch.object(wl, "STRONG_MODELS", ["nova:latest", "qwen3:30b-a3b"])
+        p.start()
+        self.addCleanup(p.stop)
     def test_is_quiet_by_ip_and_by_minion_name(self):
         with mock.patch.object(wl, "node_of", side_effect=lambda b: "nova-core10" if "core10" in b else "other"):
             self.assertTrue(wl.is_quiet("http://192.168.1.77:11434", self.QUIET))
@@ -678,5 +693,5 @@ def test_ollama_chat_never_sends_num_ctx_to_the_studio(monkeypatch):
     for base in ("http://10.0.0.6:11434", "http://127.0.0.1:11434", "http://127.0.0.1:11436", "http://10.0.0.150:11434"):
         wl.ollama_chat(base, "qwen3:8b", "p", 10, 0.2, 8192)
     ctx = {u.split("//")[1].split("/")[0]: o.get("num_ctx") for u, o in sent}
-    assert ctx == {"10.0.0.6:11434": None, "127.0.0.1:11434": None, "127.0.0.1:11436": 8192,
-                   "10.0.0.150:11434": 8192}
+    assert ctx == {"10.0.0.6:11434": None, "127.0.0.1:11434": None, "127.0.0.1:11436": None,
+                   "10.0.0.150:11434": None}   # 2026-12-04: never, on any node (it reloaded .77's pinned nova:latest)

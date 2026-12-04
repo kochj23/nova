@@ -43,6 +43,7 @@ Owned file: scripts/nova_coagency.py (this file only). Written by Jordan Koch.
 from __future__ import annotations
 
 import argparse
+import nova_llm   # noqa: E402 — the one LLM client (inference-router front door)
 import json
 import os
 import re
@@ -63,10 +64,8 @@ MEMSRV = "http://memory-server.digitalnoise.net:18790"
 
 # Native ollama, think:false, first-non-empty-wins failover (copied from
 # nova_unclaimed_time.py per spec — resilient across the fleet).
-LLM_MODEL = "qwen3:8b"
-OLLAMA_NODES = ["http://192.168.1.150:11434", "http://192.168.1.5:11434",   # batch pool: idle 24-thread Ryzens first (2026-10-01)
-                "http://192.168.1.86:11434", "http://192.168.1.77:11434",
-                "http://192.168.1.7:11434", "http://192.168.1.6:11434"]      # .251 was the Mac mini's stale DHCP lease; it is .77
+LLM_MODEL = "background"   # router intent (qwen3.5:9b, thinking off, organ nodes first) — see nova_llm.py
+OLLAMA_NODES = nova_llm.ROUTERS   # 2026-12-02: the inference-router front door (.2/.86/.10), not Ollama nodes
 
 # ── Borrow the EXISTING autonomy allowlist + redline (do not edit that module) ──
 # We import so our SAFE set is literally autonomy_actor's SAFE set, and we run its
@@ -254,20 +253,8 @@ def clog(oc, mode, event, detail=""):
 # LLM (native ollama, think:false, failover — copied per spec)
 # ═══════════════════════════════════════════════════════════════════════════════
 def llm(prompt, max_tokens=700, temperature=0.7):
-    body = json.dumps({"model": LLM_MODEL, "stream": False, "think": False,
-                       "options": {"temperature": temperature, "num_predict": max_tokens},
-                       "messages": [{"role": "user", "content": prompt}]}).encode()
-    for node in OLLAMA_NODES:
-        try:
-            req = urllib.request.Request(node + "/api/chat", method="POST",
-                                         headers={"Content-Type": "application/json"}, data=body)
-            with urllib.request.urlopen(req, timeout=90) as r:
-                out = json.load(r).get("message", {}).get("content", "").strip()
-            if out:
-                return out
-        except Exception:
-            continue
-    return ""
+    return nova_llm.chat(prompt, None, intent=LLM_MODEL, max_tokens=max_tokens, temperature=temperature,
+                         timeout=90, routers=OLLAMA_NODES)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

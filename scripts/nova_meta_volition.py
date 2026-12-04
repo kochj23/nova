@@ -39,6 +39,7 @@ policy (never auto-wired here — activation is a human act):
                                              None when none is active (keep current defaults).
 """
 import argparse
+import nova_llm   # noqa: E402 — the one LLM client (inference-router front door)
 import json
 import os
 import sys
@@ -53,11 +54,9 @@ import nova_dsn as _nova_dsn  # noqa: E402
 OPS_DSN = _nova_dsn.pg_dsn("nova_ops")
 import nova_dsn as _nova_dsn  # noqa: E402
 MEM_DSN = _nova_dsn.pg_dsn("nova_memories")
-LLM_MODEL = "qwen3:8b"
+LLM_MODEL = "background"   # router intent (qwen3.5:9b, thinking off, organ nodes first) — see nova_llm.py
 # Native ollama failover — first non-empty wins (mirrors nova_unclaimed_time).
-OLLAMA_NODES = ["http://192.168.1.150:11434", "http://192.168.1.5:11434",   # batch pool: idle 24-thread Ryzens first (2026-10-01)
-                "http://192.168.1.86:11434", "http://192.168.1.77:11434",
-                "http://192.168.1.7:11434", "http://192.168.1.6:11434"]      # .251 was the Mac mini's stale DHCP lease; it is .77
+OLLAMA_NODES = nova_llm.ROUTERS   # 2026-12-02: the inference-router front door (.2/.86/.10), not Ollama nodes
 
 WINDOW_DAYS = int(os.environ.get("NOVA_META_WINDOW_DAYS", "14"))  # 7-14 day look-back
 
@@ -111,23 +110,8 @@ def log(m):
 
 
 def llm(prompt, system=VOICE, max_tokens=320, temperature=0.6):
-    body = json.dumps({
-        "model": LLM_MODEL, "stream": False, "think": False,
-        "options": {"temperature": temperature, "num_predict": max_tokens},
-        "messages": [{"role": "system", "content": system},
-                     {"role": "user", "content": prompt}],
-    }).encode()
-    for node in OLLAMA_NODES:
-        try:
-            req = urllib.request.Request(node + "/api/chat", method="POST",
-                                         headers={"Content-Type": "application/json"}, data=body)
-            with urllib.request.urlopen(req, timeout=120) as r:
-                out = json.load(r).get("message", {}).get("content", "").strip()
-            if out:
-                return out
-        except Exception:
-            continue
-    return ""
+    return nova_llm.chat(prompt, system, intent=LLM_MODEL, max_tokens=max_tokens, temperature=temperature,
+                         timeout=120, routers=OLLAMA_NODES)
 
 
 def _one_line(s, n=240):

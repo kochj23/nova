@@ -58,6 +58,7 @@ the day (see REPORT / injection notes at bottom).
 from __future__ import annotations
 
 import json
+import nova_llm   # noqa: E402 — the one LLM client (inference-router front door)
 import sys
 import time
 import urllib.request
@@ -72,10 +73,8 @@ import nova_dsn as _nova_dsn  # noqa: E402
 MEM_DSN = _nova_dsn.pg_dsn("nova_memories")
 # Native ollama failover — first non-empty wins (the router shim returns empty for
 # qwen3 and .6 thrashes models, so hit the nodes directly).
-OLLAMA_NODES = ["http://192.168.1.150:11434", "http://192.168.1.5:11434",   # batch pool: idle 24-thread Ryzens first (2026-10-01)
-                "http://192.168.1.86:11434", "http://192.168.1.77:11434",
-                "http://192.168.1.7:11434", "http://192.168.1.6:11434"]      # .251 was the Mac mini's stale DHCP lease; it is .77
-LLM_MODEL = "qwen3:8b"
+OLLAMA_NODES = nova_llm.ROUTERS   # 2026-12-02: the inference-router front door (.2/.86/.10), not Ollama nodes
+LLM_MODEL = "background"   # router intent (qwen3.5:9b, thinking off, organ nodes first) — see nova_llm.py
 
 # Optional lineage stamp (Concept #10). Feature-detected — never a hard dependency.
 try:
@@ -147,23 +146,8 @@ def clamp(x, lo, hi):
 
 
 def llm(prompt, system, max_tokens=60, temperature=0.4):
-    body = json.dumps({
-        "model": LLM_MODEL, "stream": False, "think": False,
-        "options": {"temperature": temperature, "num_predict": max_tokens},
-        "messages": [{"role": "system", "content": system},
-                     {"role": "user", "content": prompt}],
-    }).encode()
-    for node in OLLAMA_NODES:
-        try:
-            req = urllib.request.Request(node + "/api/chat", method="POST",
-                                         headers={"Content-Type": "application/json"}, data=body)
-            with urllib.request.urlopen(req, timeout=60) as r:
-                out = json.load(r).get("message", {}).get("content", "").strip()
-            if out:
-                return out
-        except Exception:
-            continue
-    return ""
+    return nova_llm.chat(prompt, system, intent=LLM_MODEL, max_tokens=max_tokens, temperature=temperature,
+                         timeout=60, routers=OLLAMA_NODES)
 
 
 def _one(cur, sql, params=None):

@@ -10,6 +10,7 @@ rows via memory_links(link_type='distilled_from'). Recall then surfaces
 digests instead of chatter. Scheduled hourly at :10 on nova-core.
 """
 import json
+import nova_llm   # noqa: E402 — the one LLM client (inference-router front door)
 import sys
 import urllib.request
 from datetime import datetime
@@ -20,10 +21,8 @@ import nova_dsn as _nova_dsn  # noqa: E402
 MEM_DSN = _nova_dsn.pg_dsn("nova_memories")
 MEMSRV = "http://memory-server.digitalnoise.net:18790"
 # Resilient native ollama across nodes (router shim unreliable for qwen3; .6 thrashes).
-LLM_MODEL = "qwen3:8b"
-OLLAMA_NODES = ["http://192.168.1.150:11434", "http://192.168.1.5:11434",   # batch pool: idle 24-thread Ryzens first (2026-10-01)
-                "http://192.168.1.86:11434", "http://192.168.1.77:11434",
-                "http://192.168.1.7:11434", "http://192.168.1.6:11434"]      # .251 was the Mac mini's stale DHCP lease; it is .77
+LLM_MODEL = "background"   # router intent (qwen3.5:9b, thinking off, organ nodes first) — see nova_llm.py
+OLLAMA_NODES = nova_llm.ROUTERS   # 2026-12-02: the inference-router front door (.2/.86/.10), not Ollama nodes
 MIN_ROWS = 8          # below this, the hour isn't worth a digest
 
 
@@ -32,20 +31,8 @@ def log(m):
 
 
 def llm(prompt, max_tokens=260):
-    body = json.dumps({"model": LLM_MODEL, "stream": False, "think": False,
-                       "options": {"temperature": 0.3, "num_predict": max_tokens},
-                       "messages": [{"role": "user", "content": prompt}]}).encode()
-    for node in OLLAMA_NODES:
-        try:
-            req = urllib.request.Request(node + "/api/chat", method="POST",
-                                         headers={"Content-Type": "application/json"}, data=body)
-            with urllib.request.urlopen(req, timeout=90) as r:
-                out = json.load(r).get("message", {}).get("content", "").strip()
-            if out:
-                return out
-        except Exception:
-            continue
-    return ""
+    return nova_llm.chat(prompt, None, intent=LLM_MODEL, max_tokens=max_tokens, temperature=0.4,
+                         timeout=90, routers=OLLAMA_NODES)
 
 
 def remember(text, metadata):
