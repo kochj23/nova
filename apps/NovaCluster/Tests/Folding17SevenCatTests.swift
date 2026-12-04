@@ -224,8 +224,8 @@ extension IntegrationTests {
         XCTAssertEqual(ViewMode(stored: d.string(forKey: ViewMode.key)), .folding)
         XCTAssertEqual(ViewMode.folding.subtitle, "· FOLDING")
         XCTAssertEqual(ViewMode.games.next, .folding, "after Games in the wordmark cycle")
-        XCTAssertEqual(ViewMode.folding.next, .map)
-        XCTAssertEqual(ViewMode.map.previous, .folding, "Siri Remote left steps back")
+        XCTAssertEqual(ViewMode.folding.next, .orders, "1.8.0: Orders follows Folding@home")
+        XCTAssertEqual(ViewMode.orders.previous, .folding, "Siri Remote left steps back")
         XCTAssertEqual(ViewMode.allCases.map(\.previous.next), ViewMode.allCases)
     }
 }

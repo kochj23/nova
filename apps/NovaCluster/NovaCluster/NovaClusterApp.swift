@@ -48,6 +48,8 @@ struct NovaClusterApp: App {
                     .keyboardShortcut("4", modifiers: .command)
                 Button("Folding@home") { UserDefaults.standard.set(ViewMode.folding.rawValue, forKey: ViewMode.key) }
                     .keyboardShortcut("5", modifiers: .command)
+                Button("Orders") { UserDefaults.standard.set(ViewMode.orders.rawValue, forKey: ViewMode.key) }
+                    .keyboardShortcut("6", modifiers: .command)
                 Toggle("Kiosk Mode", isOn: $kioskOn)
                     .keyboardShortcut("k", modifiers: [.command, .shift])
                 Divider()

@@ -129,8 +129,8 @@ extension RetryTests {
 
 extension UnitTests {
     func testViewModeCycleAndSubtitles() {
-        XCTAssertEqual(ViewMode.allCases.map(\.next), [.dashboard, .constellation, .games, .folding, .map])
-        XCTAssertEqual(ViewMode.allCases.map(\.subtitle), ["· CLUSTER", "· DASHBOARD", "· MINION", "· GAMES", "· FOLDING"])
+        XCTAssertEqual(ViewMode.allCases.map(\.next), [.dashboard, .constellation, .games, .folding, .orders, .map])
+        XCTAssertEqual(ViewMode.allCases.map(\.subtitle), ["· CLUSTER", "· DASHBOARD", "· MINION", "· GAMES", "· FOLDING", "· ORDERS"])
     }
 
     func testLinkAndBackdoorWording() {

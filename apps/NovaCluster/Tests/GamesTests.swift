@@ -57,7 +57,7 @@ final class GamesTests: XCTestCase {
     }
 
     func testFourViewsCycle() {
-        XCTAssertEqual(ViewMode.allCases.count, 5, "1.7.0: Folding@home joined after Games")
+        XCTAssertEqual(ViewMode.allCases.count, 6, "1.8.0: Orders joined after Folding@home")
         XCTAssertEqual(ViewMode(stored: "games"), .games)
         XCTAssertEqual(ViewMode.games.subtitle, "· GAMES")
     }

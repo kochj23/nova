@@ -223,6 +223,8 @@ struct ClusterSnapshot: Codable, Equatable {
     var published: [Post]?
     /// 1.6: Folding@home across the cluster (Folding.swift). Absent on an older hub: the UI hides it.
     var folding: FoldingSummary?
+    /// 1.8: the Claude hub's orders, lanes and delegations (OrdersView.swift). Absent on an older hub.
+    var orders: OrdersSummary?
 
     var allNodes: [Node] { nodes ?? [] }
     var allEvents: [Event] { events ?? [] }

@@ -88,6 +88,9 @@ struct ContentView: View {
                     FoldingScreen(summary: snap?.folding, paused: !isLive, stripPad: DeviceLayout.stripPad(snap),
                                   select: { n in selected = SelectedNode(name: n); noteTouch() }) { u in mark(u: u) }
                         .transition(.opacity)
+                case .orders:
+                    OrdersScreen(summary: snap?.orders, paused: !isLive, stripPad: DeviceLayout.stripPad(snap)) { u in mark(u: u) }
+                        .transition(.opacity)
                 case .map:
                     mapScreen.transition(.opacity)
                 }
@@ -918,7 +921,7 @@ struct KioskSettingsSection: View {
             .disabled(!on)
             #endif
         } header: { Text("Kiosk") } footer: {
-            Text("Cycles Cluster Map → Dashboard → Constellation → Games → Folding@home. A touch pauses it for two minutes. Also novacluster://kiosk?on=1&interval=60.")
+            Text("Cycles Cluster Map → Dashboard → Constellation → Games → Folding@home → Orders. A touch pauses it for two minutes. Also novacluster://kiosk?on=1&interval=60.")
         }
     }
 }

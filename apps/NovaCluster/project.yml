@@ -8,8 +8,8 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "1.7.0"
-    CURRENT_PROJECT_VERSION: "12"
+    MARKETING_VERSION: "1.8.0"
+    CURRENT_PROJECT_VERSION: "13"
     SWIFT_VERSION: "5.0"
 
 targets:
@@ -182,6 +182,7 @@ targets:
       - path: NovaCluster/Cluster.swift
       - path: NovaCluster/Folding.swift
       - path: NovaCluster/FoldingView.swift
+      - path: NovaCluster/OrdersView.swift
       - path: NovaCluster/ClusterConfig.swift
       - path: NovaCluster/NodeLines.swift
       - path: NovaCluster/Palette.swift
