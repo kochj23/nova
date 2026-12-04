@@ -58,7 +58,7 @@ async def _post_startup_slack(ctx: GatewayContext):
             (
                 f":rocket: *Nova Gateway v{VERSION} started*\n"
                 f"  Channels: Slack (Socket Mode) + Discord (Gateway WS) + Signal + Claude Code\n"
-                f"  Routing: Ollama -> MLX -> llama.cpp -> OpenRouter (auto-failover)\n"
+                f"  Routing: inference router (intent chat) -> router MLX -> direct Ollama (emergency) -> OpenRouter (never private)\n"
                 f"  Backends UP: {', '.join(healthy_backends) or 'checking...'}\n"
                 f"  Memory: 1.48M vectors . PG bootstrap\n"
                 f"  No Node.js dependency — pure Python"
