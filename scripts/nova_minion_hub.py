@@ -39,6 +39,14 @@ screensaver draws: what this Mac is reading now, what it has learned for Nova to
   GET  /folding?node=N      X-Minion-Token (viewer); Folding@home (2026-12-01, Nova Cluster 1.6.0): identity, totals,
                             team/donor stats, grouped pause reasons (why) and per-node state from nova_folding.py's
                             folding_samples. The same block is on /cluster as `folding`, and per node as nodes[].folding.
+                            /cluster `orders` (2026-12-03, Nova Cluster 1.8.0, additive): what the Claude hub tells the
+                            fleet, last 24 h — orders[20]{id, ts, kind ask|note|nova, from, to, text, signed, state
+                            waiting|working|delivered|answered, by, reply, reply_from, reply_s}, lanes[12] (claude_queue
+                            rows from Claude sessions, in progress or touched in 24 h: id, status, who, text, progress, age_s), delegations[15]
+                            (nova_delegate: ts, tier, model, node, text, state ok|escalated|failed, tokens, tok_s, secs),
+                            today{orders, answered, lanes_working, lanes_done, backlog (all queued), delegations, escalated,
+                            tokens}. Text is
+                            one line, capped, with key/token-looking strings masked.
   GET  /health
 1.1 (2026-10-19, Nova Cluster 1.1.0): /cluster also carries, from read-only caches a background thread refreshes
 (so a request never waits on the network): per node `net` (wired link speed + Wi-Fi backdoor), `temps`, and
@@ -1519,9 +1527,111 @@ def folding_view() -> dict:
                                                "totals": {}, "error": "not collected yet"})
 
 
+# ---- Orders (2026-12-03, Nova Cluster 1.8.0): what the Claude hub tells the fleet to do ----
+# Jordan: "a dashboard that just shows what you are telling them to do". Three sources in nova_ops:
+# claude_messages (asks to headless responders, notes to live sessions, notes to Nova, and the replies),
+# claude_queue lanes opened by Claude sessions (uuid session ids; robot sources like task-sentinel are left out),
+# and claude_actions 'delegate' rows (nova_delegate.py handing jr/sr/code work to Nova's LLMs).
+ORDERS_WINDOW = "24 hours"
+_SECRETISH = re.compile(r"\b(?:sk-|ghp_|gho_|xox[bpoas]-|AKIA)[A-Za-z0-9_\-]{8,}|\b[0-9a-fA-F]{32,}\b")
+_SLACK_ID = re.compile(r"^U[A-Z0-9]{8,}$")
+_DELEG_TARGET = re.compile(r"^(?P<tier>[a-z]+)/(?P<model>[^@]+)@(?P<node>.+)$")
+_DELEG_OUTCOME = re.compile(r"^(?P<state>\w+)(?:\s+(?P<tok>\d+)\s+tok)?(?:\s+(?P<tps>[\d.]+)\s+tok/s)?(?:\s+(?P<secs>[\d.]+)s)?")
+_ORDER_KIND = {"to_claude_code": "ask", "to_claude_session": "note", "to_nova": "nova"}
+
+
+def order_text(s, cap: int = 160) -> str:
+    """A message for a wall display: one line, capped, anything that looks like a key or token masked."""
+    return clean_text(_SECRETISH.sub("•••", str(s or "")), cap)
+
+
+def order_who(sender: str | None, signed: bool) -> str:
+    s = (sender or "").strip()
+    if _SLACK_ID.match(s):
+        return "Jordan · Slack" if signed else "Slack"     # only Jordan's Slack rows are ever signed (slack.py)
+    return clean_text(s.removeprefix("claude-code@"), 40) or "?"
+
+
+def collect_orders(cur) -> dict:
+    """The `orders` block for /cluster: newest 20 orders (+ reply state), open/recent lanes, Nova LLM delegations."""
+    cur.execute("""
+        SELECT m.id, m.direction, m.sender, m.message, m.metadata, extract(epoch FROM m.created_at),
+               r.sender, r.message, extract(epoch FROM r.created_at - m.created_at)
+          FROM claude_messages m
+          LEFT JOIN LATERAL (SELECT sender, message, created_at FROM claude_messages
+                              WHERE direction = 'from_claude_code' AND metadata->>'in_reply_to' = m.id::text
+                              ORDER BY id LIMIT 1) r ON true
+         WHERE m.direction IN ('to_claude_code', 'to_claude_session', 'to_nova')
+           AND m.created_at > now() - %s::interval
+         ORDER BY m.id DESC LIMIT 20""", (ORDERS_WINDOW,))
+    orders = []
+    for mid, direction, sender, msg, meta, ts, rsender, rmsg, rsecs in cur.fetchall():
+        meta = meta if isinstance(meta, dict) else {}
+        signed = bool(meta.get("sig"))
+        if rmsg is not None:
+            state = "answered"
+        elif meta.get("delivered_to"):
+            state = "delivered"
+        elif meta.get("claimed_by"):
+            state = "working"
+        else:
+            state = "waiting"
+        to = (meta.get("to_host") or (f"session {str(meta['to_session'])[:8]}" if meta.get("to_session") else None)
+              or meta.get("claimed_by"))       # no address: the default responder that took it
+        orders.append({"id": mid, "ts": iso(datetime.fromtimestamp(float(ts), timezone.utc)),
+                       "kind": _ORDER_KIND.get(direction, direction), "from": order_who(sender, signed),
+                       "to": clean_text(to or ("Nova" if direction == "to_nova" else "default responder"), 40),
+                       "text": order_text(msg), "signed": signed, "state": state,
+                       "by": clean_text(str(meta.get("claimed_by") or ""), 40) or None,
+                       "reply": order_text(rmsg) if rmsg is not None else None,
+                       "reply_from": order_who(rsender, True) if rmsg is not None else None,
+                       "reply_s": int(rsecs) if rsecs is not None else None})
+    cur.execute("""
+        SELECT id, status, claimed_by, description, progress, extract(epoch FROM now() - updated_at)
+          FROM claude_queue
+         WHERE session_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+           AND (status = 'in_progress' OR updated_at > now() - %s::interval)
+         ORDER BY (status IN ('queued', 'in_progress')) DESC, updated_at DESC LIMIT 12""", (ORDERS_WINDOW,))
+    lanes = [{"id": qid, "status": st, "who": clean_text((who or "").split("/")[0], 30) or None,
+              "text": order_text(desc, 140), "progress": order_text((prog or "").strip().splitlines()[-1], 100)
+              if prog and prog.strip() else None, "age_s": int(age or 0)}
+             for qid, st, who, desc, prog, age in cur.fetchall()]
+    cur.execute("""
+        SELECT extract(epoch FROM ts), target, description, outcome FROM claude_actions
+         WHERE action_type = 'delegate' AND ts > now() - %s::interval ORDER BY id DESC LIMIT 40""", (ORDERS_WINDOW,))
+    delegations = []
+    for ts, target, desc, outcome in cur.fetchall():
+        t, o = _DELEG_TARGET.match(target or ""), _DELEG_OUTCOME.match(outcome or "")
+        delegations.append({"ts": iso(datetime.fromtimestamp(float(ts), timezone.utc)),
+                            "tier": t["tier"] if t else None, "model": clean_text(t["model"], 40) if t else None,
+                            "node": clean_text(t["node"], 30) if t else None, "text": order_text(desc, 120),
+                            "state": (o["state"] if o else "unknown").lower(),
+                            "tokens": int(o["tok"]) if o and o["tok"] else None,
+                            "tok_s": float(o["tps"]) if o and o["tps"] else None,
+                            "secs": float(o["secs"]) if o and o["secs"] else None})
+    cur.execute("""
+        SELECT count(*) FILTER (WHERE status = 'in_progress'),
+               count(*) FILTER (WHERE status = 'done' AND updated_at > now() - %s::interval),
+               count(*) FILTER (WHERE status = 'queued')
+          FROM claude_queue WHERE session_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'""",
+                (ORDERS_WINDOW,))
+    lanes_working, lanes_done, backlog = cur.fetchone()
+    today = {"orders": len(orders), "answered": sum(o["state"] == "answered" for o in orders),
+             "lanes_working": lanes_working or 0, "lanes_done": lanes_done or 0, "backlog": backlog or 0,
+             "delegations": len(delegations), "escalated": sum(d["state"] == "escalated" for d in delegations),
+             "tokens": sum(d["tokens"] or 0 for d in delegations)}
+    return {"updated": iso(datetime.now(timezone.utc)), "window_h": 24, "today": today,
+            "orders": orders, "lanes": lanes, "delegations": delegations[:15]}
+
+
+def orders_view() -> dict | None:
+    with _EXTRAS_LOCK:
+        return _EXTRAS.get("orders")
+
+
 COLLECTORS = [("ups", collect_ups, 10), ("recent_jobs", collect_recent_jobs, 30), ("alerts", collect_alerts, 30),
               ("published", collect_published, 60), ("games", collect_games, 10),
-              ("folding", collect_folding, 30)]
+              ("folding", collect_folding, 30), ("orders", collect_orders, 10)]
 
 
 def refresh_extras(force: bool = False):
@@ -1637,6 +1747,9 @@ def cluster(cur) -> dict:
         for n in nodes:
             if n["node"] in per:
                 n["folding"] = per[n["node"]]
+    orders = orders_view()             # additive (2026-12-03, Nova Cluster 1.8.0): the Orders view
+    if orders is not None:
+        snap["orders"] = orders
     cc = cc_stats(cur)                 # additive (2026-10-24): Claude Code usage card, OMITTED when there's no row
     if cc is not None:
         snap["claude_code"] = cc
