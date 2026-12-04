@@ -262,7 +262,6 @@ def generate_via_ollama(system_prompt: str, user_prompt: str, model: str) -> str
         "options": {
             "temperature": 0.5,
             "num_predict": 2000,
-            "num_ctx": 32768,
         }
     })
 

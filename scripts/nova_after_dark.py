@@ -177,7 +177,6 @@ def _generate_ollama(system_prompt: str, user_prompt: str) -> str:
         "options": {
             "temperature": 0.9,
             "num_predict": 2048,
-            "num_ctx": 16384,
         }
     })
     req = urllib.request.Request(

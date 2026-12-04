@@ -76,7 +76,6 @@ def query_local(prompt, system="You are a home security AI analyzing vision even
         "options": {
             "temperature": 0.4,
             "num_predict": 800,
-            "num_ctx": 8192,
         }
     }
     try:

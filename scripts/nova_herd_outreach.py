@@ -126,7 +126,7 @@ If nothing feels genuine, reply: {{"skip": true, "reason": "why"}}"""
 
     payload = {
         "model": MODEL, "prompt": prompt, "stream": False, "think": False,
-        "options": {"temperature": 0.9, "num_predict": 400, "num_ctx": 8192}
+        "options": {"temperature": 0.9, "num_predict": 400}
     }
     try:
         req = urllib.request.Request(OLLAMA_URL,
@@ -194,7 +194,7 @@ Write it now:"""
 
     payload = {
         "model": MODEL, "prompt": prompt, "stream": False, "think": False,
-        "options": {"temperature": 0.92, "num_predict": 400, "num_ctx": 8192}
+        "options": {"temperature": 0.92, "num_predict": 400}
     }
     try:
         req = urllib.request.Request(OLLAMA_URL,

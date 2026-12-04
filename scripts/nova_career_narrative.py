@@ -196,7 +196,6 @@ async def synthesize_narrative(client, era_key: str, memories: list[dict]) -> st
         "options": {
             "temperature": 0.7,
             "num_predict": 1500,
-            "num_ctx": 16384,
         },
     }
 

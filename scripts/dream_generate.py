@@ -498,7 +498,7 @@ def _generate_short(prompt: str, max_tokens: int = 60) -> str:
             "prompt": "/no_think\n\n" + prompt,
             "stream": False,
             "think": False,
-            "options": {"temperature": 0.8, "num_predict": max_tokens, "num_ctx": 4096},
+            "options": {"temperature": 0.8, "num_predict": max_tokens},
         }
         req = urllib.request.Request(
             OLLAMA_URL,
@@ -551,7 +551,6 @@ def _generate_via_ollama(prompt: str, model: str) -> str:
         "options": {
             "temperature": 0.9,
             "num_predict": 1200,
-            "num_ctx": 16384,
             "stop": ["\n---", "---\n", "Written by"],
         }
     }

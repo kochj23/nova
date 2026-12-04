@@ -178,7 +178,6 @@ def ollama_generate(prompt: str, temperature: float = 0.85,
         "options": {
             "temperature": temperature,
             "num_predict": max_tokens,
-            "num_ctx": 4096,
         },
     }
     try:

@@ -585,7 +585,7 @@ THIS IS A NEWSLETTER EDITORIAL for your Herd (friends/subscribers).
                 "prompt": "/no_think\n\n" + full_prompt,
                 "stream": False,
                 "think": False,
-                "options": {"temperature": 0.8, "num_predict": 1500, "num_ctx": 16384},
+                "options": {"temperature": 0.8, "num_predict": 1500},
             })
             req = urllib.request.Request(
                 OLLAMA_URL, data=payload.encode(),

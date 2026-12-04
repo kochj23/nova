@@ -49,7 +49,7 @@ WORK = Path("/Volumes/Data/AI/memes")
 CLIPS = Path("/Volumes/nas/nova-fs/videos/clips")
 CHAT_DB = Path.home() / "Library/Messages/chat.db"
 YTDLP = "/opt/homebrew/bin/yt-dlp"
-VLM = "qwen3-vl:30b"
+VLM = "gemma3:27b"     # 2026-12-04: pinned on the Studio (was qwen3-vl:30b, unplaced -> a reload per run)
 UA = "Mozilla/5.0 (Macintosh)"     # a full Safari UA gets the JS-only shell (no post) from the IG embed endpoint
 MIN_LIKES, MIN_VIEWS = 1000, 10_000
 FULL_MAX_S, CLIP_S, STILL_S = 60, 20, 6
@@ -298,24 +298,23 @@ def cut(m: dict, a: int, b: int) -> Path:
 
 # ── the vision model ────────────────────────────────────────────────────────────────────
 def vlm_json(prompt: str, images: list[str], max_tokens=4000) -> dict:
-    """qwen3-vl sometimes thinks anyway (think=False ignored) and spends the whole budget in `thinking` with empty
-    content (2026-11-02 test) — so /no_think, a large budget, and a retry per host when content comes back empty."""
-    import nova_beliefs as nb
+    """Vision judgement through the inference-router front door (2026-12-04). gemma3:27b is pinned on the Studio and
+    does not think (qwen3-vl:30b was unplaced: every run loaded a 30B next to the pins, and it thought through
+    think=False). No num_ctx / keep_alive: those spawn or downgrade runners. One retry on an empty or bad reply."""
+    import nova_llm
     imgs = [base64.b64encode(Path(p).read_bytes()).decode() for p in images[:4]]
-    body = json.dumps({"model": VLM, "stream": False, "think": False, "keep_alive": "30m", "format": "json",
-                       "options": {"temperature": 0.5, "num_predict": max_tokens, "num_ctx": 16384},
-                       "messages": [{"role": "user", "content": prompt + "\n/no_think", "images": imgs}]}).encode()
-    for base in sorted(nb.LLM_URLS, key=lambda u: u.endswith(":11436")):   # 11436 hangs/thinks on qwen3-vl (2026-11-02, 11-03)
-        for attempt in range(2):
-            try:
-                req = urllib.request.Request(base + "/api/chat", data=body, headers={"Content-Type": "application/json"})
-                with urllib.request.urlopen(req, timeout=150) as r:   # healthy ~30-40 s; a stuck host must not eat the 1 h budget
-                    out = (json.load(r).get("message", {}).get("content", "") or "").strip()
-                if out:
-                    return json.loads(out)
-                log(f"vlm {base}: empty content (thought instead), retry {attempt + 1}")
-            except Exception as e:  # noqa: BLE001
-                log(f"vlm {base}: {type(e).__name__}: {e}")
+    body = {"model": VLM, "stream": False, "think": False, "format": "json",
+            "options": {"temperature": 0.5, "num_predict": max_tokens},
+            "messages": [{"role": "user", "content": prompt, "images": imgs}]}
+    for attempt in range(2):
+        try:
+            d, _, backend = nova_llm.post("/api/chat", body, timeout=150)
+            out = (d.get("message", {}).get("content", "") or "").strip()
+            if out:
+                return json.loads(out)
+            log(f"vlm {backend}: empty content, retry {attempt + 1}")
+        except Exception as e:  # noqa: BLE001
+            log(f"vlm: {type(e).__name__}: {e}")
     return {}
 
 
