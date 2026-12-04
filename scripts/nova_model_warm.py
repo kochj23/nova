@@ -131,9 +131,21 @@ def expire_extras(cur, place):
 def status(place):
     for url, models in place.items():
         try:
-            loaded = {m["name"]: (m.get("expires_at") or "")[:19] for m in _get(f"{url}/api/ps").get("models", [])}
+            ps = _get(f"{url}/api/ps").get("models", [])
+            loaded = {m["name"]: (m.get("expires_at") or "")[:19] for m in ps}
         except Exception as e:
             print(f"{url}: unreachable ({e})"); continue
+        missing_now = [m for m in models if m not in loaded]
+        if missing_now:   # one blob = one runner: /api/ps names it once (nova:latest may show as qwen3-coder:30b) — 2026-12-04
+            try:
+                digest = {t["name"]: t.get("digest") for t in _get(f"{url}/api/tags").get("models", [])}
+            except Exception:
+                digest = {}
+            by_digest = {m.get("digest"): m["name"] for m in ps if m.get("digest")}
+            for alias in missing_now:
+                name = by_digest.get(digest.get(alias))
+                if name in loaded:
+                    loaded[alias] = loaded.pop(name)
         missing = [m for m in models if m not in loaded]
         unpinned = [m for m, exp in loaded.items() if m in models and not exp.startswith("2319") and exp]
         extra = [m for m in loaded if m not in models]
