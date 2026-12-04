@@ -167,7 +167,7 @@ def get_result(request_id: str, timeout: float = 60) -> dict:
 # ── Worker ────────────────────────────────────────────────────────────────────
 
 async def process_request(payload: dict):
-    """Process a single inference request via intent_router."""
+    """Process a single inference request through the inference-router front door (nova_llm.route)."""
     request_id = payload["id"]
     rc = get_redis()
 
@@ -176,7 +176,7 @@ async def process_request(payload: dict):
         _stats["active"] += 1
 
         # Import here to avoid circular imports at module level
-        from nova_intent_router import route
+        from nova_llm import route   # 2026-12-04: nova_intent_router retired
 
         start = time.time()
         result = route(

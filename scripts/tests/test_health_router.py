@@ -104,348 +104,26 @@ class TestIntentRouterPrivacySets:
             )
 
 
-class TestIntentRouterModelSelection:
-    """Verify each intent maps to a valid model key."""
+# TestIntentRouterModelSelection: removed 2026-12-04 — nova_intent_router.py was retired (now a shim over nova_llm;
+# its replacement is covered by tests/test_nova_llm.py and tests/test_nova_inference_router.py).
 
-    def test_all_model_keys_exist_in_registry(self):
-        from nova_intent_router import INTENT_MAP, MODELS
-        for intent, (_, model_key, _) in INTENT_MAP.items():
-            if model_key:  # image_generation has empty model key
-                assert model_key in MODELS, (
-                    f"Intent '{intent}' references unknown model key '{model_key}'"
-                )
+# TestIntentRouterTemperature: removed 2026-12-04 — nova_intent_router.py was retired (now a shim over nova_llm;
+# its replacement is covered by tests/test_nova_llm.py and tests/test_nova_inference_router.py).
 
-    def test_code_intents_use_coder_model(self):
-        from nova_intent_router import INTENT_MAP
-        code_intents = ["code_review", "code_generation", "debug",
-                        "swift_code", "swift_review"]
-        for intent in code_intents:
-            _, model_key, _ = INTENT_MAP[intent]
-            assert model_key == "coder", (
-                f"Intent '{intent}' should use 'coder', uses '{model_key}'"
-            )
+# TestIntentRouterRouteFunction: removed 2026-12-04 — nova_intent_router.py was retired (now a shim over nova_llm;
+# its replacement is covered by tests/test_nova_llm.py and tests/test_nova_inference_router.py).
 
-    def test_reasoning_intents_use_reasoner_model(self):
-        from nova_intent_router import INTENT_MAP
-        reason_intents = ["architecture", "security_analysis",
-                          "threat_analysis", "logic_check"]
-        for intent in reason_intents:
-            _, model_key, _ = INTENT_MAP[intent]
-            assert model_key == "reasoner"
+# TestIntentRouterCaching: removed 2026-12-04 — nova_intent_router.py was retired (now a shim over nova_llm;
+# its replacement is covered by tests/test_nova_llm.py and tests/test_nova_inference_router.py).
 
-    def test_conversation_intents_use_conversation_model(self):
-        from nova_intent_router import INTENT_MAP, VOICE_INTENTS
-        for intent in VOICE_INTENTS:
-            _, model_key, _ = INTENT_MAP[intent]
-            assert model_key == "conversation"
+# TestIntentRouterModels: removed 2026-12-04 — nova_intent_router.py was retired (now a shim over nova_llm;
+# its replacement is covered by tests/test_nova_llm.py and tests/test_nova_inference_router.py).
 
-    def test_health_intents_model_assignment(self):
-        from nova_intent_router import INTENT_MAP
-        # health_query and health_trend use reasoner (precise)
-        assert INTENT_MAP["health_query"][1] == "reasoner"
-        assert INTENT_MAP["health_trend"][1] == "reasoner"
-        # health_summary and health_ingest use mlx_general (fast)
-        assert INTENT_MAP["health_summary"][1] == "mlx_general"
-        assert INTENT_MAP["health_ingest"][1] == "mlx_general"
+# TestIntentRouterQueryLocal: removed 2026-12-04 — nova_intent_router.py was retired (now a shim over nova_llm;
+# its replacement is covered by tests/test_nova_llm.py and tests/test_nova_inference_router.py).
 
-    def test_rag_intents_use_rag_model(self):
-        from nova_intent_router import INTENT_MAP
-        rag_intents = ["document_query", "rag_lookup", "document_summary",
-                       "research_topic", "long_document", "long_analysis"]
-        for intent in rag_intents:
-            _, model_key, _ = INTENT_MAP[intent]
-            assert model_key == "rag"
-
-    def test_vision_intents_use_vision_model(self):
-        from nova_intent_router import INTENT_MAP
-        assert INTENT_MAP["image_describe"][1] == "vision"
-        assert INTENT_MAP["camera_analysis"][1] == "vision"
-
-
-class TestIntentRouterTemperature:
-    """Verify temperature tuning per intent."""
-
-    def test_analytical_intents_have_low_temperature(self):
-        from nova_intent_router import INTENT_TEMPERATURE
-        analytical = ["code_review", "debug", "security_analysis",
-                      "threat_analysis", "logic_check"]
-        for intent in analytical:
-            temp = INTENT_TEMPERATURE[intent]
-            assert temp <= 0.40, (
-                f"Analytical intent '{intent}' has temp {temp}, expected <= 0.40"
-            )
-
-    def test_creative_intents_have_high_temperature(self):
-        from nova_intent_router import INTENT_TEMPERATURE
-        creative = ["dream_journal", "creative_writing", "haiku_generate"]
-        for intent in creative:
-            temp = INTENT_TEMPERATURE[intent]
-            assert temp >= 0.75, (
-                f"Creative intent '{intent}' has temp {temp}, expected >= 0.75"
-            )
-
-    def test_health_intents_have_precise_temperature(self):
-        from nova_intent_router import INTENT_TEMPERATURE
-        health = ["health_query", "health_alert"]
-        for intent in health:
-            temp = INTENT_TEMPERATURE[intent]
-            assert temp <= 0.30
-
-    def test_default_temperature_is_moderate(self):
-        from nova_intent_router import DEFAULT_TEMPERATURE
-        assert 0.4 <= DEFAULT_TEMPERATURE <= 0.8
-
-    def test_conversation_intents_are_warm(self):
-        from nova_intent_router import INTENT_TEMPERATURE
-        assert INTENT_TEMPERATURE["conversation"] >= 0.70
-        assert INTENT_TEMPERATURE["slack_reply"] >= 0.65
-
-
-class TestIntentRouterRouteFunction:
-    """Test the route() function's privacy enforcement logic."""
-
-    @patch("nova_intent_router.query_local")
-    @patch("nova_intent_router._cache_get", return_value=None)
-    @patch("nova_intent_router._cache_set")
-    def test_private_intent_hard_fail_when_local_down(self, mock_set, mock_get, mock_local):
-        from nova_intent_router import route
-        mock_local.return_value = {"success": False, "error": "Ollama down", "source": "local"}
-        result = route("memory_recall", "what did Jordan say?")
-        assert result["success"] is False
-        assert "NEVER" in result["error"]
-        assert result["privacy"] == "private"
-
-    @patch("nova_intent_router.query_local")
-    @patch("nova_intent_router._cache_get", return_value=None)
-    @patch("nova_intent_router._cache_set")
-    def test_sensitive_intent_soft_fail_no_cloud(self, mock_set, mock_get, mock_local):
-        from nova_intent_router import route
-        mock_local.return_value = {"success": False, "error": "Ollama down", "source": "local"}
-        result = route("homekit_summary", "how are the lights?")
-        assert result["success"] is False
-        assert "personal context" in result["error"]
-        assert result["privacy"] == "sensitive"
-
-    @patch("nova_intent_router.query_local")
-    @patch("nova_intent_router._cache_get", return_value=None)
-    @patch("nova_intent_router._cache_set")
-    def test_normal_intent_no_cloud_fallback(self, mock_set, mock_get, mock_local):
-        from nova_intent_router import route
-        mock_local.return_value = {"success": False, "error": "down", "source": "local"}
-        result = route("text_summary", "summarize this")
-        assert result["success"] is False
-        assert "Cloud fallback is disabled" in result["error"]
-
-    @patch("nova_intent_router.query_local")
-    @patch("nova_intent_router._cache_get", return_value=None)
-    @patch("nova_intent_router._cache_set")
-    def test_unknown_intent_routes_local(self, mock_set, mock_get, mock_local):
-        from nova_intent_router import route
-        mock_local.return_value = {"success": True, "response": "ok", "source": "local"}
-        result = route("totally_unknown_intent", "hello")
-        assert result["success"] is True
-        assert result["privacy"] == "normal"
-        mock_local.assert_called_once()
-
-    @patch("nova_intent_router.query_local")
-    @patch("nova_intent_router._cache_get", return_value=None)
-    @patch("nova_intent_router._cache_set")
-    def test_successful_route_returns_intent_and_privacy(self, mock_set, mock_get, mock_local):
-        from nova_intent_router import route
-        mock_local.return_value = {"success": True, "response": "analyzed", "source": "local"}
-        result = route("code_review", "review this code")
-        assert result["intent"] == "code_review"
-        assert result["privacy"] == "normal"
-
-    def test_image_generation_skips_llm(self):
-        from nova_intent_router import route
-        result = route("image_generation", "a cat in space")
-        assert result["success"] is True
-        assert result["backend"] == "swarmui"
-        assert result["intent"] == "image_generation"
-
-    def test_generate_image_skips_llm(self):
-        from nova_intent_router import route
-        result = route("generate_image", "a dog on mars")
-        assert result["success"] is True
-        assert result["backend"] == "swarmui"
-
-    @patch("nova_intent_router.query_local")
-    @patch("nova_intent_router._cache_get", return_value=None)
-    @patch("nova_intent_router._cache_set")
-    def test_nova_system_prompt_injected_for_voice(self, mock_set, mock_get, mock_local):
-        from nova_intent_router import route, NOVA_SYSTEM_PROMPT
-        mock_local.return_value = {"success": True, "response": "hi", "source": "local"}
-        route("conversation", "good morning")
-        args, kwargs = mock_local.call_args
-        assert kwargs.get("system") == NOVA_SYSTEM_PROMPT or args[3] == NOVA_SYSTEM_PROMPT
-
-    @patch("nova_intent_router.query_local")
-    @patch("nova_intent_router._cache_get", return_value=None)
-    @patch("nova_intent_router._cache_set")
-    def test_all_health_private_intents_hard_fail(self, mock_set, mock_get, mock_local):
-        """Every health intent marked private must hard-fail with NEVER in error."""
-        from nova_intent_router import route, PRIVATE_INTENTS
-        mock_local.return_value = {"success": False, "error": "down", "source": "local"}
-        health_private = [i for i in PRIVATE_INTENTS if "health" in i]
-        for intent in health_private:
-            result = route(intent, "test")
-            assert "NEVER" in result["error"], f"{intent} did not hard-fail"
-
-
-class TestIntentRouterCaching:
-    """Test Redis caching behavior."""
-
-    def test_cache_key_deterministic(self):
-        from nova_intent_router import _cache_key
-        k1 = _cache_key("test", "hello")
-        k2 = _cache_key("test", "hello")
-        assert k1 == k2
-
-    def test_cache_key_differs_for_different_input(self):
-        from nova_intent_router import _cache_key
-        k1 = _cache_key("test", "hello")
-        k2 = _cache_key("test", "goodbye")
-        assert k1 != k2
-
-    def test_cache_key_prefix(self):
-        from nova_intent_router import _cache_key, REDIS_RESPONSE_PREFIX
-        key = _cache_key("code_review", "def foo(): pass")
-        assert key.startswith(REDIS_RESPONSE_PREFIX)
-
-    @patch("nova_intent_router.REDIS_AVAILABLE", False)
-    def test_cache_get_returns_none_when_redis_unavailable(self):
-        from nova_intent_router import _cache_get
-        assert _cache_get("test", "hello") is None
-
-    @patch("nova_intent_router.REDIS_AVAILABLE", False)
-    def test_cache_set_noop_when_redis_unavailable(self):
-        from nova_intent_router import _cache_set
-        # Should not raise
-        _cache_set("test", "hello", {"success": True, "response": "ok"})
-
-    @patch("nova_intent_router.query_local")
-    @patch("nova_intent_router._cache_get")
-    @patch("nova_intent_router._cache_set")
-    def test_cached_response_returned_for_cacheable_intent(self, mock_set, mock_get, mock_local):
-        from nova_intent_router import route
-        mock_get.return_value = {
-            "success": True, "response": "cached!", "cached": True
-        }
-        result = route("code_review", "def foo(): pass")
-        assert result["cached"] is True
-        assert result["response"] == "cached!"
-        mock_local.assert_not_called()
-
-    @patch("nova_intent_router.query_local")
-    @patch("nova_intent_router._cache_get", return_value=None)
-    @patch("nova_intent_router._cache_set")
-    def test_voice_intents_never_cached(self, mock_set, mock_get, mock_local):
-        from nova_intent_router import route
-        mock_local.return_value = {"success": True, "response": "hi", "source": "local"}
-        route("conversation", "hello")
-        # _cache_get should not have been called for voice intents
-        # Actually it's skipped via the cacheable check, so _cache_set should not be called
-        mock_set.assert_not_called()
-
-    @patch("nova_intent_router.query_local")
-    @patch("nova_intent_router._cache_get", return_value=None)
-    @patch("nova_intent_router._cache_set")
-    def test_private_intents_never_cached(self, mock_set, mock_get, mock_local):
-        from nova_intent_router import route
-        mock_local.return_value = {"success": True, "response": "data", "source": "local"}
-        route("memory_recall", "what happened?")
-        mock_set.assert_not_called()
-
-
-class TestIntentRouterModels:
-    """Test the LocalModel class and MODELS registry."""
-
-    def test_model_registry_has_all_backends(self):
-        from nova_intent_router import MODELS
-        expected_keys = {"conversation", "mlx_general", "coder", "reasoner",
-                         "vision", "quick", "rag"}
-        assert set(MODELS.keys()) == expected_keys
-
-    def test_conversation_model_has_large_context(self):
-        from nova_intent_router import MODELS
-        # 2026-10-04: conversation = qwen3:30b-a3b at 32k (the resident-model ceiling on the Studio and the
-        # mini); the 131k expectation tracked the never-installed qwen3-next:80b pointer.
-        assert MODELS["conversation"].ctx >= 32768
-
-    def test_mlx_model_name_prefix(self):
-        from nova_intent_router import MODELS
-        assert MODELS["mlx_general"].name.startswith("mlx:")
-
-    def test_rag_model_name_prefix(self):
-        from nova_intent_router import MODELS
-        assert MODELS["rag"].name.startswith("openwebui:")
-
-
-class TestIntentRouterQueryLocal:
-    """Test query_local routing to the correct backend."""
-
-    def test_unknown_model_key_returns_error(self):
-        from nova_intent_router import query_local
-        result = query_local("hello", "nonexistent_model")
-        assert result["success"] is False
-        assert "Unknown model key" in result["error"]
-
-    @patch("nova_intent_router._query_mlx")
-    def test_mlx_model_routes_to_mlx(self, mock_mlx):
-        from nova_intent_router import query_local
-        mock_mlx.return_value = {"success": True, "response": "ok"}
-        query_local("hello", "mlx_general")
-        mock_mlx.assert_called_once()
-
-    @patch("nova_intent_router._query_ollama")
-    def test_ollama_model_routes_to_ollama(self, mock_ollama):
-        from nova_intent_router import query_local
-        mock_ollama.return_value = {"success": True, "response": "ok"}
-        query_local("hello", "coder")
-        mock_ollama.assert_called_once()
-
-    @patch("nova_intent_router._query_openwebui_rag")
-    def test_rag_model_routes_to_openwebui(self, mock_rag):
-        from nova_intent_router import query_local
-        mock_rag.return_value = {"success": True, "response": "ok"}
-        query_local("search docs", "rag")
-        mock_rag.assert_called_once()
-
-
-class TestIntentRouterCLI:
-    """Test CLI flags --audit, --list-models, --list-intents."""
-
-    def test_audit_flag_prints_privacy_sections(self, capsys):
-        from nova_intent_router import INTENT_MAP, Backend
-        import nova_intent_router
-        with patch("sys.argv", ["prog", "--audit"]):
-            nova_intent_router.main()
-        output = capsys.readouterr().out
-        assert "Privacy audit" in output
-        assert "PRIVATE" in output
-        assert "SENSITIVE" in output
-
-    def test_list_models_prints_registry(self, capsys):
-        import nova_intent_router
-        with patch("sys.argv", ["prog", "--list-models"]):
-            nova_intent_router.main()
-        output = capsys.readouterr().out
-        assert "conversation" in output
-        assert "mlx_general" in output or "mlx:qwen2.5-32b" in output
-
-    def test_list_intents_prints_table(self, capsys):
-        import nova_intent_router
-        with patch("sys.argv", ["prog", "--list-intents"]):
-            nova_intent_router.main()
-        output = capsys.readouterr().out
-        assert "code_review" in output
-        assert "LOCAL" in output
-
-
-# ---------------------------------------------------------------------------
-# MEMORY FIRST — query classification, recall, search, pipeline
-# ---------------------------------------------------------------------------
+# TestIntentRouterCLI: removed 2026-12-04 — nova_intent_router.py was retired (now a shim over nova_llm;
+# its replacement is covered by tests/test_nova_llm.py and tests/test_nova_inference_router.py).
 
 class TestMemoryFirstClassify:
     """Test classify_query() for all source rule pattern groups."""
@@ -1433,43 +1111,9 @@ class TestHealthKitExport:
 # ---------------------------------------------------------------------------
 
 @pytest.mark.integration
-class TestIntentRouterIntegration:
-    """Integration tests that require Ollama/MLX to be running."""
+# TestIntentRouterIntegration: removed 2026-12-04 — nova_intent_router.py was retired (now a shim over nova_llm;
+# its replacement is covered by tests/test_nova_llm.py and tests/test_nova_inference_router.py).
 
-    def test_ollama_health_check(self):
-        """Verify Ollama is reachable."""
-        import urllib.request
-        try:
-            with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=5) as r:
-                data = json.loads(r.read())
-                assert "models" in data
-        except Exception:
-            pytest.skip("Ollama not running")
-
-    def test_route_code_review_live(self):
-        from nova_intent_router import route
-        try:
-            result = route("code_review", "def hello(): print('hi')")
-        except Exception:
-            pytest.skip("Local LLM not available")
-        if not result["success"]:
-            pytest.skip(f"Local LLM unavailable: {result.get('error')}")
-        assert result["response"]
-        assert result["backend"] in ("ollama", "mlx")
-
-    def test_route_health_query_live(self):
-        from nova_intent_router import route
-        try:
-            result = route("health_query", "What is a normal resting heart rate?")
-        except Exception:
-            pytest.skip("Local LLM not available")
-        if not result["success"]:
-            pytest.skip("Local LLM unavailable")
-        assert result["privacy"] == "private"
-        assert result["source"] == "local"
-
-
-@pytest.mark.integration
 class TestMemoryFirstIntegration:
     """Integration tests that require the memory server (port 18790)."""
 
@@ -1527,35 +1171,9 @@ class TestHealthMonitoringWorkflow:
 
 
 @pytest.mark.functional
-class TestIntentRouterWorkflow:
-    """End-to-end intent routing workflow tests."""
+# TestIntentRouterWorkflow: removed 2026-12-04 — nova_intent_router.py was retired (now a shim over nova_llm;
+# its replacement is covered by tests/test_nova_llm.py and tests/test_nova_inference_router.py).
 
-    @patch("nova_intent_router.query_local")
-    @patch("nova_intent_router._cache_get", return_value=None)
-    @patch("nova_intent_router._cache_set")
-    def test_full_route_lifecycle(self, mock_set, mock_get, mock_local):
-        from nova_intent_router import route
-        mock_local.return_value = {
-            "success": True,
-            "response": "Your code looks good.",
-            "backend": "ollama",
-            "model": "qwen3-coder:30b",
-            "source": "local",
-            "tokens": 42,
-        }
-        result = route("code_review", "def add(a, b): return a + b")
-        assert result["success"] is True
-        assert result["intent"] == "code_review"
-        assert result["privacy"] == "normal"
-        # Should attempt to cache since it's cacheable
-        mock_set.assert_called_once()
-
-
-# ---------------------------------------------------------------------------
-# FRAME / OUTPUT FORMATTING TESTS
-# ---------------------------------------------------------------------------
-
-@pytest.mark.frame
 class TestOutputFormatting:
     """Verify output formatting for CLI and Slack delivery."""
 
@@ -1579,13 +1197,9 @@ class TestOutputFormatting:
         msg2 = format_message(issues2)
         assert "2 errors" in msg2
 
-    def test_intent_router_audit_shows_zero_cloud(self, capsys):
-        import nova_intent_router
-        with patch("sys.argv", ["prog", "--audit"]):
-            nova_intent_router.main()
-        output = capsys.readouterr().out
-        # Should show "CLOUD (0 intents)"
-        assert "CLOUD (0 intents)" in output
+    def test_intent_router_shim_has_zero_cloud(self):
+        import nova_intent_router                      # retired 2026-12-04: a shim over nova_llm, still zero cloud
+        assert nova_intent_router.CLOUD_INTENTS == frozenset()
 
     def test_memory_first_format_result_indexing(self):
         from nova_memory_first import format_result

@@ -110,7 +110,7 @@ class TestRetry(_Base):
     def test_route_failure_stores_error_result_no_retry(self):
         # RETRY GAP: process_request/route — one attempt; the error is stored as the result, never raised
         route = MagicMock(side_effect=RuntimeError("all backends down"))
-        with patch.dict(sys.modules, {"nova_intent_router": types.SimpleNamespace(route=route)}), \
+        with patch.dict(sys.modules, {"nova_llm": types.SimpleNamespace(route=route)}), \
                 redirect_stdout(io.StringIO()):
             asyncio.run(iq.process_request({"id": "r1", "intent": "q", "prompt": "p", "priority": 2,
                                             "submitted_at": time.time()}))
@@ -155,7 +155,7 @@ class TestUnit(_Base):
 class TestIntegration(_Base):
     def test_process_request_uses_intent_router_and_publishes(self):
         route = MagicMock(return_value={"response": "hi"})
-        with patch.dict(sys.modules, {"nova_intent_router": types.SimpleNamespace(route=route)}):
+        with patch.dict(sys.modules, {"nova_llm": types.SimpleNamespace(route=route)}):
             asyncio.run(iq.process_request({"id": "r2", "intent": "chat", "prompt": "p", "priority": 1,
                                             "system": "", "submitted_at": time.time(), "callback_channel": "cb"}))
         self.assertEqual(route.call_args.kwargs["intent"], "chat")
@@ -163,7 +163,7 @@ class TestIntegration(_Base):
         self.assertEqual(json.loads(self.r.get(iq.RESULTS_PREFIX + "r2"))["response"], "hi")
         self.assertEqual(self.r.published[0][0], "cb")
         self.assertEqual(self.r.h, {"completed": 1, "p1_completed": 1})
-        self.assertIn("from nova_intent_router import route", SRC)
+        self.assertIn("from nova_llm import route", SRC)   # 2026-12-04: intent router retired
 
 
 class TestFunctional(_Base):

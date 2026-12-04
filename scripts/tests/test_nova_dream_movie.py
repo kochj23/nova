@@ -48,7 +48,8 @@ dm = _load()
 
 
 def _router(result):
-    m = types.ModuleType("nova_intent_router"); m.query_local = MagicMock(return_value=result)
+    # 2026-12-04: dream_movie calls nova_llm.route (nova_intent_router retired)
+    m = types.ModuleType("nova_llm"); m.route = MagicMock(return_value=result)
     return m
 
 
@@ -86,9 +87,9 @@ class TestRetry(unittest.TestCase):
     def test_llm_failure_falls_back_to_scenes(self):
         # RETRY GAP: extract_scenes/query_local — one LLM call; failure falls back to sentence split
         router = _router({"success": False, "error": "timeout"})
-        with patch.dict(sys.modules, {"nova_intent_router": router}), redirect_stdout(io.StringIO()):
+        with patch.dict(sys.modules, {"nova_llm": router}), redirect_stdout(io.StringIO()):
             scenes = dm.extract_scenes(DREAM)
-        self.assertEqual(router.query_local.call_count, 1)
+        self.assertEqual(router.route.call_count, 1)
         self.assertEqual(scenes[0]["title"], "Scene 1")
 
     def test_slack_upload_fails_open(self):
@@ -107,7 +108,7 @@ class TestUnit(unittest.TestCase):
     def test_extract_scenes_strips_think_and_fences(self):
         scenes = [{"visual": f"v{i}", "camera": "static", "title": "t", "mood": "m"} for i in range(9)]
         resp = "<think>hmm</think>Sure!\n```json\n" + json.dumps({"scenes": scenes}) + "\n```"
-        with patch.dict(sys.modules, {"nova_intent_router": _router({"success": True, "response": resp})}), \
+        with patch.dict(sys.modules, {"nova_llm": _router({"success": True, "response": resp})}), \
              redirect_stdout(io.StringIO()):
             out = dm.extract_scenes(DREAM)
         self.assertEqual(len(out), 8)                         # capped at 8
@@ -115,7 +116,7 @@ class TestUnit(unittest.TestCase):
 
     def test_extract_scenes_too_few_falls_back(self):
         resp = json.dumps({"scenes": [{"visual": "only one"}]})
-        with patch.dict(sys.modules, {"nova_intent_router": _router({"success": True, "response": resp})}), \
+        with patch.dict(sys.modules, {"nova_llm": _router({"success": True, "response": resp})}), \
              redirect_stdout(io.StringIO()):
             self.assertTrue(dm.extract_scenes(DREAM)[0]["title"].startswith("Scene"))
 

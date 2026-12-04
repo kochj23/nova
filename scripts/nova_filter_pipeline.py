@@ -6,8 +6,9 @@ Four-stage classification cascade — each stage is a cheap gate that prevents
 the expensive next stage from running:
 
   Stage 1 (FREE):    Regex/keyword rules → resolves ~50% of intents instantly
-  Stage 2 (CHEAP):   Small model triage (qwen3-coder:30b, 20 tokens) → ambiguous cases
-  Stage 3 (FULL):    Full intent_router.route() → confirmed complex queries
+  Stage 2 (CHEAP):   Small model triage (router intent 'fast', 10 tokens) → ambiguous cases
+  Stage 3 (FULL):    full inference → confirmed complex queries
+Every result also carries "router_intent" (nova_llm.router_intent): the inference-router intent to send it to.
   Stage 4 (ENRICH):  Memory recall → only when personal context is needed
 
 Most queries never hit Stage 3 or 4, saving significant inference cost.
@@ -122,36 +123,19 @@ Reply with ONLY the category name, nothing else.
 Message: {prompt}
 Category:"""
 
-OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
-FAST_MODEL = "qwen3-coder:30b"
+import nova_llm  # noqa: E402 — the one LLM client (inference-router front door)
+
+FAST_MODEL = "fast"   # 2026-12-04: router intent (gemma4:e4b, thinking off); was qwen3-coder:30b on localhost
 
 
 def _fast_classify(prompt: str) -> Optional[str]:
-    """Stage 2: Use small model for 20-token classification. Returns intent or None."""
-    import urllib.request
-    payload = json.dumps({
-        "model": FAST_MODEL,
-        "prompt": FAST_CLASSIFY_PROMPT.format(prompt=prompt[:200]),
-        "stream": False,
-        "options": {"num_predict": 10, "temperature": 0.1},
-    }).encode()
-    try:
-        req = urllib.request.Request(
-            OLLAMA_URL, data=payload,
-            headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=8) as r:
-            data = json.loads(r.read())
-            response = data.get("response", "").strip().lower()
-            # Strip thinking tags if present
-            if "<think>" in response:
-                response = re.sub(r"<think>.*?</think>", "", response, flags=re.DOTALL).strip()
-            # Extract just the category word
-            words = response.split()
-            if words:
-                category = words[0].strip(".,!:;\"'")
-                return category if len(category) > 2 else None
-    except Exception:
-        pass
+    """Stage 2: the router's fast intent, ~10 tokens. Returns intent or None (nova_llm.chat strips <think>)."""
+    response = nova_llm.chat(FAST_CLASSIFY_PROMPT.format(prompt=prompt[:200]), intent=FAST_MODEL,
+                             max_tokens=10, temperature=0.1, timeout=8).lower()
+    words = response.split()
+    if words:
+        category = words[0].strip(".,!:;\"'")
+        return category if len(category) > 2 else None
     return None
 
 
@@ -180,7 +164,14 @@ def get_pipeline_stats() -> dict:
 
 # ── Main Pipeline ─────────────────────────────────────────────────────────────
 
-def classify_and_route(
+def classify_and_route(prompt: str, source: str = "unknown", session_id: str = "") -> dict:
+    """_classify() plus "router_intent": which inference-router intent serves this kind of request."""
+    out = _classify(prompt, source, session_id)
+    out["router_intent"] = nova_llm.router_intent(out["intent"])
+    return out
+
+
+def _classify(
     prompt: str,
     source: str = "unknown",
     session_id: str = "",

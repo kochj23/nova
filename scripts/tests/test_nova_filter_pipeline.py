@@ -43,7 +43,8 @@ class TestSecurity(unittest.TestCase):
 
 def _resp(response_text):
     cm = mock.MagicMock()
-    cm.__enter__.return_value.read.return_value = json.dumps({"response": response_text}).encode()
+    # 2026-12-04: stage 2 goes through nova_llm.chat (router /api/chat), so the reply is a chat message
+    cm.__enter__.return_value.read.return_value = json.dumps({"message": {"content": response_text}}).encode()
     return mock.Mock(return_value=cm)
 
 
@@ -62,7 +63,7 @@ class TestRetry(unittest.TestCase):
         # pipeline falls through to Stage 3 (conversation), never raising.
         with mock.patch("urllib.request.urlopen", side_effect=OSError("ollama down")) as u:
             self.assertIsNone(fp._fast_classify("some long ambiguous message here"))
-        self.assertEqual(u.call_count, 1)
+        self.assertEqual(u.call_count, len(fp.nova_llm.ROUTERS))   # one try per router instance, then None
 
     def test_pipeline_survives_classifier_outage(self):
         with mock.patch.object(fp, "_rc", None), \

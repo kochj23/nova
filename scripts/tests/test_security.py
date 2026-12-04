@@ -641,9 +641,9 @@ class TestIntentRouterPrivacy:
         with patch.dict(sys.modules, {"redis": MagicMock()}):
             import nova_intent_router
             importlib.reload(nova_intent_router)
-            # Simulate local failure
-            with patch.object(nova_intent_router, "query_local",
-                              return_value={"success": False, "error": "Ollama down", "source": "local"}):
+            # Simulate local failure (2026-12-04: the shim routes through nova_llm -> the inference routers)
+            import nova_llm
+            with patch.object(nova_llm, "post", side_effect=OSError("every router down")):
                 result = nova_intent_router.route(
                     intent="memory_recall",
                     prompt="what did Jordan say yesterday",

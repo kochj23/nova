@@ -85,14 +85,9 @@ The dream:
 def extract_scenes(dream_text: str) -> list[dict]:
     """Call the LLM to extract narrative scenes from the dream text."""
     try:
-        from nova_intent_router import query_local
-        # Use cloud directly — local models (deepseek-r1) produce thinking blocks
-        # that overflow before the JSON is generated. Cloud Qwen3 is fast and clean.
-        result = query_local("mlx_general",
-            prompt=SCENE_PROMPT.format(dream_text=dream_text[:2000]),
-            system="You are a film director. Output ONLY the JSON. No markdown. No explanation.",
-            intent="creative_writing",
-        )
+        from nova_llm import route   # 2026-12-04: nova_intent_router retired; creative_writing -> the MLX intent
+        result = route("creative_writing", SCENE_PROMPT.format(dream_text=dream_text[:2000]),
+                       system="You are a film director. Output ONLY the JSON. No markdown. No explanation.")
         if not result.get("success"):
             log(f"LLM failed: {result.get('error')} — using fallback")
             return _fallback_scenes(dream_text)
