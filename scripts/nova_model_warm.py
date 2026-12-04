@@ -25,12 +25,13 @@ DSN = os.environ.get("NOVA_OPS_DSN", "host=localhost dbname=nova_ops user=kochj"
 DEFAULT_PLACEMENT = {                                   # seeded into service_config on first run; edit it there
     # 2026-12-02 model refresh: fast tier = gemma4:e4b on dedicated .5/.86 (does not co-fit with qwen3:8b in their 14 GB
     # GTT); deepseek-r1:8b retired from placement (still pulled on the Studio); nova-core9 (.7) dropped (Ollama 500s on load).
-    "http://nova-core8.digitalnoise.net:11434":   ["nomic-embed-text:latest", "qwen3:8b", "nova:latest", "qwen3:30b-a3b", "qwen3-vl:4b"],  # Studio 512G
-    "http://nova-core10.digitalnoise.net:11434": ["nomic-embed-text:latest", "qwen3:8b", "nova:latest"],        # M4 Pro mini 64G (30b-a3b = cold backup only)
-    "http://nova-core6.digitalnoise.net:11434": ["qwen3:8b"],                                                   # M1 mini 16G
+    # 2026-12-04 front door: qwen3:8b and qwen3:30b-a3b left placement (callers use router intents; heavy = glm-4.7-flash).
+    "http://nova-core8.digitalnoise.net:11434":   ["nomic-embed-text:latest", "qwen3.5:9b", "nova:latest", "glm-4.7-flash:latest", "qwen3-vl:4b"],  # Studio 512G
+    "http://nova-core10.digitalnoise.net:11434": ["nomic-embed-text:latest", "qwen3.5:9b", "nova:latest"],      # M4 Pro mini 64G
+    "http://nova-core6.digitalnoise.net:11434": ["qwen3.5:9b"],                                                 # M1 mini 16G
     "http://nova-core3.digitalnoise.net:11434":  ["gemma4:e4b"],                                                 # nova-core3 27G, fast tier
     "http://nova-core2.digitalnoise.net:11434": ["gemma4:e4b", "nomic-embed-text:latest"],                      # nova-core2 26G, fast tier
-    "http://nova-core7.digitalnoise.net:11434": ["qwen3:8b", "nomic-embed-text:latest"],                        # nova-core7 27G
+    "http://nova-core7.digitalnoise.net:11434": ["nomic-embed-text:latest"],                                    # nova-core7 27G
     "http://nova-core5.digitalnoise.net:11434": ["nomic-embed-text:latest"],                                    # nova-core5 15G, embeddings only
 }
 
