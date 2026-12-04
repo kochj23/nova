@@ -151,7 +151,8 @@ class TestUnit(_CfgGuard):
         ctx = _ctx(_Pool([{"key": "backends", "value": {"ollama_url": "http://o:1", "health_ttl": 5}}]))
         out = asyncio.run(hl.reload_config(ctx))
         self.assertEqual(cfg.OLLAMA_URL, "http://o:1")
-        self.assertEqual(ctx.router.BACKENDS[0], ("ollama", "http://o:1", "/api/tags", True))
+        self.assertEqual(ctx.router.BACKENDS[2], ("ollama", "http://o:1", "/api/tags", True))   # emergency path
+        self.assertEqual([b[0] for b in ctx.router.BACKENDS], ["router", "router_mlx", "ollama", "openrouter"])
         self.assertEqual(ctx.router._health_cache, {})
         self.assertEqual(ctx.router.HEALTH_TTL, 5.0)
         self.assertEqual(len(out["changes"]), 2)

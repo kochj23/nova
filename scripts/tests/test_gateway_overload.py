@@ -150,7 +150,9 @@ OAI = {"choices": [{"message": {"content": "from mlx"}}]}
 
 def _route(http, **kw):
     r = rt.ModelRouter()
-    r.BACKENDS = [b for b in r.BACKENDS if b[0] != "openrouter"]
+    # 2026-12-04: the direct (pre-router) chain — the emergency ollama path, then mlx, then llama.cpp
+    r.BACKENDS = [("ollama", rt.OLLAMA_URL, "/api/tags", True), ("mlx", rt.MLX_URL, "/v1/models", True),
+                  ("llamacpp", rt.LLAMACPP_URL, "/v1/models", True)]
     with patch.object(rt, "nova_lb", None), patch.object(rt, "_best_url", side_effect=lambda k, d: d), \
             patch.object(rt, "_ollama_candidates", side_effect=lambda d: [d]), \
             patch.object(rt.ModelRouter, "_log_inference", new=AsyncMock()):

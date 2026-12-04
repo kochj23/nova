@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 from nova_gateway.config import (
-    OLLAMA_URL, MLX_URL, LLAMACPP_URL, OPENROUTER,
+    OLLAMA_URL, MLX_URL, LLAMACPP_URL, OPENROUTER, ROUTER_URLS,
     is_private_content,
 )
 from nova_gateway import overload
@@ -26,13 +26,10 @@ from nova_gateway.overload import (
 
 log = logging.getLogger("nova_gateway_v2")
 
-# nova_lb lives in the shared scripts dir, not the nova_gateway package.
-sys.path.insert(0, str(Path.home() / ".openclaw" / "scripts"))
-try:
-    import nova_lb
-except Exception:
-    nova_lb = None
-    log.warning("ModelRouter: nova_lb unavailable — falling back to static single-host URLs")
+# 2026-12-04: nova_lb is no longer on the chat path — the inference router (one front door) picks nodes now, and the
+# emergency direct-Ollama path follows nova_llm_ping's ranking (_ollama_candidates). Kept as a None hook so
+# _resolve_backend stays a no-op (and testable).
+nova_lb = None
 
 # Protocols nova_lb actually load-balances across multiple nodes for.
 _LB_PROTOCOLS = {"ollama", "mlx"}
@@ -180,10 +177,15 @@ class ModelRouter:
     """
 
     # Backend definitions: (name, base_url, health_path, is_local)
+    # 2026-12-04 one front door: 'router' = nova_inference_router intent 'chat' (placement-aware, node failover inside);
+    # 'router_mlx' = the same routers' 'mlx' intent (MLX is a router backend now); 'ollama' = DEGRADED emergency path,
+    # direct to the nodes, used only when no router answers; OpenRouter last and never for private turns.
+    # llama.cpp (.6:11435) is retired from the default chain (its launchd job is stopped); the 'llamacpp' branch in
+    # _call_backend stays so a config reload can add it back if llama-server is ever started again.
     BACKENDS = [
+        ("router",     ROUTER_URLS[0], "/health",          True),
+        ("router_mlx", ROUTER_URLS[0], "/health",          True),
         ("ollama",    OLLAMA_URL,   "/api/tags",           True),
-        ("mlx",       MLX_URL,      "/v1/models",          True),
-        ("llamacpp",  LLAMACPP_URL, "/v1/models",          True),
         ("openrouter", OPENROUTER,  "/models",             False),
     ]
 
@@ -226,6 +228,19 @@ class ModelRouter:
                     healthy = resp.status_code == 200
         except Exception:
             healthy = False
+
+        # 2026-12-04: the routers are three instances — healthy if ANY answers /health.
+        if not healthy and name in ("router", "router_mlx") and ctx is not None and getattr(ctx, "http", None) is not None:
+            for alt in (getattr(_cfg, "ROUTER_URLS", None) or ROUTER_URLS):
+                if alt == base_url:
+                    continue
+                try:
+                    r = await ctx.http.get(f"{alt}{health_path}", timeout=3.0)
+                    if r.status_code == 200:
+                        healthy = True
+                        break
+                except Exception:
+                    continue
 
         # 2026-10-21 (#3575): ollama is a multi-node pool and the call path already tries other nodes, so the
         # backend is healthy if ANY static fallback node answers — one dead node (the 10-13 .86 reboot) must not
@@ -434,8 +449,65 @@ class ModelRouter:
             """Per-node concurrency slot + retry-budget spend for one real send."""
             return LIMITER.slot(f"{name}@{url}", gate)
 
-        if name == "ollama":
-            # Native API. Thinking is off for chat (CHAT_THINK) — see the note at CHAT_THINK.
+        if name in ("router", "router_mlx"):
+            # 2026-12-04 one front door. The router maps the intent to the model (PG nova_inference_router/intents),
+            # picks a node where it is PINNED and resident, fails over between nodes itself, never sends a num_ctx or
+            # keep_alive that would reload a pin, and forces thinking off for 'chat'. Here we only fail over between
+            # router INSTANCES: one that cannot be reached -> the next; a live router that answers an error -> raise,
+            # so the chain moves on (another router would try the same nodes).
+            import httpx
+            mlx = name == "router_mlx"
+            if mlx:
+                path = "/v1/chat/completions"
+                payload = {"model": "mlx", "messages": msgs, "max_tokens": max_tokens, "temperature": 0.7}
+            else:
+                path = "/api/chat"
+                payload = {"model": model_override or _cfg.ROUTER_CHAT_INTENT, "messages": msgs, "stream": False,
+                           "options": {"num_predict": max_tokens + (2048 if CHAT_THINK else 0), "temperature": 0.4},
+                           "think": CHAT_THINK}
+            if tools:
+                payload["tools"] = tools
+            data, last_exc = None, None
+            for rurl in (getattr(_cfg, "ROUTER_URLS", None) or ROUTER_URLS):
+                try:
+                    with _slot(rurl):
+                        resp = await http.post(f"{rurl}{path}", json=payload, timeout=_t(60))
+                except (DeadlineExceeded, RetryBudgetExceeded):
+                    raise
+                except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+                    last_exc = e
+                    log.warning(f"ModelRouter: router {rurl} unreachable ({_err(e)}) — next router")
+                    continue
+                if resp.status_code >= 400:
+                    raise RuntimeError(f"router {rurl} HTTP {resp.status_code}: {(resp.text or '')[:200]}")
+                data = resp.json()
+                self._last_picked_node[name] = resp.headers.get("X-Nova-Backend", rurl)
+                break
+            if data is None:
+                raise last_exc or RuntimeError("no router answered")
+            if mlx:
+                m0 = data["choices"][0]["message"]
+                if "</think>" in (m0.get("content") or ""):
+                    m0["content"] = _strip_thinking(m0["content"])
+                if not (m0.get("content") or "").strip() and not m0.get("tool_calls"):
+                    raise RuntimeError("empty reply from router mlx")
+                return data if raw_response else (m0.get("content") or "").strip()
+            msg = data.get("message") or {}
+            content = (msg.get("content") or "").strip()
+            if not content and not msg.get("tool_calls"):
+                raise RuntimeError(f"empty reply via router (node {resp.headers.get('X-Nova-Backend')}, "
+                                   f"done_reason={data.get('done_reason')})")
+            if "</think>" in content:
+                content = _strip_thinking(content)
+            if raw_response:
+                oai_msg = {"role": "assistant", "content": content}
+                if msg.get("tool_calls"):
+                    oai_msg["tool_calls"] = msg["tool_calls"]
+                return {"choices": [{"message": oai_msg, "finish_reason": "stop"}]}
+            return content
+
+        elif name == "ollama":
+            # DEGRADED emergency path (2026-12-04): only reached when no router answered. Native API, thinking off.
             model = model_override or CHAT_MODEL   # 2026-09-18: 30b only on wedged .6 / cold .77; 8b is reliable on the working nodes
             payload = {
                 "model":   model,
@@ -597,6 +669,8 @@ class ModelRouter:
     # Lets inference_latency.model carry a real, groupable name for Grafana
     # instead of the placeholder "default".
     _DEFAULT_MODELS = {
+        "router":     CHAT_MODEL,
+        "router_mlx": "qwen2.5-32b-4bit",
         "ollama":     CHAT_MODEL,
         "mlx":        "qwen2.5-32b-4bit",
         "llamacpp":   "llamacpp",

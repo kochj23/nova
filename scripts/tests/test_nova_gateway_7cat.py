@@ -52,6 +52,9 @@ def _router(health: dict, calls: dict):
     """A ModelRouter whose health and backend calls are scripted: health[name] -> bool,
     calls[name] -> str result or Exception."""
     r = rt.ModelRouter()
+    # 2026-12-04: scripted by backend name; the pre-router direct chain (the live chain is pinned in TestFrame)
+    r.BACKENDS = [("ollama", rt.OLLAMA_URL, "/api/tags", True), ("mlx", rt.MLX_URL, "/v1/models", True),
+                  ("llamacpp", rt.LLAMACPP_URL, "/v1/models", True), ("openrouter", rt.OPENROUTER, "/models", False)]
     r._resolve_backend = lambda name, url: (url, None)
     r._log_inference = AsyncMock()
 
@@ -390,7 +393,8 @@ class TestFrame(unittest.TestCase):
 
     def test_router_instantiates_with_chain(self):
         r = rt.ModelRouter()
-        self.assertEqual([b[0] for b in r.BACKENDS][:3], ["ollama", "mlx", "llamacpp"])
+        # 2026-12-04 one front door: router(chat) -> router(mlx) -> direct ollama (emergency) -> openrouter
+        self.assertEqual([b[0] for b in r.BACKENDS], ["router", "router_mlx", "ollama", "openrouter"])
 
     def test_registry_has_lane_tools(self):
         for name in ("set_dial", "home_control", "hue_control", "send_message"):

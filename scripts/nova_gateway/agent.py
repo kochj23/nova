@@ -776,8 +776,10 @@ async def _record_agent_crash(ctx: GatewayContext, agent_id: str, trace_id: str,
 
 # ── Cross-channel summary generation (fire-and-forget) ──────────────────────
 
-OLLAMA_ENDPOINT = "http://127.0.0.1:11434/api/generate"
-SUMMARY_MODEL = "qwen3:0.6b"
+# 2026-12-04: through the inference router's 'fast' intent (gemma4:e4b, thinking off). It used .2's own Ollama with
+# qwen3:0.6b, which does not answer on .2 — every cross-channel summary had been failing quietly.
+OLLAMA_ENDPOINT = "http://192.168.1.2:37475/api/generate"
+SUMMARY_MODEL = "fast"
 
 
 async def _generate_cross_channel_summary(ctx: GatewayContext, session_id: str, history: list):

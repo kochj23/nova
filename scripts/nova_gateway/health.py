@@ -60,12 +60,20 @@ async def reload_config(ctx: GatewayContext) -> dict:
                 changes.append(f"openrouter_url: {config.OPENROUTER} -> {new_openrouter}")
                 config.OPENROUTER = new_openrouter
 
-            ctx.router.BACKENDS = [
-                ("ollama",     config.OLLAMA_URL,   "/api/tags",   True),
-                ("mlx",        config.MLX_URL,      "/v1/models",  True),
-                ("llamacpp",   config.LLAMACPP_URL, "/v1/models",  True),
-                ("openrouter", config.OPENROUTER,   "/models",     False),
+            # 2026-12-04 one front door: router (chat) -> router (mlx) -> direct ollama (emergency) -> openrouter.
+            # llama.cpp is out of the default chain; backends.use_llamacpp=true puts it back before openrouter.
+            new_routers = b.get("router_urls")
+            if isinstance(new_routers, list) and new_routers and new_routers != config.ROUTER_URLS:
+                changes.append(f"router_urls: {len(config.ROUTER_URLS)} -> {len(new_routers)}")
+                config.ROUTER_URLS = [str(u).rstrip("/") for u in new_routers]
+            chain = [
+                ("router",     config.ROUTER_URLS[0], "/health",    True),
+                ("router_mlx", config.ROUTER_URLS[0], "/health",    True),
+                ("ollama",     config.OLLAMA_URL,     "/api/tags",  True),
             ]
+            if b.get("use_llamacpp"):
+                chain.append(("llamacpp", config.LLAMACPP_URL, "/v1/models", True))
+            ctx.router.BACKENDS = chain + [("openrouter", config.OPENROUTER, "/models", False)]
             ctx.router._health_cache.clear()
 
             new_ttl = b.get("health_ttl")

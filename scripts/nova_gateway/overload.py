@@ -37,6 +37,8 @@ RETRY_RATIO = _env_f("NOVA_GW_RETRY_RATIO", 0.10)              # process-wide re
 RETRY_WINDOW_S = _env_f("NOVA_GW_RETRY_WINDOW_S", 60.0)
 RETRY_MIN_ALLOWANCE = int(_env_f("NOVA_GW_RETRY_MIN", 20))     # retries always allowed per window (low traffic)
 MAX_INFLIGHT = {                                               # per backend NODE (key = backend@url)
+    "router":     int(_env_f("NOVA_GW_MAXINFLIGHT_ROUTER", 8)),      # per router instance (it spreads over nodes)
+    "router_mlx": int(_env_f("NOVA_GW_MAXINFLIGHT_ROUTER_MLX", 2)),  # MLX is single-threaded behind it
     "ollama":     int(_env_f("NOVA_GW_MAXINFLIGHT_OLLAMA", 4)),
     "mlx":        int(_env_f("NOVA_GW_MAXINFLIGHT_MLX", 2)),        # single-threaded server: 1 running + 1 queued
     "llamacpp":   int(_env_f("NOVA_GW_MAXINFLIGHT_LLAMACPP", 2)),

@@ -26,6 +26,13 @@ OLLAMA_URLS  = [u.strip() for u in os.environ.get(
     "http://192.168.1.252:11434,http://192.168.1.5:11434,http://192.168.1.86:11434",
 ).split(",") if u.strip()]
 OLLAMA_URL   = OLLAMA_URLS[0]
+# 2026-12-04 one front door: chat goes to nova_inference_router (intent 'chat') on .2/.86/.10, tried in order (a router
+# that is DOWN -> the next; a live router that answers an error -> the chain moves on). The direct-Ollama path above is
+# only the degraded emergency fallback for when every router instance is down. Override: env NOVA_ROUTER_URLS.
+ROUTER_URLS  = [u.strip().rstrip("/") for u in os.environ.get(
+    "NOVA_ROUTER_URLS", "http://192.168.1.2:37475,http://192.168.1.86:37475,http://192.168.1.10:37475",
+).split(",") if u.strip()]
+ROUTER_CHAT_INTENT = os.environ.get("NOVA_ROUTER_CHAT_INTENT", "chat")
 MLX_URL      = "http://192.168.1.6:5050"
 LLAMACPP_URL = "http://192.168.1.6:11435"
 OPENROUTER   = "https://openrouter.ai/api/v1"

@@ -57,8 +57,15 @@ OLLAMA_OK = {"message": {"content": "<think>hmm</think> hello"}}
 OAI_OK = {"choices": [{"message": {"content": " from mlx "}}]}
 
 
+# 2026-12-04: the live chain is router -> router_mlx -> ollama (emergency) -> openrouter. These tests exercise the
+# direct backends (still in _call_backend: the emergency ollama path, mlx, llama.cpp) through the pre-router chain.
+LEGACY_CHAIN = [("ollama", rt.OLLAMA_URL, "/api/tags", True), ("mlx", rt.MLX_URL, "/v1/models", True),
+                ("llamacpp", rt.LLAMACPP_URL, "/v1/models", True), ("openrouter", rt.OPENROUTER, "/models", False)]
+
+
 def _route(http, **kw):
     r = rt.ModelRouter()
+    r.BACKENDS = list(LEGACY_CHAIN)
     with patch.object(rt, "nova_lb", None), patch.object(rt, "_best_url", side_effect=lambda k, d: d), \
             patch.object(rt.ModelRouter, "_log_inference", new=AsyncMock()):
         async def go():
@@ -190,6 +197,7 @@ class TestFunctional(unittest.TestCase):
 
     def test_status_serves_cache_without_blocking(self):
         r = rt.ModelRouter()
+        r.BACKENDS = list(LEGACY_CHAIN)
         r._health_cache["ollama"] = (True, time.time())
         with patch.object(r, "_check_health", new=AsyncMock(return_value=False)):
             s = asyncio.run(r.status())
@@ -267,7 +275,7 @@ class TestFailover20261008(unittest.TestCase):
     def test_llamacpp_gets_compact_request_without_tools(self):
         http = _Http(posts={"/api/chat": RuntimeError("x"), "/v1/chat/completions": OAI_OK})
         r = rt.ModelRouter()
-        r.BACKENDS = [b for b in r.BACKENDS if b[0] == "llamacpp"]
+        r.BACKENDS = [b for b in LEGACY_CHAIN if b[0] == "llamacpp"]
         big = [{"role": "user", "content": "q" * 50_000}] * 10
         with patch.object(rt, "nova_lb", None), patch.object(rt.ModelRouter, "_log_inference", new=AsyncMock()):
             out = asyncio.run(r.route(big, system="S" * 60_000, tools=[{"type": "function"}],
@@ -290,7 +298,7 @@ class TestFailover20261008(unittest.TestCase):
                     r = _Resp({"error": {}}, 400); r.text = "exceed_context_size_error"; return r
                 return _Resp(OAI_OK)
         http = H()
-        r = rt.ModelRouter(); r.BACKENDS = [b for b in r.BACKENDS if b[0] == "llamacpp"]
+        r = rt.ModelRouter(); r.BACKENDS = [b for b in LEGACY_CHAIN if b[0] == "llamacpp"]
         with patch.object(rt, "nova_lb", None), patch.object(rt.ModelRouter, "_log_inference", new=AsyncMock()):
             out = asyncio.run(r.route([{"role": "user", "content": "hi"}], system="S" * 40_000,
                                       ctx=SimpleNamespace(http=http)))
