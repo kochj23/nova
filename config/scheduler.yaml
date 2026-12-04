@@ -38,14 +38,14 @@ tasks:
     script: nova_live_docs.py
     args: ["--write-workspace"]
     schedule: every 1h
-    timeout: 135
+    timeout: 202
     overlap: skip
   # ── Every 5 minutes ─────────────────────────────────────────────────────
 
   protect_monitor:
     script: nova_protect_monitor.py
     schedule: every 2m
-    timeout: 270
+    timeout: 405
     overlap: skip
 
   app_watchdog:
@@ -60,7 +60,7 @@ tasks:
   ram_guard:                       # 2026-11-15: page BEFORE an inference node OOMs (Ollama pinned ~157GB on .6 until jetsam killed the browser). Signals: jetsam pressure-level + free% + swap (swap trusted only when corroborated — it lags on macOS). CRITICAL recycles the ollama daemon. macOS-local like app_watchdog: runs on .6 (only .6 can ssh-probe itself; .2 = publickey denied). Fail-open: an unreachable probe never pages.
     script: nova_ram_guard.py
     schedule: every 10m
-    timeout: 120
+    timeout: 180
     overlap: skip
 
   prober:                          # synthetic end-to-end probes (real HTTP/memory/embed/PG)
@@ -205,7 +205,7 @@ tasks:
   the_shine:                         # every 5m — Jordan-silence check-in escalation. DISABLED by service_config the_shine/enabled=false: observe-only, contacts nobody
     script: nova_shine.py
     schedule: every 5m
-    timeout: 180
+    timeout: 270
     overlap: skip
 
   meshtastic_watch:                  # out-of-band LoRa alert if the critical services vanish
@@ -318,7 +318,7 @@ tasks:
   watchtower:                        # watch EVERYTHING on the network: device liveness (learned-baseline, wired-only, active-ping-confirmed) + per-FEED dead-man's-switch (climate/hue/weather/air/mesh/ha_sensors) + scene-aware (smart-home judged by hue reachable/feeds, not presence). Root-cause-collapses a down coordinator into its stale feeds. Alert-on-change to #nova-alerts; records net_liveness time-series for the weekly Network-Health report. Built after the 2026-07-17 PoE Zigbee coordinator wedge sat dark 14 days unnoticed (pinged fine, feed dead). Distinct from nova_network_sentinel.py (NMAP/IDS).
     script: nova_watchtower.py
     schedule: every 5m
-    timeout: 180
+    timeout: 270
     overlap: skip
 
   partition_ensure:                  # DAILY: pre-create the next 3 months of monthly telemetry partitions for every monthly-partitioned table. Prevents the 2026-08-01 storm (missing _202608 partitions -> all inserts failed at 00:00 Aug 1 -> a dozen "sensor is broken" negative-space alerts + soil/storage gaps). Idempotent; alerts on-change ONLY when it actually had to create one (i.e. pre-creation lapsed).
@@ -679,7 +679,7 @@ tasks:
   # One render at a time on the Studio GPU; state in nova_ops.nova_speaks_renders; done -> #nova-claude.
   nova_speaks_sweep:
     script: nova_speaks_sweep.py
-    enabled: false                   # PAUSED 2026-11-13: nova_speaks.py workspace-PNG fallback pulls unreviewed ComfyUI outputs into videos; resume after fallback removed + shot scan
+    enabled: true                    # RESUMED 2026-11-23: fallback removed (2fb41a5), shot scan 6307/6307 screened, 43 unreviewed pool images deactivated
     schedule: every 10m
     timeout: 1800                    # 2026-10-15: was 300 — a sweep that reaps a render scp's + uploads it to YouTube (2-16 min); 14 timeouts/4d killed uploads mid-way (done rows left without youtube_id). Matches the in-script upload timeout; overlap: skip keeps it single.
     overlap: skip
@@ -689,6 +689,15 @@ tasks:
     schedule: every 1h
     timeout: 270
     overlap: skip
+
+  ssh_mesh:
+    script: nova_ssh_mesh.py
+    schedule: every 1h
+    timeout: 240
+    overlap: skip
+    # 2026-12-04: full-mesh node-to-node ssh (per-node ~/.ssh/id_nova_mesh, LAN-only). Hourly so
+    # nodes that are powered off on the nightly schedule enroll themselves when they come back.
+    # State + reachability matrix: PG nova_ssh_mesh. Doc: agent_docs ssh-mesh.
 
   claude_cred_sync:
     script: nova_claude_cred_sync.py
@@ -711,7 +720,7 @@ tasks:
   claude_token_watch:
     script: nova_claude_token_watch.py
     schedule: every 1h
-    timeout: 150
+    timeout: 225
     overlap: skip
 
   # 6:30am daily operations review — reads 24h of the alert channels, separates real problems
@@ -971,7 +980,7 @@ tasks:
   llm_ping:                          # 2026-09-26 Jordan: real one-token pings to every LLM node -> ranking the gateway routes by
     script: nova_llm_ping.py
     schedule: every 5m
-    timeout: 180
+    timeout: 270
     overlap: skip
 
   dashboard_look:                  # Nova reads her own Grafana dashboards with a local vision model (2026-10-01)
@@ -999,6 +1008,13 @@ tasks:
     args: ["--scheduled"]
     schedule: cron 30 7 * * *
     timeout: 3600
+    overlap: skip
+
+  music_docs:                      # daily 07:50 (added 2026-11-28) — "Music on Film" in Music and Friends: documentaries / video-essays ABOUT music (kind=music_doc), written as films not tracks. --detect reclassifies qualifying not_music likes first. Runs AFTER liked_music (07:30, music already labelled) and BEFORE liked_learned (08:15) so docs are carved out of the non-music digest. Isolated: never touches classify() or the two daily generators.
+    script: nova_music_docs.py
+    args: ["--detect", "--days", "2"]
+    schedule: cron 50 7 * * *
+    timeout: 1200
     overlap: skip
 
   liked_learned:                   # daily 08:15 (Jordan 2026-11-06): "Liked and Learned" (/learned/) — every NON-music YouTube like in the last 24 rolling hours: what it is, takeaways, 15 s clips (cued here, PLAYED in Nova Speaks), and what he is most interested in today + the 30-day trend; no non-music likes = no article. After liked_music (07:30) so music is already labelled
@@ -1057,7 +1073,7 @@ tasks:
   model_warm:                      # keep the placement in service_config(nova_model_warm.placement) RESIDENT fleet-wide — chat TTFT was 31 s of model reloads
     script: nova_model_warm.py
     schedule: every 10m
-    timeout: 3037
+    timeout: 4555
     overlap: skip
 
   # ---- 2026-10-12 ----
