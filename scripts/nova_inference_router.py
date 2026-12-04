@@ -1,370 +1,489 @@
 #!/usr/bin/env python3
 """
-nova_inference_router.py — Nova Inference Fabric router (true active/active).
+nova_inference_router.py — Nova's ONE LLM front door (intent-based, placement-aware). :37475 on .2, .86, .10.
 
-One smart endpoint in front of every inference engine on every Mac. A request
-names a model CLASS (or a concrete model); the router finds every healthy node
-that actually hosts a model for that class and proxies to the LEAST-LOADED one,
-so concurrent requests fan out and all boxes work at once — not active/standby.
+2026-12-02 consolidation (Jordan: "Memory permitting, I don't want Ollama to have to change models"):
+every caller — the gateway's chat, the organs, the inference queue — sends an INTENT (or an explicit model) here.
+The router never makes a node load a model it is not already pinned to unless no pinned node can serve it.
 
-Design goals (Jordan's original vision: "right prompt → right model"):
-  * Capability-aware — models are CUSTOMIZED per node by its resources; nodes do
-    NOT have to run the same models. A node joins a class pool only once its
-    health probe confirms it actually serves that class's model.
-  * True active/active — pick = fewest in-flight requests among healthy pool
-    members (latency tie-break), so load spreads across .6 / .190 / .7.
-  * Self-assembling — register the full intended pool now; each node lights up
-    automatically as its model pulls finish.
-  * Zero third-party deps — stdlib http.server + urllib, runs anywhere (.2).
+  intent -> model     PG service_config nova_inference_router/intents   (edit there; no code change, no restart:
+                      re-read every 60 s). Shape: {"intents": {name: {"model", "think", "prefer", "backend"}},
+                      "aliases": {old_name: intent}}. A concrete model name in the request works too.
+  model  -> nodes     PG service_config nova_model_warm/placement {node_url: [models]} — the same table
+                      nova_model_warm.py pins from (keep_alive -1). Two names with the same weights (nova:latest and
+                      qwen3-coder:30b) count as the same model: Ollama keys its runners by the blob.
+  other backends      PG service_config nova_inference_router/backends {"mlx": [{url, model}], "llamacpp": [...]}
+                      (OpenAI-compatible; /api/chat requests are translated). llama-server is retired from the
+                      default chain but stays routable here if it is ever started again.
 
-Runs on .2 (no GPU) as the neutral front door. Callers (gateway, intent-router)
-point at http://192.168.1.2:<PORT> instead of a specific box.
+Choice, per request: healthy nodes whose placement pins the model, preferring ones where it is RESIDENT right now
+(/api/ps), then the intent's `prefer` nodes, then least-loaded (in-flight x observed latency). Only if no pinned node
+is usable does it pick a node that merely has the model pulled — a SWAP, counted per node at /pool/status and logged
+to PG inference_latency (status 'swap'). A backend failure (connect error / 5xx / timeout) tries the next candidate
+(up to MAX_TRIES) before the caller sees an error.
 
-Endpoints:
-  POST /v1/chat/completions   OpenAI-compatible; "model" may be a CLASS or a model
-  POST /api/chat | /api/generate | /api/embeddings   Ollama-native, routed
-  GET  /pool/status           per-node health + in-flight (for the dashboard)
-  GET  /health                router liveness
+Request rewrites (Ollama): options.num_ctx is always dropped (a non-default num_ctx spawns a second runner = a
+reload); keep_alive is -1 on a node where the model is placed (never downgrade a pin) and SWAP_KEEP_ALIVE elsewhere
+(a swapped-in model must not squat); intents with think=false get think:false on /api/* and reasoning_effort "none"
+on /v1/* (Ollama ignores think:false there).
 
-Model field resolution:
-  - a CLASS alias ("code","conversation","fast","reasoner","vision","embed",
-    "mtplx","nova")  -> that pool
-  - a concrete model name ("qwen3-coder:30b") -> the pools that serve it
-  The upstream "model" is rewritten to the chosen node's actual model name.
+Endpoints: POST /api/chat /api/generate /api/embeddings /api/embed /v1/chat/completions /v1/embeddings;
+GET /health, GET /pool/status (nodes, swaps, cold loads, intents, placement; "backends" kept for nova_prober).
+
+Stdlib only, plus psycopg2 if present (config + logging; without it the compiled-in defaults are used).
 """
 import json
 import os
+import queue
 import random
+import socket
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
-from collections import defaultdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
 
-PORT = 37475
-PROBE_INTERVAL = 10          # seconds between backend health probes
+PORT = int(os.environ.get("NOVA_ROUTER_PORT", "37475"))
+PG_DSN = os.environ.get("NOVA_ROUTER_PG", "host=pg-primary.digitalnoise.net dbname=nova_ops user=kochj connect_timeout=3")
+PROBE_INTERVAL = 10
 PROBE_TIMEOUT = 4
-PROXY_TIMEOUT = 600          # big models can be slow on cold load
-
-# Keep Ollama models resident between requests so a 30B doesn't cold-load after
-# Ollama's 5-min idle default — matches the convention in nova_vision_analyzer
-# (30m). Injected into every routed Ollama payload that doesn't set its own.
-KEEP_ALIVE = os.environ.get("NOVA_OLLAMA_KEEP_ALIVE", "30m")
-
-# Opt-in Thompson-sampling routing: weight backend choice by learned reliability
-# (Beta(ok+1,fail+1)) on top of least-loaded, so a flaky node gets explored down
-# instead of receiving traffic on a tie. OFF by default — least-loaded stays the
-# live path; ok/fail counts accrue regardless and are visible at /pool/status, so
-# the bandit can be validated from real data before being switched on.
+CONFIG_TTL = 60
+PROXY_TIMEOUT = 600
+MAX_TRIES = 3
+COOLDOWN_S = 30               # a node that just failed a real request sits out this long
+SWAP_KEEP_ALIVE = os.environ.get("NOVA_ROUTER_SWAP_KEEP_ALIVE", "10m")
+COLD_LOAD_NS = 2_000_000_000  # load_duration above this = Ollama really loaded the model for this request
+DEFAULT_INFLIGHT_CAP = 32
 BANDIT = os.environ.get("NOVA_ROUTER_BANDIT", "") not in ("", "0", "false", "no")
+HOSTNAME = socket.gethostname()
 
-# Classes whose models think by default but must not (2026-12-02: gemma4:e4b). On Ollama's native API the switch is
-# think:false; on the OpenAI-compatible /v1 path Ollama IGNORES think:false and only honours reasoning_effort="none"
-# (measured on 0.40.19). Forced, not setdefault — a caller cannot turn thinking back on for these pools.
-NO_THINK_CLASSES = {"fast"}
-# Pools whose every backend is pinned by nova_model_warm: keep them pinned (-1) instead of the 30m default, which
-# would otherwise downgrade the pin on the first routed request.
-PINNED_CLASSES = {"fast"}
-# Backends pinned by nova_model_warm placement (2026-12-02 always-loaded policy). The Studio keeps EVERY model it serves
-# resident, so anything routed there is forced to keep_alive -1 (a caller's own "30m" would downgrade the pin) and loses
-# any options.num_ctx (a num_ctx other than the server default spawns a second runner = a reload). Host None = unknown.
-PINNED_HOSTS = {"nova-core8"}   # N6
-PINNED_BACKENDS = {("nova-core10", "nova:latest")}
-
-
-def _apply_class_policy(cls, kind, up_path, payload, host=None):
-    """Per-class request rewrites (thinking off, keep pinned). Mutates and returns payload."""
-    if kind == "ollama":
-        if host in PINNED_HOSTS or (host, payload.get("model")) in PINNED_BACKENDS:
-            payload["keep_alive"] = -1
-            if isinstance(payload.get("options"), dict):
-                payload["options"].pop("num_ctx", None)
-        else:
-            payload.setdefault("keep_alive", -1 if cls in PINNED_CLASSES else KEEP_ALIVE)
-    if cls in NO_THINK_CLASSES:
-        if up_path.startswith("/v1/"):
-            payload["reasoning_effort"] = "none"
-            payload.pop("think", None)
-        else:
-            payload["think"] = False
-    return payload
-
-# ── The fabric registry ──────────────────────────────────────────────────────
-# class -> list of backends. Each backend: (host, port, kind, model).
-# kind: "ollama" (:11434), "mtplx"/"mlx" (OpenAI on :5050), "tinychat" (:8000).
-# Models are PER-NODE and need not match across nodes. A backend only serves a
-# class once its health probe confirms the model is present (Ollama) / up (MLX).
-N252 = "nova-core6"
-N125 = "nova-core7"
-N6, N190, N7, N2 = "nova-core8", "nova-core10", "nova-core9", "nova-core1"
-N10 = "nova-core5"   # nuk — no GPU, idle; serves CPU embeddings to offload the GPU nodes
-N5, N86 = "nova-core3", "nova-core2"   # nova-core3 (NPU), nova-core2 (ROCm) — fast-tier backups
-
-POOLS = {
-    # code: qwen3:30b-a3b (fast MoE) on both big nodes. qwen3-coder:30b is broken
-    # (loads but hangs generation, 2026-06-23) — routed around until re-pulled.
-    "code":         [(N6, 11434, "ollama", "qwen3:30b-a3b"),
-                     (N190, 11434, "ollama", "qwen3:30b-a3b")],
-    # quality general chat — the two fast 30B nodes only (kept .7 OUT so a 3B
-    # never answers a quality-chat request; .7 serves the 'fast' tier instead)
-    "conversation": [(N6, 11434, "ollama", "qwen3:30b-a3b"),
-                     (N190, 11434, "ollama", "qwen3:30b-a3b")],
-    # Nova's persona voice
-    # SPOF plan Phase 5 (2026-10-04): nova:latest also on the M4 Pro mini (.77, built from qwen3-coder:30b + the
-    # same template/params) so the voice survives the Studio; the router prefers the healthy, least-loaded one.
-    "nova":         [(N6, 11434, "ollama", "nova:latest"),
-                     (N190, 11434, "ollama", "nova:latest")],
-    # fast / cheap chat. 2026-12-02 model refresh (blind pairwise eval, gpt-oss:120b judge, 48 real gateway prompts):
-    # gemma4:e4b beat llama3.2:3b in 76% of decided pairs; Jordan accepted its higher TTFT (~0.6 s vs ~0.07 s warm —
-    # gemma4's sliding-window cache gets no prefix reuse) for the quality. Thinking MUST be off (it thinks by default
-    # and burns the whole max_tokens budget: 52/52 empty replies as-called) — enforced below for every fast request.
-    # Dedicated nodes: gemma4 (~9 GB real, ROCm /api/ps under-reports it as ~0.5 GB) does not co-fit with qwen3:8b on
-    # the 890M/860M nodes' 14 GB GTT, so .5/.86 hold gemma4 only. nova-core9 (.7) is out: its Ollama 500s on load.
-    # Rollback: llama3.2:3b stays pulled on .5/.86/.150/.252 (see agent_docs nova-inference).
-    "fast":         [(N5, 11434, "ollama", "gemma4:e4b"),
-                     (N86, 11434, "ollama", "gemma4:e4b")],
-    # low-latency single-stream — MTPLX speculative decoding
-    "mtplx":        [(N6, 5050, "mtplx", "mtplx-qwen36-27b-optimized-speed"),
-                     (N190, 5050, "mtplx", "mtplx-qwen36-27b-optimized-speed")],
-    # reasoning — deepseek-r1 on .6
-    "reasoner":     [(N6, 11434, "ollama", "deepseek-r1:8b")],
-    # vision
-    "vision":       [(N6, 11434, "ollama", "qwen3-vl:4b")],
-    # embeddings — DEDICATED to .10 (idle CPU node) so every embed offloads the
-    # GPUs entirely, keeping .6/.190/.7 free for generation. nomic is tiny and
-    # fast on CPU. (.10 is reliable always-on infra; if it's ever down the
-    # watchdog alerts.)
-    "embed":        [(N10, 11434, "ollama", "nomic-embed-text:latest"),
-                     (N125, 11434, "ollama", "nomic-embed-text:latest")],
+# ── Compiled-in defaults (used until PG answers, and kept if PG goes away) ─────────────────────────────────────────
+DEFAULT_INTENTS = {
+    "fast":       {"model": "gemma4:e4b", "think": False},
+    "chat":       {"model": "qwen3.5:9b", "think": False},
+    "background": {"model": "qwen3.5:9b", "think": False,
+                   "prefer": ["http://nova-core7.digitalnoise.net:11434", "http://192.168.1.6:11434"]},
+    "heavy":      {"model": "glm-4.7-flash:latest", "think": False},
+    "code":       {"model": "qwen3-coder:30b", "think": False},
+    "voice":      {"model": "nova:latest", "think": False},
+    "reason":     {"model": "deepseek-r1:8b"},
+    "vision":     {"model": "qwen3-vl:4b", "think": False},
+    "embed":      {"model": "nomic-embed-text:latest"},
+    "big":        {"model": "gpt-oss:120b"},
+    "mlx":        {"backend": "mlx"},
+    "llamacpp":   {"backend": "llamacpp"},
 }
+DEFAULT_ALIASES = {"conversation": "heavy", "nova": "voice", "reasoner": "reason", "coder": "code", "quick": "fast",
+                   "general": "chat", "organ": "background", "embedding": "embed", "mlx_general": "mlx"}
+DEFAULT_BACKENDS = {
+    "mlx":      [{"url": "http://192.168.1.6:5050", "model": "/Volumes/Data/mlx-models/qwen2.5-32b-4bit"}],
+    "llamacpp": [{"url": "http://192.168.1.6:11435", "model": "llamacpp"}],
+}
+DEFAULT_PLACEMENT = {
+    "http://192.168.1.5:11434": ["gemma4:e4b"],
+    "http://192.168.1.86:11434": ["gemma4:e4b", "nomic-embed-text:latest"],
+    "http://192.168.1.6:11434": ["nomic-embed-text:latest", "qwen3.5:9b", "nova:latest", "glm-4.7-flash:latest",
+                                 "qwen3-vl:4b", "deepseek-r1:8b", "qwen2.5vl:3b", "gemma3:27b", "gpt-oss:120b"],
+    "http://192.168.1.77:11434": ["nomic-embed-text:latest", "qwen3.5:9b", "nova:latest"],
+    "http://192.168.1.252:11434": ["qwen3.5:9b"],
+    "http://nova-core7.digitalnoise.net:11434": ["qwen3.5:9b", "nomic-embed-text:latest"],
+    "http://192.168.1.10:11434": ["nomic-embed-text:latest"],
+}
+# Per-node in-flight ceilings (node url -> n). Others get DEFAULT_INFLIGHT_CAP.
+MAX_INFLIGHT = {}
 
-# Per-backend inflight ceiling. .7 (M2 Pro) collapses past ~2 concurrent (load test
-# 2026-07-14: fell to 6 tok/s, 114s p95, timeouts at conc 6) — cap it so the router
-# spreads the fast tier to .5/.86 instead of piling on. Others get a high default.
-MAX_INFLIGHT = {(N7, 11434): 2}
-_DEFAULT_INFLIGHT_CAP = 32
-
-# ── Backend health/load state ────────────────────────────────────────────────
 _lock = threading.Lock()
-_state = {}   # (host,port) -> {"healthy":bool,"models":set,"inflight":int,"lat":float}
+CFG = {"intents": dict(DEFAULT_INTENTS), "aliases": dict(DEFAULT_ALIASES), "backends": dict(DEFAULT_BACKENDS),
+       "placement": {k: list(v) for k, v in DEFAULT_PLACEMENT.items()}, "source": "defaults", "ts": 0.0}
+NODES = {}        # url -> node state dict (see _node)
+_LOGQ = queue.Queue(maxsize=5000)
 
 
-def _all_backends():
-    seen = {}
-    for pool in POOLS.values():
-        for host, port, kind, model in pool:
-            seen[(host, port)] = kind
-    return seen  # (host,port)->kind
+def _node(url):
+    return NODES.setdefault(url, {"healthy": False, "tags": {}, "ps": {}, "inflight": 0, "gen_lat": 2.0, "ok": 0,
+                                  "fail": 0, "swaps": 0, "cold_loads": 0, "cooldown_until": 0.0, "probe_ms": 0.0,
+                                  "kind": "ollama"})
 
 
-def _probe(host, port, kind):
-    """Return (healthy, models_set). Confirms a node actually serves its models."""
+# ── Config ───────────────────────────────────────────────────────────────────────────────────────────────────────
+def _pg():
+    import psycopg2
+    return psycopg2.connect(PG_DSN)
+
+
+def apply_config(intents_row=None, placement=None, backends=None, source="pg"):
+    """Install a config (pure; tests call it directly). Bad/missing parts keep the current value."""
+    with _lock:
+        if isinstance(intents_row, dict):
+            if isinstance(intents_row.get("intents"), dict) and intents_row["intents"]:
+                CFG["intents"] = intents_row["intents"]
+            if isinstance(intents_row.get("aliases"), dict):
+                CFG["aliases"] = intents_row["aliases"]
+        if isinstance(placement, dict) and placement:
+            CFG["placement"] = {u.rstrip("/"): list(m) for u, m in placement.items()}
+        if isinstance(backends, dict) and backends:
+            CFG["backends"] = backends
+        CFG["source"], CFG["ts"] = source, time.time()
+        for url in CFG["placement"]:
+            _node(url)
+
+
+def load_config():
     try:
-        if kind == "ollama":
-            url = f"http://{host}:{port}/api/tags"
-            with urllib.request.urlopen(url, timeout=PROBE_TIMEOUT) as r:
-                data = json.loads(r.read())
-            return True, {m["name"] for m in data.get("models", [])}
-        else:  # mtplx / mlx / tinychat — OpenAI-style /v1/models or root
-            for path in ("/v1/models", "/health", "/"):
-                try:
-                    with urllib.request.urlopen(f"http://{host}:{port}{path}",
-                                                timeout=PROBE_TIMEOUT) as r:
-                        r.read(64)
-                        return True, set()   # model identity trusted from registry
-                except urllib.error.HTTPError:
-                    return True, set()       # 404 still means the port is alive
-                except Exception:
-                    continue
-        return False, set()
-    except Exception:
-        return False, set()
+        conn = _pg()
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT service, key, value FROM service_config WHERE (service='nova_inference_router' AND "
+                        "key IN ('intents','backends')) OR (service='nova_model_warm' AND key='placement')")
+            rows = {(s, k): (v if not isinstance(v, str) else json.loads(v)) for s, k, v in cur.fetchall()}
+        finally:
+            conn.close()
+        apply_config(rows.get(("nova_inference_router", "intents")), rows.get(("nova_model_warm", "placement")),
+                     rows.get(("nova_inference_router", "backends")), "pg")
+    except Exception as e:  # noqa: BLE001 — keep the last good config
+        print(f"[nova-router] config load failed, keeping {CFG['source']}: {type(e).__name__}: {e}", flush=True)
+        with _lock:
+            CFG["ts"] = time.time()
 
 
-def _health_loop():
-    backends = _all_backends()
+def _config_loop():
     while True:
-        for (host, port), kind in backends.items():
-            healthy, models = _probe(host, port, kind)
-            t0 = time.time()
-            with _lock:
-                st = _state.setdefault((host, port),
-                                       {"healthy": False, "models": set(),
-                                        "inflight": 0, "lat": 0.0, "gen_lat": 2.0,
-                                        "ok": 0, "fail": 0, "kind": kind})
-                st["healthy"], st["models"] = healthy, models
-                st["lat"] = (time.time() - t0) * 1000
+        load_config()
+        time.sleep(CONFIG_TTL)
+
+
+# ── Health / residency probes ────────────────────────────────────────────────────────────────────────────────────
+def _get_json(url, timeout=PROBE_TIMEOUT):
+    with urllib.request.urlopen(url, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+def probe(url):
+    t0 = time.time()
+    try:
+        tags = {m["name"]: m.get("digest", "") for m in _get_json(url + "/api/tags").get("models", [])}
+        ps = {m["name"]: m.get("digest", "") for m in _get_json(url + "/api/ps").get("models", [])}
+        ok = True
+    except Exception:  # noqa: BLE001
+        tags, ps, ok = {}, {}, False
+    with _lock:
+        st = _node(url)
+        st["healthy"] = ok
+        if ok:
+            st["tags"], st["ps"] = tags, ps
+        st["probe_ms"] = (time.time() - t0) * 1000
+
+
+def _probe_loop(url):
+    while True:
+        probe(url)
         time.sleep(PROBE_INTERVAL)
 
 
-def _eligible(pool):
-    """Healthy backends in pool that actually host their model (Ollama) / are up."""
+def _probe_supervisor():
+    started = set()
+    while True:
+        with _lock:
+            urls = list(CFG["placement"])
+        for u in urls:
+            if u not in started:
+                threading.Thread(target=_probe_loop, args=(u,), daemon=True).start()
+                started.add(u)
+        time.sleep(5)
+
+
+# ── Resolution and choice (pure functions over CFG/NODES; tests drive them directly) ────────────────────────────
+def resolve(model_field):
+    """'chat' / alias / concrete model -> (intent_name, spec). Unknown concrete model -> (None, {'model': name})."""
+    name = (model_field or "chat").strip()
+    with _lock:
+        intents, aliases = CFG["intents"], CFG["aliases"]
+        if name in aliases and aliases[name] in intents:
+            name = aliases[name]
+        if name in intents:
+            return name, dict(intents[name])
+        for iname, spec in intents.items():       # explicit model: inherit that intent's policy (thinking off, ...)
+            if spec.get("model") == name:
+                return iname, dict(spec)
+    return None, {"model": name}
+
+
+def _digest(st, model):
+    return st["tags"].get(model) or ("" if ":" in model else st["tags"].get(model + ":latest", ""))
+
+
+def _same(st, a, b):
+    if a == b:
+        return True
+    da = _digest(st, a)
+    return bool(da) and da == _digest(st, b)
+
+
+def placed(url, model):
+    st = NODES.get(url) or _node(url)
+    return any(_same(st, model, m) for m in CFG["placement"].get(url, []))
+
+
+def resident(url, model):
+    st = NODES.get(url) or _node(url)
+    if model in st["ps"]:
+        return True
+    d = _digest(st, model)
+    return bool(d) and d in st["ps"].values()
+
+
+def pulled(url, model):
+    st = NODES.get(url) or _node(url)
+    return model in st["tags"] or (":" not in model and model + ":latest" in st["tags"])
+
+
+def candidates(spec, now=None):
+    """Ordered [(url, tier)] for an Ollama model. tier 0 = pinned+resident, 1 = pinned not resident, 2 = swap."""
+    now = now or time.time()
+    model, prefer = spec["model"], spec.get("prefer") or []
     out = []
     with _lock:
-        for host, port, kind, model in pool:
-            st = _state.get((host, port))
-            if not st or not st["healthy"]:
+        for url, st in NODES.items():
+            if st.get("kind") != "ollama" or not st["healthy"] or st["cooldown_until"] > now:
                 continue
-            if kind == "ollama" and model not in st["models"]:
-                continue   # model not pulled here yet — skip until it lands
-            if st["inflight"] >= MAX_INFLIGHT.get((host, port), _DEFAULT_INFLIGHT_CAP):
-                continue   # at its concurrency ceiling — let another backend take it
-            out.append((host, port, kind, model, st["inflight"],
-                        st.get("gen_lat", 2.0),    # observed request latency (EWMA)
-                        st.get("ok", 0), st.get("fail", 0)))
-    return out
+            if st["inflight"] >= MAX_INFLIGHT.get(url, DEFAULT_INFLIGHT_CAP):
+                continue
+            if not pulled(url, model):
+                continue
+            is_placed = placed(url, model)
+            tier = (0 if resident(url, model) else 1) if is_placed else 2
+            base = (st["inflight"] + 1) * st["gen_lat"]
+            if BANDIT:
+                base /= max(random.betavariate(st["ok"] + 1, st["fail"] + 1), 0.05)
+            pref = prefer.index(url) if url in prefer else len(prefer)
+            out.append((tier, pref, base, url))
+    out.sort()
+    return [(u, t) for t, _, _, u in out]
 
 
-def _score(b):
-    """Lower is better. Base = (inflight+1)*gen_lat (least-loaded, latency-aware).
-
-    With BANDIT on, divide by a Thompson sample of reliability ~ Beta(ok+1,fail+1)
-    so a backend that has been failing gets a probabilistically worse score and is
-    explored down; a clean backend samples near 1.0 and keeps its least-loaded score.
-    """
-    inflight, gen_lat, ok, fail = b[4], b[5], b[6], b[7]
-    base = (inflight + 1) * gen_lat
-    if BANDIT:
-        rel = random.betavariate(ok + 1, fail + 1)   # sampled per decision
-        return base / max(rel, 0.05)
-    return base
-
-
-def _pick(pool):
-    """Latency-aware least-loaded (Thompson-weighted when BANDIT is on).
-
-    Least-loaded spreads load active/active across fast peers and stops a slow
-    node (high gen-latency) from being handed concurrent traffic it would
-    straggle on — it only receives a request once the fast nodes are loaded
-    enough that (inflight+1)*fast_lat exceeds the slow node's latency.
-    """
-    cand = _eligible(pool)
-    if not cand:
-        return None
-    cand.sort(key=_score)
-    return cand[0][:4]                            # (host,port,kind,model)
+def rewrite_ollama(payload, path, spec, url):
+    """Apply the no-reload + thinking policy for one Ollama send. Returns a new dict."""
+    p = dict(payload)
+    p["model"] = spec["model"]
+    if isinstance(p.get("options"), dict):
+        p["options"] = {k: v for k, v in p["options"].items() if k != "num_ctx"}
+    p["keep_alive"] = -1 if placed(url, spec["model"]) else SWAP_KEEP_ALIVE
+    if spec.get("think") is False:
+        if path.startswith("/v1/"):
+            p["reasoning_effort"] = "none"
+            p.pop("think", None)
+        else:
+            p["think"] = False
+    return p
 
 
-def _resolve(model_field):
-    """Map the request's 'model' to a pool. Class alias, or concrete model name."""
-    if model_field in POOLS:
-        return model_field, POOLS[model_field]
-    # concrete model name -> any pool that lists it
-    for cls, pool in POOLS.items():
-        if any(m == model_field for _, _, _, m in pool):
-            return cls, pool
-    return None, None
+def to_openai(payload, model):
+    """Ollama /api/chat body -> OpenAI /v1/chat/completions body (for MLX / llama.cpp backends)."""
+    o = payload.get("options") or {}
+    body = {"model": model, "messages": payload.get("messages") or [{"role": "user", "content": payload.get("prompt", "")}],
+            "max_tokens": o.get("num_predict", payload.get("max_tokens", 1024)),
+            "temperature": o.get("temperature", payload.get("temperature", 0.7)), "stream": False}
+    if payload.get("tools"):
+        body["tools"] = payload["tools"]
+    body["chat_template_kwargs"] = {"enable_thinking": False}
+    return body
 
 
-def route(model_field):
-    cls, pool = _resolve(model_field or "conversation")
-    if not pool:
-        return None, f"unknown model/class: {model_field!r}"
-    chosen = _pick(pool)
-    if not chosen:
-        return None, f"no healthy backend for class {cls!r}"
-    return chosen, cls
+def from_openai(data, model):
+    msg = ((data.get("choices") or [{}])[0].get("message") or {})
+    out = {"role": "assistant", "content": msg.get("content") or ""}
+    if msg.get("tool_calls"):
+        out["tool_calls"] = msg["tool_calls"]
+    return {"model": model, "message": out, "done": True, "done_reason": "stop"}
 
 
-# ── HTTP server ──────────────────────────────────────────────────────────────
+# ── Logging to PG (inference_latency, the table the gateway already writes) ─────────────────────────────────────
+def _log(node, model, intent, status, total_ms, prompt_tokens=None, completion_tokens=None, error=None):
+    try:
+        _LOGQ.put_nowait((f"router:{urlparse(node).hostname or node}", model, prompt_tokens, completion_tokens,
+                          int(total_ms), status, (f"intent={intent} via={HOSTNAME}" + (f" {error}" if error else ""))[:500]))
+    except queue.Full:
+        pass
+
+
+def _log_writer():
+    while True:
+        rows = [_LOGQ.get()]
+        time.sleep(2)
+        while not _LOGQ.empty() and len(rows) < 500:
+            rows.append(_LOGQ.get_nowait())
+        try:
+            conn = _pg()
+            conn.autocommit = True
+            cur = conn.cursor()
+            cur.executemany("INSERT INTO inference_latency (backend, model, prompt_tokens, completion_tokens, total_ms,"
+                            " status, error) VALUES (%s,%s,%s,%s,%s,%s,%s)", rows)
+            conn.close()
+        except Exception as e:  # noqa: BLE001 — observability must never break routing
+            print(f"[nova-router] log write failed ({len(rows)} rows dropped): {type(e).__name__}", flush=True)
+
+
+# ── Upstream send ────────────────────────────────────────────────────────────────────────────────────────────────
+def _send(url, path, body, timeout=PROXY_TIMEOUT):
+    req = urllib.request.Request(url + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.status, r.headers.get("Content-Type", "application/json"), r.read()
+
+
+def serve_ollama(path, payload, intent, spec, send=_send):
+    """Try candidates in order. Returns (status, ctype, body_bytes, headers_dict)."""
+    model = spec["model"]
+    cands = candidates(spec)
+    if not cands:
+        return 503, "application/json", json.dumps({"error": f"no healthy node has {model!r} (intent {intent})"}).encode(), {}
+    last = None
+    for url, tier in cands[:MAX_TRIES]:
+        body = rewrite_ollama(payload, path, spec, url)
+        swap = tier == 2
+        with _lock:
+            st = _node(url)
+            st["inflight"] += 1
+            if swap:
+                st["swaps"] += 1
+        if swap:
+            print(f"[nova-router] SWAP: {model} -> {url} (no pinned node available; intent {intent})", flush=True)
+        t0 = time.time()
+        try:
+            status, ctype, data = send(url, path, body)
+            ms = (time.time() - t0) * 1000
+            pt = ct = None
+            cold = False
+            try:
+                j = json.loads(data)
+                cold = (j.get("load_duration") or 0) > COLD_LOAD_NS
+                pt, ct = j.get("prompt_eval_count"), j.get("eval_count")
+            except Exception:  # noqa: BLE001 — streamed NDJSON or embeddings: no counters
+                pass
+            with _lock:
+                st["gen_lat"] = 0.6 * st["gen_lat"] + 0.4 * (ms / 1000)
+                st["ok"] += 1
+                if cold:
+                    st["cold_loads"] += 1
+            _log(url, model, intent, "swap" if swap else ("cold" if cold else "ok"), ms, pt, ct)
+            return status, ctype, data, {"X-Nova-Backend": urlparse(url).netloc, "X-Nova-Model": model,
+                                         "X-Nova-Intent": intent or "", "X-Nova-Swap": "1" if swap else "0"}
+        except urllib.error.HTTPError as e:
+            last = f"{url}: HTTP {e.code}"
+            with _lock:
+                st["fail"] += 1
+            if e.code < 500 and e.code != 404:     # the request itself is bad: another node will say the same
+                                                   # (404 = model gone from this node since the last probe: next)
+                _log(url, model, intent, "error", (time.time() - t0) * 1000, error=last)
+                return e.code, "application/json", json.dumps({"error": last}).encode(), {}
+            with _lock:
+                st["cooldown_until"] = time.time() + COOLDOWN_S
+        except Exception as e:  # noqa: BLE001 — connect error / timeout: next candidate
+            last = f"{url}: {type(e).__name__}: {e}"
+            with _lock:
+                st["fail"] += 1
+                st["cooldown_until"] = time.time() + COOLDOWN_S
+        finally:
+            with _lock:
+                st["inflight"] = max(0, st["inflight"] - 1)
+        _log(url, model, intent, "error", (time.time() - t0) * 1000, error=last)
+    return 502, "application/json", json.dumps({"error": f"every candidate failed; last {last}"}).encode(), {}
+
+
+def serve_openai_backend(path, payload, intent, spec, send=_send):
+    """MLX / llama.cpp: OpenAI-only servers. /api/chat is translated both ways."""
+    with _lock:
+        nodes = list(CFG["backends"].get(spec["backend"], []))
+    if not nodes:
+        return 503, "application/json", json.dumps({"error": f"no {spec['backend']} backend configured"}).encode(), {}
+    native = path.startswith("/api/")
+    last = None
+    for b in nodes:
+        url, model = b["url"].rstrip("/"), b.get("model") or ""
+        body = to_openai(payload, model) if native else dict(payload, model=model)
+        t0 = time.time()
+        try:
+            status, ctype, data = send(url, "/v1/chat/completions", body)
+            if native:
+                data = json.dumps(from_openai(json.loads(data), model)).encode()
+                ctype = "application/json"
+            _log(url, model, intent, "ok", (time.time() - t0) * 1000)
+            return status, ctype, data, {"X-Nova-Backend": urlparse(url).netloc, "X-Nova-Model": model,
+                                         "X-Nova-Intent": intent or "", "X-Nova-Swap": "0"}
+        except Exception as e:  # noqa: BLE001
+            last = f"{url}: {type(e).__name__}: {e}"
+            _log(url, model, intent, "error", (time.time() - t0) * 1000, error=last)
+    return 502, "application/json", json.dumps({"error": f"{spec['backend']} failed; last {last}"}).encode(), {}
+
+
+def status_snapshot():
+    with _lock:
+        nodes = {u: {"healthy": s["healthy"], "inflight": s["inflight"], "swaps": s["swaps"],
+                     "cold_loads": s["cold_loads"], "ok": s["ok"], "fail": s["fail"],
+                     "gen_lat_s": round(s["gen_lat"], 2), "probe_ms": round(s["probe_ms"], 1),
+                     "cooling": s["cooldown_until"] > time.time(), "placed": CFG["placement"].get(u, []),
+                     "resident": sorted(s["ps"])} for u, s in NODES.items()}
+        backends = {urlparse(u).netloc: {"healthy": n["healthy"], "inflight": n["inflight"], "kind": "ollama",
+                                         "ok": n["ok"], "fail": n["fail"], "swaps": n["swaps"],
+                                         "models": n["resident"][:12]} for u, n in nodes.items()}
+        return {"router": HOSTNAME, "config_source": CFG["source"], "config_age_s": round(time.time() - CFG["ts"], 1),
+                "intents": CFG["intents"], "aliases": CFG["aliases"], "nodes": nodes, "backends": backends,
+                "swaps_total": sum(n["swaps"] for n in nodes.values()),
+                "cold_loads_total": sum(n["cold_loads"] for n in nodes.values()), "bandit": BANDIT}
+
+
+# ── HTTP ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
-    def log_message(self, *a):   # quiet default logging
+    def log_message(self, *a):
         pass
 
-    def _json(self, code, obj):
-        body = json.dumps(obj).encode()
+    def _reply(self, code, ctype, body, headers=None):
         self.send_response(code)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
+    def _json(self, code, obj):
+        self._reply(code, "application/json", json.dumps(obj).encode())
+
     def do_GET(self):
         if self.path == "/health":
-            return self._json(200, {"ok": True, "service": "nova-inference-router"})
+            return self._json(200, {"ok": True, "service": "nova-inference-router", "router": HOSTNAME,
+                                    "config_source": CFG["source"]})
         if self.path.startswith("/pool/status"):
-            with _lock:
-                snap = {f"{h}:{p}": {"healthy": s["healthy"], "inflight": s["inflight"],
-                                     "lat_ms": round(s["lat"], 1), "kind": s["kind"],
-                                     "ok": s.get("ok", 0), "fail": s.get("fail", 0),
-                                     "models": sorted(s["models"])[:12]}
-                        for (h, p), s in _state.items()}
-            pools = {cls: [f"{h}:{p}->{m}" for h, p, k, m in pool]
-                     for cls, pool in POOLS.items()}
-            return self._json(200, {"backends": snap, "bandit": BANDIT, "pools": pools})
+            return self._json(200, status_snapshot())
         return self._json(404, {"error": "not found"})
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
-        raw = self.rfile.read(length) if length else b"{}"
         try:
-            payload = json.loads(raw or b"{}")
-        except Exception:
+            payload = json.loads(self.rfile.read(length) if length else b"{}")
+        except Exception:  # noqa: BLE001
             return self._json(400, {"error": "bad json"})
-
-        chosen, info = route(payload.get("model"))
-        if not chosen:
-            return self._json(503, {"error": info})
-        host, port, kind, model = chosen
-        payload["model"] = model                 # rewrite to node's actual model
-        # OpenAI path for mtplx/mlx; Ollama-native path otherwise
-        if kind in ("mtplx", "mlx"):
-            up_path = "/v1/chat/completions"
-        elif kind == "tinychat":
-            up_path = "/v1/chat/completions"
+        intent, spec = resolve(payload.get("model"))
+        if spec.get("backend") in ("mlx", "llamacpp"):
+            if self.path not in ("/api/chat", "/v1/chat/completions"):
+                return self._json(400, {"error": f"intent {intent} serves chat only"})
+            code, ctype, body, hdr = serve_openai_backend(self.path, payload, intent, spec)
         else:
-            up_path = self.path                   # /api/chat, /api/generate, /v1/...
-        _apply_class_policy(info, kind, up_path, payload, host)   # keep resident; thinking off for NO_THINK_CLASSES
-        self._proxy(host, port, up_path, payload, model)
-
-    def _proxy(self, host, port, up_path, payload, model):
-        key = (host, port)
-        with _lock:
-            _state.setdefault(key, {"healthy": True, "models": set(), "inflight": 0,
-                                    "lat": 0.0, "gen_lat": 2.0, "ok": 0, "fail": 0,
-                                    "kind": ""})["inflight"] += 1
-        t0 = time.time()
-        try:
-            body = json.dumps(payload).encode()
-            req = urllib.request.Request(
-                f"http://{host}:{port}{up_path}", data=body,
-                headers={"Content-Type": "application/json"})
-            resp = urllib.request.urlopen(req, timeout=PROXY_TIMEOUT)
-            data = resp.read()                     # buffered relay — correct + simple
-            with _lock:                            # learn this backend's real speed
-                st = _state[key]
-                st["gen_lat"] = 0.6 * st.get("gen_lat", 2.0) + 0.4 * (time.time() - t0)
-                st["ok"] = st.get("ok", 0) + 1     # reliability signal for the bandit
-            self.send_response(resp.status)
-            self.send_header("Content-Type",
-                             resp.headers.get("Content-Type", "application/json"))
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header("X-Nova-Backend", f"{host}:{port}")
-            self.send_header("X-Nova-Model", model)
-            self.end_headers()
-            self.wfile.write(data)
-        except urllib.error.HTTPError as e:
-            with _lock:
-                _state[key]["fail"] = _state[key].get("fail", 0) + 1
-            self._json(e.code, {"error": f"backend {host}:{port}: {e.reason}"})
-        except Exception as e:
-            with _lock:
-                _state[key]["fail"] = _state[key].get("fail", 0) + 1
-            self._json(502, {"error": f"backend {host}:{port} unreachable: {e}"})
-        finally:
-            with _lock:
-                _state[key]["inflight"] = max(0, _state[key]["inflight"] - 1)
+            code, ctype, body, hdr = serve_ollama(self.path, payload, intent, spec)
+        self._reply(code, ctype, body, hdr)
 
 
 def main():
-    threading.Thread(target=_health_loop, daemon=True).start()
-    time.sleep(0.5)
+    load_config()
+    threading.Thread(target=_config_loop, daemon=True).start()
+    threading.Thread(target=_probe_supervisor, daemon=True).start()
+    threading.Thread(target=_log_writer, daemon=True).start()
+    time.sleep(1.5)
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
-    print(f"[nova-router] active/active inference fabric on :{PORT}", flush=True)
+    print(f"[nova-router] intent front door on :{PORT} (config {CFG['source']}, {len(CFG['placement'])} nodes)", flush=True)
     srv.serve_forever()
 
 

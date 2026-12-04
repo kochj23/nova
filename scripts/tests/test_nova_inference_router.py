@@ -1,280 +1,300 @@
 #!/usr/bin/env python3
-"""Tests for nova_inference_router.py — the 7 house categories (Security, Performance, Retry, Unit,
-Integration, Functional, Frame). Backends are mocked at urlopen; the HTTP handler is driven in memory
-(no port is ever bound, no health loop started). Written by Jordan Koch (via Claude)."""
+"""Tests for nova_inference_router.py (the one intent front door, 2026-12-02) — the 7 house categories (Security,
+Performance, Retry, Unit, Integration, Functional, Frame). Nodes are fake state; upstream sends are injected; the HTTP
+handler is driven in memory (no port bound, no probe/config/log threads started). Written by Jordan Koch (via Claude)."""
 import importlib.util
 import io
 import json
-import os
 import re
-import subprocess
 import sys
 import time
 import unittest
 import urllib.error
 from pathlib import Path
-from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 SRC = (SCRIPTS / "nova_inference_router.py").read_text()
 
+S6, S77, S252, C7, F5, F86 = ("http://192.168.1.6:11434", "http://192.168.1.77:11434", "http://192.168.1.252:11434",
+                               "http://nova-core7.digitalnoise.net:11434", "http://192.168.1.5:11434",
+                               "http://192.168.1.86:11434")
+DIG = {"qwen3.5:9b": "d9", "gemma4:e4b": "dg", "nova:latest": "dc", "qwen3-coder:30b": "dc", "glm-4.7-flash:latest": "dz",
+       "qwen3:30b-a3b": "da", "nomic-embed-text:latest": "dn", "deepseek-r1:8b": "dr"}
+
 
 def _load():
-    spec = importlib.util.spec_from_file_location("infrouter", SCRIPTS / "nova_inference_router.py")
+    spec = importlib.util.spec_from_file_location("infrouter2", SCRIPTS / "nova_inference_router.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
-ir = _load()
+def fleet(ir, placement=None, pulled=None, loaded=None, healthy=None):
+    """Reset router state to a fake fleet. pulled/loaded: {url: [models]} (default: pulled = placed = loaded)."""
+    placement = placement or {S6: ["qwen3.5:9b", "nova:latest", "glm-4.7-flash:latest", "nomic-embed-text:latest"],
+                              S77: ["qwen3.5:9b", "nova:latest"], S252: ["qwen3.5:9b"],
+                              C7: ["qwen3.5:9b", "nomic-embed-text:latest"], F5: ["gemma4:e4b"], F86: ["gemma4:e4b"]}
+    ir.NODES.clear()
+    ir.apply_config({"intents": ir.DEFAULT_INTENTS, "aliases": ir.DEFAULT_ALIASES}, placement, ir.DEFAULT_BACKENDS, "test")
+    pulled = pulled or placement
+    loaded = placement if loaded is None else loaded
+    for url in placement:
+        st = ir._node(url)
+        st["healthy"] = True if healthy is None else url in healthy
+        st["tags"] = {m: DIG.get(m, m) for m in pulled.get(url, [])}
+        st["ps"] = {m: DIG.get(m, m) for m in loaded.get(url, [])}
+    return ir
 
 
-def _st(healthy=True, models=(), inflight=0, gen_lat=2.0, ok=0, fail=0, kind="ollama"):
-    return {"healthy": healthy, "models": set(models), "inflight": inflight, "lat": 1.0,
-            "gen_lat": gen_lat, "ok": ok, "fail": fail, "kind": kind}
+class Sender:
+    """Injected upstream: records (url, path, body); per-url behaviour: an Exception instance, an int (HTTP code) or
+    a dict (JSON reply)."""
+    def __init__(self, plan=None, default=None):
+        self.plan, self.calls = plan or {}, []
+        self.default = default if default is not None else {"message": {"role": "assistant", "content": "hi"},
+                                                             "done": True, "load_duration": 1000}
+
+    def __call__(self, url, path, body, timeout=600):
+        self.calls.append((url, path, body))
+        r = self.plan.get(url, self.default)
+        if isinstance(r, Exception):
+            raise r
+        if isinstance(r, int):
+            raise urllib.error.HTTPError(url + path, r, "boom", {}, None)
+        return 200, "application/json", json.dumps(r).encode()
 
 
-class _Resp:
-    def __init__(self, body=b"{}", status=200):
-        self.body = body; self.status = status; self.headers = {"Content-Type": "application/json"}
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
-
-    def read(self, n=-1):
-        return self.body
-
-
-def _handler(path, payload=None, raw=None):
-    h = ir.Handler.__new__(ir.Handler)
-    body = raw if raw is not None else json.dumps(payload or {}).encode()
-    h.path = path; h.command = "POST"; h.request_version = "HTTP/1.1"; h.requestline = "POST " + path
-    h.client_address = ("127.0.0.1", 0)
-    h.headers = {"Content-Length": str(len(body))}
-    h.rfile = io.BytesIO(body); h.wfile = io.BytesIO()
-    return h
-
-
-def _status(h):
-    return int(h.wfile.getvalue().split(b" ", 2)[1])
-
-
-def _body(h):
-    return json.loads(h.wfile.getvalue().split(b"\r\n\r\n", 1)[1])
-
-
-class _Base(unittest.TestCase):
+class Base(unittest.TestCase):
     def setUp(self):
-        self._saved = dict(ir._state)
-        ir._state.clear()
-
-    def tearDown(self):
-        ir._state.clear(); ir._state.update(self._saved)
+        self.ir = fleet(_load())
+        while not self.ir._LOGQ.empty():
+            self.ir._LOGQ.get_nowait()
 
 
-class TestSecurity(_Base):
-    def test_no_hardcoded_credentials(self):
-        pat = re.compile(r"(api[_-]?key|password|secret|token)\s*=\s*['\"][A-Za-z0-9+/]{16,}['\"]", re.I)
-        self.assertIsNone(pat.search(SRC))
+class TestSecurity(Base):
+    def test_no_cloud_backend_anywhere(self):
+        self.assertNotRegex(SRC, r"openrouter\.ai|api\.openai\.com|anthropic\.com")
+        for spec in self.ir.DEFAULT_INTENTS.values():
+            self.assertIn(spec.get("backend", "ollama"), ("ollama", "mlx", "llamacpp"))
 
-    def test_unknown_model_never_proxied(self):
-        h = _handler("/api/chat", {"model": "http://evil.example/x"})
-        with patch.object(ir.urllib.request, "urlopen") as uo:
+    def test_only_lan_nodes_in_defaults(self):
+        urls = list(self.ir.DEFAULT_PLACEMENT) + [b["url"] for v in self.ir.DEFAULT_BACKENDS.values() for b in v]
+        for u in urls:
+            self.assertRegex(u, r"^http://(192\.168\.1\.\d+|nova-core\d+\.digitalnoise\.net):\d+$")
+
+    def test_no_secrets_in_source(self):
+        self.assertNotRegex(SRC, r"(?i)(password|api[_-]?key|token)\s*=\s*['\"][^'\"]{6,}")
+
+    def test_unknown_model_never_loaded_on_a_node_that_lacks_it(self):
+        snd = Sender()
+        code, _, body, _ = self.ir.serve_ollama("/api/chat", {"model": "evil:1b"}, None, {"model": "evil:1b"}, send=snd)
+        self.assertEqual(code, 503)
+        self.assertEqual(snd.calls, [])
+
+
+class TestPerformance(Base):
+    def test_candidates_fast_on_big_fleet(self):
+        pl = {f"http://192.168.1.{i}:11434": ["qwen3.5:9b"] for i in range(100, 160)}
+        fleet(self.ir, pl)
+        t0 = time.time()
+        for _ in range(200):
+            self.ir.candidates({"model": "qwen3.5:9b"})
+        self.assertLess(time.time() - t0, 2.0)
+
+    def test_pinned_resident_node_beats_less_loaded_swap_node(self):
+        fleet(self.ir, pulled={S6: ["qwen3.5:9b"], S77: ["qwen3.5:9b"], S252: ["qwen3.5:9b"], C7: ["qwen3.5:9b"],
+                               F5: ["gemma4:e4b", "qwen3.5:9b"], F86: ["gemma4:e4b"]})
+        self.ir.NODES[S6]["inflight"] = 5
+        order = [u for u, _ in self.ir.candidates({"model": "qwen3.5:9b"})]
+        self.assertEqual(order[-1], F5)              # pulled but not placed = swap tier, always last
+
+
+class TestRetry(Base):
+    def test_failover_to_next_pinned_node(self):
+        first = self.ir.candidates({"model": "qwen3.5:9b"})[0][0]
+        snd = Sender({first: ConnectionRefusedError("down")})
+        code, _, body, hdr = self.ir.serve_ollama("/api/chat", {"model": "chat"}, "chat", {"model": "qwen3.5:9b", "think": False}, send=snd)
+        self.assertEqual(code, 200)
+        self.assertEqual(len(snd.calls), 2)
+        self.assertNotEqual(snd.calls[1][0], first)
+        self.assertTrue(self.ir.NODES[first]["cooldown_until"] > time.time())
+
+    def test_5xx_fails_over_4xx_does_not(self):
+        first = self.ir.candidates({"model": "qwen3.5:9b"})[0][0]
+        snd = Sender({first: 500})
+        self.assertEqual(self.ir.serve_ollama("/api/chat", {}, "chat", {"model": "qwen3.5:9b"}, send=snd)[0], 200)
+        self.ir.NODES[first]["cooldown_until"] = 0
+        first = self.ir.candidates({"model": "qwen3.5:9b"})[0][0]
+        snd = Sender({first: 400})
+        self.assertEqual(self.ir.serve_ollama("/api/chat", {}, "chat", {"model": "qwen3.5:9b"}, send=snd)[0], 400)
+        self.assertEqual(len(snd.calls), 1)
+        first = self.ir.candidates({"model": "qwen3.5:9b"})[0][0]
+        snd = Sender({first: 404})                   # model vanished from that node: next one
+        self.assertEqual(self.ir.serve_ollama("/api/chat", {}, "chat", {"model": "qwen3.5:9b"}, send=snd)[0], 200)
+
+    def test_all_fail_is_502_after_max_tries(self):
+        snd = Sender(default=TimeoutError("slow"))
+        code, _, body, _ = self.ir.serve_ollama("/api/chat", {}, "chat", {"model": "qwen3.5:9b"}, send=snd)
+        self.assertEqual(code, 502)
+        self.assertEqual(len(snd.calls), self.ir.MAX_TRIES)
+
+    def test_cooled_node_skipped(self):
+        self.ir.NODES[S6]["cooldown_until"] = time.time() + 30
+        self.assertNotIn(S6, [u for u, _ in self.ir.candidates({"model": "qwen3.5:9b"})])
+
+
+class TestUnit(Base):
+    def test_intent_mapping(self):
+        r = self.ir.resolve
+        self.assertEqual(r("fast")[1]["model"], "gemma4:e4b")
+        self.assertEqual(r("chat")[1]["model"], "qwen3.5:9b")
+        self.assertEqual(r("code")[1]["model"], "qwen3-coder:30b")
+        self.assertEqual(r("heavy")[1]["model"], "glm-4.7-flash:latest")
+        self.assertEqual(r("voice")[1]["model"], "nova:latest")
+        self.assertEqual(r("embed")[1]["model"], "nomic-embed-text:latest")
+        self.assertEqual(r("conversation")[0], "heavy")           # old class names still work
+        self.assertEqual(r("reasoner")[0], "reason")
+        self.assertEqual(r(None)[0], "chat")
+
+    def test_explicit_model_inherits_intent_policy(self):
+        name, spec = self.ir.resolve("gemma4:e4b")
+        self.assertEqual((name, spec.get("think")), ("fast", False))
+        self.assertEqual(self.ir.resolve("qwen2.5vl:3b"), (None, {"model": "qwen2.5vl:3b"}))
+
+    def test_intents_come_from_config(self):
+        self.ir.apply_config({"intents": {"fast": {"model": "llama3.2:3b"}}, "aliases": {}}, None, None, "test")
+        self.assertEqual(self.ir.resolve("fast")[1]["model"], "llama3.2:3b")
+
+    def test_no_keep_alive_downgrade_on_pinned_node(self):
+        p = self.ir.rewrite_ollama({"model": "chat", "keep_alive": "5m", "options": {"num_ctx": 262144, "temperature": 0.1}},
+                                   "/api/chat", {"model": "qwen3.5:9b", "think": False}, S6)
+        self.assertEqual(p["keep_alive"], -1)
+        self.assertNotIn("num_ctx", p["options"])
+        self.assertEqual(p["options"]["temperature"], 0.1)
+        self.assertIs(p["think"], False)
+
+    def test_swap_gets_finite_keep_alive(self):
+        p = self.ir.rewrite_ollama({}, "/api/chat", {"model": "qwen3.5:9b"}, F5)
+        self.assertEqual(p["keep_alive"], self.ir.SWAP_KEEP_ALIVE)
+
+    def test_v1_thinking_off_uses_reasoning_effort(self):
+        p = self.ir.rewrite_ollama({"think": True}, "/v1/chat/completions", {"model": "gemma4:e4b", "think": False}, F5)
+        self.assertEqual(p["reasoning_effort"], "none")
+        self.assertNotIn("think", p)
+
+    def test_reason_intent_keeps_thinking(self):
+        p = self.ir.rewrite_ollama({"think": True}, "/api/chat", {"model": "deepseek-r1:8b"}, S6)
+        self.assertIs(p["think"], True)
+
+    def test_same_weights_count_as_placed_and_resident(self):
+        fleet(self.ir, pulled={S6: ["nova:latest", "qwen3-coder:30b"], S77: [], S252: [], C7: [], F5: [], F86: []},
+              loaded={S6: ["nova:latest"]})
+        self.assertTrue(self.ir.placed(S6, "qwen3-coder:30b"))
+        self.assertTrue(self.ir.resident(S6, "qwen3-coder:30b"))
+        self.assertEqual(self.ir.candidates({"model": "qwen3-coder:30b"}), [(S6, 0)])
+
+    def test_openai_translation_roundtrip(self):
+        b = self.ir.to_openai({"messages": [{"role": "user", "content": "x"}], "options": {"num_predict": 9}}, "m")
+        self.assertEqual((b["model"], b["max_tokens"]), ("m", 9))
+        r = self.ir.from_openai({"choices": [{"message": {"content": "yo"}}]}, "m")
+        self.assertEqual(r["message"]["content"], "yo")
+
+
+class TestIntegration(Base):
+    def test_placement_aware_choice(self):
+        # chat model resident on 6/77/252/C7 -> never the fast nodes
+        snd = Sender()
+        for _ in range(8):
+            self.ir.serve_ollama("/api/chat", {"model": "chat"}, "chat", self.ir.resolve("chat")[1], send=snd)
+        self.assertTrue({u for u, _, _ in snd.calls} <= {S6, S77, S252, C7})
+
+    def test_background_prefers_organ_nodes(self):
+        order = [u for u, _ in self.ir.candidates(self.ir.resolve("background")[1])]
+        self.assertEqual(order[:2], [C7, S6])
+
+    def test_resident_beats_pinned_cold(self):
+        fleet(self.ir, loaded={S6: [], S77: ["qwen3.5:9b"], S252: [], C7: [], F5: ["gemma4:e4b"], F86: ["gemma4:e4b"]})
+        c = self.ir.candidates({"model": "qwen3.5:9b"})
+        self.assertEqual(c[0], (S77, 0))
+        self.assertTrue(all(t == 1 for _, t in c[1:]))
+
+    def test_swap_counted_only_when_no_pinned_node(self):
+        fleet(self.ir, pulled={S6: ["qwen3.5:9b"], S77: [], S252: [], C7: [], F5: ["gemma4:e4b", "qwen3.5:9b"], F86: []},
+              healthy={F5, S77})
+        snd = Sender()
+        code, _, _, hdr = self.ir.serve_ollama("/api/chat", {}, "chat", {"model": "qwen3.5:9b", "think": False}, send=snd)
+        self.assertEqual((code, hdr["X-Nova-Swap"]), (200, "1"))
+        self.assertEqual(self.ir.NODES[F5]["swaps"], 1)
+        self.assertEqual(snd.calls[0][2]["keep_alive"], self.ir.SWAP_KEEP_ALIVE)
+        self.assertEqual(self.ir.status_snapshot()["swaps_total"], 1)
+
+    def test_cold_load_observed(self):
+        snd = Sender(default={"message": {"content": "x"}, "load_duration": 9_000_000_000})
+        self.ir.serve_ollama("/api/chat", {}, "chat", {"model": "qwen3.5:9b"}, send=snd)
+        self.assertEqual(self.ir.status_snapshot()["cold_loads_total"], 1)
+        row = self.ir._LOGQ.get_nowait()
+        self.assertEqual(row[5], "cold")
+
+    def test_mlx_backend_translated(self):
+        snd = Sender(default={"choices": [{"message": {"content": "from mlx"}}]})
+        code, _, body, _ = self.ir.serve_openai_backend("/api/chat", {"messages": [{"role": "user", "content": "q"}]},
+                                                        "mlx", {"backend": "mlx"}, send=snd)
+        self.assertEqual(json.loads(body)["message"]["content"], "from mlx")
+        self.assertEqual(snd.calls[0][1], "/v1/chat/completions")
+
+
+class TestFunctional(Base):
+    def _post(self, path, payload, sender):
+        h = self.ir.Handler.__new__(self.ir.Handler)
+        raw = json.dumps(payload).encode()
+        h.path, h.rfile, h.wfile = path, io.BytesIO(raw), io.BytesIO()
+        h.headers = {"Content-Length": str(len(raw))}
+        h.request_version = "HTTP/1.1"
+        h.requestline = f"POST {path} HTTP/1.1"
+        h.command = "POST"
+        h.client_address = ("127.0.0.1", 0)
+        h.close_connection = True
+        orig = self.ir._send
+        self.ir.serve_ollama.__defaults__ = (sender,)
+        try:
             h.do_POST()
-        uo.assert_not_called()
-        self.assertEqual(_status(h), 503)
+        finally:
+            self.ir.serve_ollama.__defaults__ = (orig,)
+        return h.wfile.getvalue().decode()
 
-    def test_bad_json_rejected(self):
-        h = _handler("/api/chat", raw=b"{not json")
-        h.do_POST()
-        self.assertEqual(_status(h), 400)
+    def test_handler_fast_intent_end_to_end(self):
+        snd = Sender()
+        out = self._post("/api/chat", {"model": "fast", "messages": [{"role": "user", "content": "hi"}],
+                                       "keep_alive": "30m", "options": {"num_ctx": 8192}}, snd)
+        self.assertIn("200", out.splitlines()[0])
+        self.assertIn("X-Nova-Model: gemma4:e4b", out)
+        url, path, body = snd.calls[0]
+        self.assertIn(url, (F5, F86))
+        self.assertEqual((body["keep_alive"], body["think"]), (-1, False))
+        self.assertNotIn("num_ctx", body["options"])
 
-    def test_upstream_only_registry_hosts(self):
-        hosts = {h for pool in ir.POOLS.values() for h, _, _, _ in pool}
-        self.assertTrue(all(h.startswith("nova-core") for h in hosts))
-
-
-class TestPerformance(_Base):
-    def test_pick_10k_fast(self):
-        for h, p, k, m in ir.POOLS["fast"]:
-            ir._state[(h, p)] = _st(models=[m], kind=k)
-        t0 = time.perf_counter()
-        for _ in range(10_000):
-            ir.route("fast")
-        self.assertLess(time.perf_counter() - t0, 2.0)
-
-
-class TestRetry(_Base):
-    def test_mlx_probe_tries_paths_until_one_answers(self):
-        calls = []
-
-        def uo(url, timeout=None):
-            calls.append(url)
-            if len(calls) < 3:
-                raise OSError("refused")
-            return _Resp()
-
-        with patch.object(ir.urllib.request, "urlopen", side_effect=uo):
-            self.assertEqual(ir._probe("h", 5050, "mlx"), (True, set()))
-        self.assertEqual([c.rsplit(":5050", 1)[1] for c in calls], ["/v1/models", "/health", "/"])
-
-    def test_proxy_failure_is_502_and_counted(self):
-        # RETRY GAP: Handler._proxy — one upstream attempt; failure returns 502 and bumps the fail count
-        # (feeds the bandit), inflight is always released.
-        key = (ir.N6, 11434)
-        ir._state[key] = _st(models=["qwen3:30b-a3b"])
-        h = _handler("/api/chat", {"model": "code"})
-        with patch.object(ir, "_pick", return_value=(ir.N6, 11434, "ollama", "qwen3:30b-a3b")), \
-             patch.object(ir.urllib.request, "urlopen", side_effect=OSError("down")) as uo:
-            h.do_POST()
-        self.assertEqual(uo.call_count, 1)
-        self.assertEqual(_status(h), 502)
-        self.assertEqual((ir._state[key]["fail"], ir._state[key]["inflight"]), (1, 0))
+    def test_status_shape(self):
+        s = self.ir.status_snapshot()
+        for k in ("nodes", "backends", "intents", "swaps_total", "cold_loads_total"):
+            self.assertIn(k, s)
+        self.assertIn("192.168.1.6:11434", s["backends"])         # nova_prober reads this key
 
 
-class TestUnit(_Base):
-    def test_resolve(self):
-        self.assertEqual(ir._resolve("code")[0], "code")
-        self.assertEqual(ir._resolve("deepseek-r1:8b")[0], "reasoner")
-        self.assertEqual(ir._resolve("nope"), (None, None))
+class TestFrame(Base):
+    def test_imports_stdlib_only_at_top(self):
+        tops = re.findall(r"^(?:import|from) (\w+)", SRC, re.M)
+        self.assertTrue(set(tops) <= {"json", "os", "queue", "random", "socket", "sys", "threading", "time", "urllib",
+                                      "http"}, tops)
 
-    def test_eligible_filters(self):
-        pool = [("a", 1, "ollama", "m"), ("b", 1, "ollama", "m"), ("c", 1, "mlx", "x"), ("d", 1, "ollama", "m")]
-        ir._state[("a", 1)] = _st(models=["m"])
-        ir._state[("b", 1)] = _st(models=["other"])           # model not pulled
-        ir._state[("c", 1)] = _st(kind="mlx")                 # mlx trusts registry
-        ir._state[("d", 1)] = _st(healthy=False, models=["m"])
-        self.assertEqual([e[0] for e in ir._eligible(pool)], ["a", "c"])
+    def test_docstring_names_config_rows(self):
+        self.assertIn("nova_inference_router/intents", SRC)
+        self.assertIn("nova_model_warm/placement", SRC)
 
-    def test_inflight_cap_and_least_loaded(self):
-        ir._state[(ir.N7, 11434)] = _st(models=["llama3.2:3b"], inflight=2)
-        pool = [(ir.N7, 11434, "ollama", "llama3.2:3b"), ("x", 1, "ollama", "llama3.2:3b")]
-        ir._state[("x", 1)] = _st(models=["llama3.2:3b"], inflight=5)
-        self.assertEqual(ir._pick(pool)[0], "x")              # N7 at its cap of 2
-        ir._state[(ir.N7, 11434)]["inflight"] = 0
-        self.assertEqual(ir._pick(pool)[0], ir.N7)
-        self.assertIsNone(ir._pick([]))
-
-    def test_score_without_bandit(self):
-        with patch.object(ir, "BANDIT", False):
-            self.assertEqual(ir._score(("h", 1, "k", "m", 2, 1.5, 0, 0)), 4.5)
-
-
-class TestIntegration(_Base):
-    def test_route_to_probe_composition(self):
-        with patch.object(ir.urllib.request, "urlopen",
-                          return_value=_Resp(json.dumps({"models": [{"name": "deepseek-r1:8b"}]}).encode())):
-            healthy, models = ir._probe(ir.N6, 11434, "ollama")
-        ir._state[(ir.N6, 11434)] = _st(healthy=healthy, models=models)
-        self.assertEqual(ir.route("reasoner"), ((ir.N6, 11434, "ollama", "deepseek-r1:8b"), "reasoner"))
-        self.assertIn("no healthy backend", ir.route("vision")[1])
-
-
-class TestFunctional(_Base):
-    def test_post_rewrites_model_and_relays(self):
-        key = (ir.N6, 11434)
-        ir._state[key] = _st(models=["deepseek-r1:8b"])
-        sent = {}
-
-        def uo(req, timeout=None):
-            sent["url"] = req.full_url; sent["body"] = json.loads(req.data)
-            return _Resp(b'{"message": {"content": "hi"}}')
-
-        h = _handler("/api/chat", {"model": "reasoner", "messages": []})
-        with patch.object(ir.urllib.request, "urlopen", side_effect=uo):
-            h.do_POST()
-        self.assertEqual(_status(h), 200)
-        self.assertEqual(sent["url"], f"http://{ir.N6}:11434/api/chat")
-        self.assertEqual(sent["body"]["model"], "deepseek-r1:8b")
-        self.assertEqual(sent["body"]["keep_alive"], -1)   # Studio backend: always-loaded pin
-        self.assertIn(b"X-Nova-Backend", h.wfile.getvalue())
-        self.assertEqual((ir._state[key]["ok"], ir._state[key]["inflight"]), (1, 0))
-
-    def _send_fast(self, path, payload):
-        key = (ir.N5, 11434)
-        ir._state[key] = _st(models=["gemma4:e4b"])
-        sent = {}
-
-        def uo(req, timeout=None):
-            sent["url"] = req.full_url; sent["body"] = json.loads(req.data)
-            return _Resp(b'{"message": {"content": "hi"}}')
-
-        h = _handler(path, payload)
-        with patch.object(ir.urllib.request, "urlopen", side_effect=uo):
-            h.do_POST()
-        self.assertEqual(_status(h), 200)
-        return sent
-
-    def test_fast_native_forces_think_off_and_pinned(self):
-        # 2026-12-02: gemma4 thinks by default and burns max_tokens -> empty replies; caller cannot re-enable it
-        sent = self._send_fast("/api/chat", {"model": "fast", "messages": [], "think": True})
-        self.assertEqual(sent["body"]["model"], "gemma4:e4b")
-        self.assertIs(sent["body"]["think"], False)
-        self.assertEqual(sent["body"]["keep_alive"], -1)
-        sent = self._send_fast("/api/generate", {"model": "fast", "prompt": "x"})
-        self.assertIs(sent["body"]["think"], False)
-
-    def test_fast_openai_path_uses_reasoning_effort_none(self):
-        # Ollama ignores think:false on /v1 (measured 0.40.19); only reasoning_effort="none" disables thinking there
-        sent = self._send_fast("/v1/chat/completions", {"model": "fast", "messages": [], "think": False,
-                                                         "reasoning_effort": "high"})
-        self.assertEqual(sent["url"], f"http://{ir.N5}:11434/v1/chat/completions")
-        self.assertEqual(sent["body"]["reasoning_effort"], "none")
-        self.assertNotIn("think", sent["body"])
-
-    def test_fast_by_concrete_model_name_also_no_think(self):
-        sent = self._send_fast("/api/chat", {"model": "gemma4:e4b", "messages": []})
-        self.assertIs(sent["body"]["think"], False)
-
-    def test_other_classes_untouched(self):
-        body = ir._apply_class_policy("reasoner", "ollama", "/api/chat", {"model": "m"})
-        self.assertNotIn("think", body)
-        self.assertEqual(body["keep_alive"], ir.KEEP_ALIVE)
-        body = ir._apply_class_policy("fast", "mlx", "/v1/chat/completions", {"model": "m"})
-        self.assertNotIn("keep_alive", body)
-
-    def test_studio_backends_forced_pinned_and_default_ctx(self):
-        # 2026-12-02 always-loaded Studio: a caller's 30m or num_ctx must not downgrade the pin or spawn a new runner
-        body = ir._apply_class_policy("reasoner", "ollama", "/api/chat",
-                                      {"model": "deepseek-r1:8b", "keep_alive": "30m",
-                                       "options": {"num_ctx": 128, "temperature": 0}}, ir.N6)
-        self.assertEqual(body["keep_alive"], -1)
-        self.assertEqual(body["options"], {"temperature": 0})
-        body = ir._apply_class_policy("nova", "ollama", "/api/chat", {"model": "nova:latest"}, ir.N190)
-        self.assertEqual(body["keep_alive"], -1)
-        body = ir._apply_class_policy("code", "ollama", "/api/chat", {"model": "qwen3:30b-a3b"}, ir.N190)
-        self.assertEqual(body["keep_alive"], ir.KEEP_ALIVE)
-        self.assertEqual(ir.N6, "nova-core8")
-
-    def test_fast_pool_is_gemma4_without_core9(self):
-        pool = ir.POOLS["fast"]
-        self.assertTrue(pool)
-        self.assertTrue(all(m == "gemma4:e4b" and k == "ollama" for _, _, k, m in pool))
-        self.assertNotIn(ir.N7, {h for h, _, _, _ in pool})
-
-    def test_health_and_status_endpoints(self):
-        ir._state[("a", 1)] = _st(models=["m"])
-        h = _handler("/health"); h.command = "GET"; h.do_GET()
-        self.assertTrue(_body(h)["ok"])
-        h = _handler("/pool/status"); h.command = "GET"; h.do_GET()
-        self.assertIn("a:1", _body(h)["backends"])
-        h = _handler("/nope"); h.command = "GET"; h.do_GET()
-        self.assertEqual(_status(h), 404)
-
-
-class TestFrame(unittest.TestCase):
-    def test_import_never_starts_server(self):
-        # main() binds :37475 and starts the probe loop, so the smoke is an import only
-        self.assertIn('if __name__ == "__main__":', SRC)
-        r = subprocess.run([sys.executable, "-c", "import nova_inference_router, threading; "
-                            "print(threading.active_count())"], cwd=str(SCRIPTS),
-                           capture_output=True, text=True, timeout=30, env={**os.environ, "NOVA_TEST_QUIET": "1"})
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(r.stdout.strip(), "1")
+    def test_defaults_match_jordans_model_choices(self):
+        d = {k: v.get("model") for k, v in self.ir.DEFAULT_INTENTS.items()}
+        self.assertEqual((d["fast"], d["chat"], d["code"], d["voice"], d["embed"]),
+                         ("gemma4:e4b", "qwen3.5:9b", "qwen3-coder:30b", "nova:latest", "nomic-embed-text:latest"))
 
 
 if __name__ == "__main__":
