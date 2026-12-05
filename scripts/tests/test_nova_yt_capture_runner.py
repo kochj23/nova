@@ -102,7 +102,7 @@ class TestPerformance(unittest.TestCase):
 class TestRetry(unittest.TestCase):
     def test_capture_child_failure_marks_the_row_failed_and_the_loop_continues(self):
         # RETRY GAP: subprocess.run(nova_yt_capture.py) — one attempt per video; a crash is recorded, never retried
-        cur = _Cur([("bad", "queued", None), ("good", "queued_live", "live one")])
+        cur = _Cur([("bad", "queued", None), ("good", "queued", "next one")])
         run = MagicMock(side_effect=[OSError("fork failed"), types.SimpleNamespace(returncode=0)])
         _, run, out = _run(cur, run)
         self.assertEqual(run.call_count, 2)
@@ -127,15 +127,57 @@ class TestUnit(unittest.TestCase):
             cr.log("hello")
         self.assertEqual(out.getvalue(), "[capture-runner] hello\n")
 
-    def test_live_rows_get_the_live_flag_and_recording_status(self):
-        cur = _Cur([("L1", "queued_live", "x" * 80), ("V1", "queued", None)])
+    def test_vod_rows_get_no_live_flag_and_capturing_status(self):
+        cur = _Cur([("V1", "queued", None)])
         _, run, out = _run(cur)
-        live_args = run.call_args_list[0][0][0]; vod_args = run.call_args_list[1][0][0]
-        self.assertEqual(live_args, [cr.PY, cr.CAP, "L1", "fishbowl", "--live"])
-        self.assertEqual(vod_args, [cr.PY, cr.CAP, "V1", "fishbowl"])
-        self.assertEqual([p for _, p in cur.ran("SET status=%s")], [("recording", "L1"), ("capturing", "V1")])
-        self.assertIn("capturing L1 (live) " + "x" * 50 + "\n", out)      # title truncated to 50 chars
+        self.assertEqual(run.call_args_list[0][0][0], [cr.PY, cr.CAP, "V1", "fishbowl"])
+        self.assertEqual([p for _, p in cur.ran("SET status=%s")], [("capturing", "V1")])
         self.assertIn("capturing V1 (vod) \n", out)                         # None title renders empty
+
+
+class _LiveCur(_Cur):
+    """Live lane: each queue SELECT returns the next batch of (video_id, title, channel) rows."""
+    def execute(self, sql, params=None):
+        self.sql.append(" ".join(sql.split())); self.params.append(params)
+        self._last = (self.lock,)
+
+    def fetchall(self):
+        return self.rows.pop(0) if self.rows else []
+
+
+def _run_live(cur, polls):
+    kid = MagicMock(); kid.poll.side_effect = polls
+    out = io.StringIO()
+    with patch.object(cr.psycopg2, "connect", return_value=_conn(cur)), patch.object(cr.sys, "argv", ["x", "--live"]), \
+         patch.object(cr.subprocess, "Popen", return_value=kid) as popen, patch.object(cr.subprocess, "run") as run, \
+         patch.object(cr.time, "sleep") as sleep, redirect_stdout(out):
+        cr.main()
+    return popen, run, sleep, out.getvalue()
+
+
+class TestLiveLane(unittest.TestCase):
+    def test_every_live_stream_records_at_once_never_behind_a_vod(self):
+        # 2026-12-04: Franchise Club + Watch Hangout were both live and neither was recording
+        cur = _LiveCur([[("L1", "x" * 80, "thefranchiseclub"), ("L2", None, "watchhangout")]])
+        popen, run, _, out = _run_live(cur, polls=[0, 0])
+        self.assertEqual([c[0][0] for c in popen.call_args_list],
+                         [[cr.PY, cr.CAP, "L1", "fishbowl", "--live"], [cr.PY, cr.CAP, "L2", "horology", "--live"]])
+        run.assert_not_called()                                              # nothing waited on in series
+        self.assertEqual([p for _, p in cur.ran("SET status='recording'")], [("L1",), ("L2",)])
+        self.assertIn("recording L1 (live) " + "x" * 50 + "\n", out)
+
+    def test_stays_alive_while_a_recording_runs_and_picks_up_a_second_stream(self):
+        cur = _LiveCur([[("L1", "a", "mookieverse")], [("L2", "b", "mookieverse")]])
+        popen, _, sleep, _ = _run_live(cur, polls=[None, None, 0, 0])
+        self.assertEqual(popen.call_count, 2)
+        sleep.assert_called_with(cr.LIVE_POLL_S)
+
+    def test_own_lock_and_leaves_vod_rows_alone(self):
+        cur = _LiveCur([])
+        _run_live(cur, polls=[])
+        self.assertEqual(cur.ran("pg_try_advisory_lock")[0][1], (cr.LIVE_LOCK,))
+        self.assertNotEqual(cr.LIVE_LOCK, cr.LOCK)
+        self.assertIn("status='queued_live'", cur.ran("FROM yt_ingest_seen")[0][0])
 
 
 class TestIntegration(unittest.TestCase):
@@ -152,7 +194,7 @@ class TestIntegration(unittest.TestCase):
         self.assertIn("dbname=nova_ops", cr.DSN)
         cur = _Cur([]); _run(cur)
         q = cur.ran("FROM yt_ingest_seen")[0][0]
-        self.assertIn("status IN ('queued','queued_live')", q); self.assertIn("ORDER BY seen_at LIMIT 1", q)
+        self.assertIn("WHERE status='queued' ORDER", q)   # live rows belong to the --live lane; self.assertIn("ORDER BY seen_at LIMIT 1", q)
 
     def test_each_channel_captures_into_its_own_vector(self):
         cur = _Cur([("n1", "queued", "news", "teddyb"), ("f1", "queued", "drama", "archieluxury"),
@@ -168,7 +210,7 @@ class TestIntegration(unittest.TestCase):
 
 class TestFunctional(unittest.TestCase):
     def test_golden_path_captures_everything_queued_then_unlocks_and_closes(self):
-        cur = _Cur([("a", "queued", "A"), ("b", "queued_live", "B")])
+        cur = _Cur([("a", "queued", "A"), ("b", "queued", "B")])
         pg, run, out = _run(cur)
         conn = pg.return_value
         self.assertTrue(conn.autocommit); self.assertTrue(conn.closed)

@@ -149,12 +149,30 @@ class TestIntegration(_Base):
             (self.root / "work" / "vid1.mp4").write_bytes(b"v")
             (self.root / "work" / "vid1.live_chat.json").write_text("{}")
             return subprocess.CompletedProcess(argv, 0, "", "")
-        with patch.object(yt.subprocess, "run", side_effect=fake_run) as run:
+        with patch.object(yt.subprocess, "run", side_effect=fake_run) as run, \
+             patch.object(yt.subprocess, "Popen") as popen:
             audio, chat = yt.download("https://www.youtube.com/watch?v=vid1", True, "vid1")
         argv = run.call_args.args[0]
         self.assertEqual(argv[0], yt.YT_DLP)
         self.assertIn("--live-from-start", argv)
         self.assertEqual((audio.name, chat.name), ("vid1.mp4", "vid1.live_chat.json"))
+        # 2026-12-04: live chat blocks the video until the stream ends, so it runs beside it
+        self.assertNotIn("live_chat", argv)
+        chat_argv = popen.call_args.args[0]
+        self.assertIn("--skip-download", chat_argv); self.assertIn("live_chat", chat_argv)
+        popen.return_value.wait.assert_called_with(timeout=yt.CHAT_GRACE_S)
+
+    def test_vod_keeps_chat_in_the_one_download_and_a_cut_short_chat_still_counts(self):
+        def fake_run(argv, **kw):
+            (self.root / "work" / "vid2.mp4").write_bytes(b"v")
+            (self.root / "work" / "vid2.live_chat.json.part").write_text("{}")
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        with patch.object(yt.subprocess, "run", side_effect=fake_run) as run, \
+             patch.object(yt.subprocess, "Popen") as popen:
+            audio, chat = yt.download("https://www.youtube.com/watch?v=vid2", False, "vid2")
+        popen.assert_not_called()
+        self.assertIn("live_chat", run.call_args.args[0])
+        self.assertEqual((audio.name, chat.name), ("vid2.mp4", "vid2.live_chat.json.part"))
 
 
 class TestFunctional(_Base):

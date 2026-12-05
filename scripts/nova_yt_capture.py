@@ -77,6 +77,7 @@ def slack(m):
 
 
 MAX_VOD_ATTEMPTS = 4
+CHAT_GRACE_S = 600   # after the video ends, how long the live-chat process gets to finish
 
 
 def _pg_update(sql, params, attempts=3):
@@ -130,17 +131,32 @@ def download(url, live, stem):
     # download serving both the transcript AND the Plex archive. 480p is plenty for talking-head
     # streams and keeps multi-hour files ~0.5-1GB. Merge to mp4 for Plex compatibility.
     cmd = ytbase() + ["-f", "bv*[height<=480]+ba/b[height<=480]/best[height<=480]/best",
-                      "--merge-output-format", "mp4",
-                      "--write-subs", "--sub-langs", "live_chat", "-o", out]
+                      "--merge-output-format", "mp4", "-o", out]
+    chat_cmd = ["--write-subs", "--sub-langs", "live_chat"]
+    chat_proc = None
     if live:
+        # yt-dlp fetches the live chat BEFORE the video, and on a running stream the chat only
+        # finishes when the stream ends: the video was not being saved while live at all, so a
+        # stream deleted at the end was lost (found 2026-12-04). Chat gets its own process.
+        chat_proc = subprocess.Popen(ytbase() + ["--skip-download", "-o", out] + chat_cmd + [url],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         cmd += ["--live-from-start", "--wait-for-video", "0"]
+    else:
+        cmd += chat_cmd
     cmd += [url]
     log(f"{'RECORDING LIVE (from start)' if live else 'downloading VOD'}: {url}")
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=12 * 3600)
+    if chat_proc:
+        try:
+            chat_proc.wait(timeout=CHAT_GRACE_S)
+        except subprocess.TimeoutExpired:
+            chat_proc.terminate(); chat_proc.wait()
     audio = chat = None
-    for f in WORK.glob(f"{stem}.*"):
+    for f in sorted(WORK.glob(f"{stem}.*"), key=lambda f: f.name.endswith(".part")):
         if f.name.endswith(".live_chat.json") or f.suffix == ".json":
             chat = f
+        elif f.name.endswith(".live_chat.json.part"):
+            chat = chat or f          # chat process cut short: its partial file is still chat
         elif f.suffix.lower() in (".m4a", ".webm", ".opus", ".mp3", ".mp4", ".mkv", ".wav", ".aac", ".ogg"):
             audio = f
     if not audio:   # was silent for weeks (49 empty Franchise Club streams) — say why
@@ -304,7 +320,7 @@ def record_commenters(channel, video_id, commenters):
                         superchat_total = fishbowl_commenters.superchat_total + EXCLUDED.superchat_total,
                         source_channels = CASE WHEN %s = ANY(fishbowl_commenters.source_channels)
                                           THEN fishbowl_commenters.source_channels
-                                          ELSE fishbowl_commenters.source_channels || %s END
+                                          ELSE fishbowl_commenters.source_channels || %s::text END
                 """, (cid, c["name"], c["messages"], c["superchats"], c["superchat_total"], channel, channel, channel))
         conn.close()
     except Exception as e:

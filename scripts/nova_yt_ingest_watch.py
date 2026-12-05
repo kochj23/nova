@@ -28,8 +28,8 @@ RECENT = 12  # how many recent videos to check per channel per run
 # Channels to watch. vector = nova_memories source. These are reality-TV / "fishbowl"
 # livestream commentary channels (added 2026-06-30; Jordan does NOT want to subscribe).
 CHANNELS = [
-    {"key": "watchnicholas_live1", "url": "https://www.youtube.com/@WatchNicholasLivestream1/streams", "vector": "fishbowl"},
-    {"key": "watchnicholas_streams", "url": "https://www.youtube.com/@watchnicholasstreams/streams", "vector": "fishbowl"},
+    # 2026-12-04: the two old Watch Nicholas handles 404'd since July (nothing captured); this is the live one.
+    {"key": "watchnicholas_live", "url": "https://www.youtube.com/@watchnicholaslive/streams", "vector": "fishbowl", "name": "Watch Nicholas"},
     {"key": "thefranchiseclub", "url": "https://www.youtube.com/@TheFranchiseClub/streams", "vector": "fishbowl"},
     {"key": "archieluxury", "url": "https://www.youtube.com/@ARCHIELUXURY/streams", "vector": "fishbowl"},
     {"key": "marcelotime", "url": "https://www.youtube.com/@Marcelotime", "vector": "fishbowl"},
@@ -50,7 +50,7 @@ CHANNELS = [
     {"key": "doxxreport", "url": "https://www.youtube.com/@doxxreport/streams", "vector": "fishbowl"},
     {"key": "oisinomalley_live", "url": "https://www.youtube.com/@oisinomalleylive/streams", "vector": "fishbowl"},
     {"key": "paulthorpe", "url": "https://www.youtube.com/@PaulThorpeOfficial/streams", "vector": "fishbowl"},
-    {"key": "bearclooney", "url": "https://www.youtube.com/@bearclooneywatches4186/streams", "vector": "fishbowl"},
+    {"key": "bearclooney", "url": "https://www.youtube.com/@bearclooneywatches4186/videos", "vector": "fishbowl"},
     {"key": "ac3dungeon", "url": "https://www.youtube.com/@AC3Dungeon/streams", "vector": "fishbowl"},
     {"key": "paulpluta", "url": "https://www.youtube.com/@PaulPlutaPrestige/streams", "vector": "horology"},
     {"key": "mortysdiner", "url": "https://www.youtube.com/@MortysDiner/streams", "vector": "fishbowl"},
@@ -165,7 +165,15 @@ def vid_live_status(vid):
     r = _ytdlp(["--no-warnings", "--print", "%(live_status)s", f"https://www.youtube.com/watch?v={vid}"],
                timeout=90)
     if r is None or not r.stdout.strip():
-        log(f"live status unknown for {vid}")
+        # A scheduled stream and a members-only video print an ERROR, not a status (2026-12-04:
+        # scheduled streams came back "unknown" and were queued as plain VODs, so the live
+        # recording never started).
+        err = (r.stderr if r is not None else "") or ""
+        if "will begin in" in err or "Premieres in" in err:
+            return "is_upcoming"
+        if "members-only" in err or "Private video" in err:
+            return "unavailable"
+        log(f"live status unknown for {vid}: {err.strip()[-120:]}")
         return ""
     return (r.stdout.strip().splitlines() or [""])[0].strip()
 
@@ -216,8 +224,13 @@ def main():
         log(f"{ch['key']}: {len(vids)} listed, {len(new)} new")
         for vid, _lsflat, title in new:
             ls = vid_live_status(vid)              # flat list reports NA; check per-video
-            if ls == "is_upcoming":
-                continue  # scheduled but not started — no content yet; pick it up once live
+            if ls in ("is_upcoming", ""):
+                continue  # not started, or YouTube didn't answer: ask again next poll, never guess "VOD"
+            if ls == "unavailable":   # members-only/private: remember it so it isn't probed every poll
+                cur.execute("INSERT INTO yt_ingest_seen (channel,video_id,title,status) "
+                            "VALUES (%s,%s,%s,'empty') ON CONFLICT (channel,video_id) DO NOTHING",
+                            (ch["key"], vid, title[:200]))
+                continue
             live = (ls == "is_live")
             # enqueue — the launchd capture-runner drains this queue with FDA (so whisper
             # can read the model on /Volumes/Data). Claim now so we don't double-queue.

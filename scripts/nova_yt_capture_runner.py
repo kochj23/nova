@@ -8,6 +8,11 @@ detached my-shell capture can't, which was silently producing transcript=n). Seq
 overlapping launchd fires don't double-run.
 
 Queue = nova_ops.yt_ingest_seen rows with status 'queued' (VOD) or 'queued_live' (live).
+
+--live (its own LaunchAgent, nova-yt-live-runner): the live lane. Records every 'queued_live'
+row at once, each as its own child, so a live stream never waits behind a VOD transcription
+(2026-12-04: a Franchise Club stream sat queued 70 min behind one). The default lane then
+leaves 'queued_live' rows alone. Transcription is still serialized by the whisper lock.
 """
 import subprocess
 import sys
@@ -43,15 +48,43 @@ def _connect(attempts=3):
             time.sleep(5 * 2 ** attempt)
 
 
+LIVE_LOCK = LOCK + 1
+LIVE_POLL_S = 60
+
+
+def live_lane(cur):
+    """Start a recording for every queued_live row; stay alive (launchd reaps our children
+    when we exit) until all recordings have finished, picking up new rows as they appear."""
+    kids = {}
+    while True:
+        cur.execute("SELECT video_id, title, channel FROM yt_ingest_seen "
+                    "WHERE status='queued_live' ORDER BY seen_at")
+        for vid, title, chan in cur.fetchall():
+            cur.execute("UPDATE yt_ingest_seen SET status='recording' WHERE video_id=%s", (vid,))
+            log(f"recording {vid} (live) {(title or '')[:50]}")
+            kids[vid] = subprocess.Popen([PY, CAP, vid, VECTORS.get(chan, "fishbowl"), "--live"])
+        kids = {v: p for v, p in kids.items() if p.poll() is None}
+        if not kids:
+            return
+        time.sleep(LIVE_POLL_S)
+
+
 def main():
+    live_only = "--live" in sys.argv
     c = _connect(); c.autocommit = True; cur = c.cursor()
-    cur.execute("SELECT pg_try_advisory_lock(%s)", (LOCK,))
+    lock = LIVE_LOCK if live_only else LOCK
+    cur.execute("SELECT pg_try_advisory_lock(%s)", (lock,))
     if not cur.fetchone()[0]:
         log("another instance holds the lock — exiting"); return
+    if live_only:
+        live_lane(cur)
+        cur.execute("SELECT pg_advisory_unlock(%s)", (lock,))
+        c.close()
+        return
     processed = 0
     while True:
         cur.execute("SELECT video_id, status, title, channel FROM yt_ingest_seen "
-                    "WHERE status IN ('queued','queued_live') ORDER BY seen_at LIMIT 1")
+                    "WHERE status='queued' ORDER BY seen_at LIMIT 1")
         row = cur.fetchone()
         if not row:
             break

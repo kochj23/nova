@@ -138,6 +138,25 @@ class TestFunctional(unittest.TestCase):
         self.assertEqual([(p[1], p[3]) for _, p in ins], [("v2", "queued"), ("v4", "queued_live")])
         yw.dispatch.assert_not_called()                 # queued for the capture-runner, never spawned here
 
+    def test_unanswered_status_is_asked_again_never_queued_as_vod(self):
+        # 2026-12-04: a scheduled Franchise Club stream came back "unknown", was queued as a VOD, never recorded
+        ins = _main({"v1"}, [("v1", "NA", "seen"), ("v2", "NA", "no answer"), ("v3", "NA", "members")],
+                    live={"v2": "", "v3": "unavailable"})
+        self.assertEqual([(p[1], s.count("'empty'")) for s, p in ins], [("v3", 1)])
+
+    def test_scheduled_and_members_only_errors_are_recognised(self):
+        for err, want in (("ERROR: [youtube] x: This live event will begin in 97 minutes.", "is_upcoming"),
+                          ("ERROR: [youtube] x: Join this channel to get access to members-only content", "unavailable"),
+                          ("ERROR: something else", "")):
+            with patch.object(yw.subprocess, "run", return_value=SimpleNamespace(stdout="", stderr=err, returncode=1)), \
+                 patch.object(yw.time, "sleep"), patch.object(yw, "log"):
+                self.assertEqual(yw.vid_live_status("x"), want)
+
+    def test_watch_nicholas_is_watched_on_a_handle_that_exists(self):
+        urls = {c["key"]: c["url"] for c in yw.CHANNELS}
+        self.assertIn("@watchnicholaslive/", urls["watchnicholas_live"])
+        self.assertFalse([u for u in urls.values() if "WatchNicholasLivestream1" in u or "watchnicholasstreams" in u])
+
     def test_seed_flag_reseeds(self):
         ins = _main({"v1"}, [("v9", "NA", "x")], argv=("x", "--seed"))
         self.assertEqual(ins[0][1][3], "seeded")
