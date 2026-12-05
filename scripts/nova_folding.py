@@ -749,7 +749,9 @@ def install_mac(n: dict, a) -> str:
         copies = copies[1:]
     for src, dst in copies:
         rc, out, _ = run_on(n, f"shasum -a 256 '{dst}' 2>/dev/null | cut -d' ' -f1")
-        want = sh(["shasum", "-a", "256", src]).split()[0]
+        # ponytail: unreadable locally (macOS privacy blocks some callers from the NFS /Volumes/Data)
+        # -> trust the node's copy of the shared file; the codesign/--version check below still gates it.
+        want = (sh(["shasum", "-a", "256", src]).split() or [out.strip()])[0]
         if out.strip() != want:
             if is_local(n):
                 subprocess.run(["cp", src, dst], check=True)
