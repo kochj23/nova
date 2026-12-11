@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import librosa  # noqa: F401 — load numba now; its first import breaks under a patched sys.stderr
 import numpy as np
 
 SCRIPTS = Path(__file__).resolve().parents[1]
