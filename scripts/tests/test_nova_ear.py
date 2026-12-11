@@ -2,6 +2,7 @@
 """Tests for nova_ear.py — the 7 house categories (Security, Performance, Retry, Unit,
 Integration, Functional, Frame). Audio is synthesised in a tempdir; PostgreSQL, the listening service and
 ffmpeg's loudness pass are mocked. Written by Jordan Koch (via Claude)."""
+import io
 import json
 import os
 import re
@@ -10,10 +11,10 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-import librosa  # noqa: F401 — load numba now; its first import breaks under a patched sys.stderr
 import numpy as np
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -153,7 +154,7 @@ class TestRetry(unittest.TestCase):
             raise OSError("busy")
         with tempfile.TemporaryDirectory() as d, patch.object(e, "INBOX", d), patch.object(e.time, "sleep"), \
                 patch.object(e.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")), \
-                tempfile.NamedTemporaryFile(suffix=".wav") as f, patch.object(sys, "stderr"):
+                tempfile.NamedTemporaryFile(suffix=".wav") as f, redirect_stderr(io.StringIO()):
             self.assertIsNone(e.listen(f.name, post=post))
             self.assertEqual(len(calls), 3)
             self.assertEqual(os.listdir(d), [])          # the inbox copy never outlives the call
@@ -161,7 +162,7 @@ class TestRetry(unittest.TestCase):
 
 class TestUnit(unittest.TestCase):
     def test_selftest(self):
-        with patch("builtins.print"), patch.object(sys, "stderr"):
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             e.selftest()
 
     def test_density_depends_on_style(self):
@@ -251,11 +252,10 @@ class TestIntegration(unittest.TestCase):
 
 class TestFunctional(unittest.TestCase):
     def run_main(self, argv):
-        out = []
-        with patch("nova_hear.loudness", return_value=LOUD), patch.object(sys, "stderr"), \
-                patch("builtins.print", side_effect=lambda *a, **k: out.append(" ".join(map(str, a)))), \
+        out = io.StringIO()   # never mock builtins.print: numba inspects it while compiling and breaks for good
+        with patch("nova_hear.loudness", return_value=LOUD), redirect_stderr(io.StringIO()), redirect_stdout(out), \
                 patch.object(e, "TASTE_DIR", "/nonexistent"):
-            return e.main(argv), "\n".join(out)
+            return e.main(argv), out.getvalue()
 
     def test_minor_draft_passes_and_major_draft_fails(self):
         with tempfile.TemporaryDirectory() as d:
@@ -281,7 +281,7 @@ class TestFunctional(unittest.TestCase):
         self.assertIn("verdict #7 stored", text)
 
     def test_missing_file_is_a_usage_error(self):
-        with self.assertRaises(SystemExit), patch.object(sys, "stderr"):
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
             e.main(["check", "/nonexistent/draft.wav"])
 
     def test_silent_draft_is_refused(self):
