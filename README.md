@@ -4469,3 +4469,38 @@ flowchart LR
     G --> S[nova.digitalnoise.net/operations/lessons-learned-date]
     H --> L
 ```
+
+## An Ear for Our Own Drafts — `nova_ear.py` (2026-12-11)
+
+`nova_hear.py` describes other people's finished tracks. `nova_ear.py` judges music Nova and Claude **made**, before Jordan has to listen: Claude composes by writing synthesis code and cannot hear the result, so known mistakes used to reach his ears first. Each check names the failure it would have caught.
+
+| Check | What it measures | The failure behind it |
+|---|---|---|
+| density | full-mix onsets per second against a per-style ceiling | a lofi opener he called "far too busy, nearly drum and bass" (5.85/s; its replacement 1.91/s) |
+| mode | minor vs major third over the bass note, plus the Krumhansl key profile (`--remix` reports only) | a soundtrack in a major key that read as cheerful |
+| balance | energy below 250 Hz, below 60 Hz and above 4 kHz against the spread of his 5,547 five-star tracks | a first render that was 76% sub-bass |
+| sub_pitch, small_speakers, mono_bass, infrasound | strongest low partial, harmonics above 100 Hz, L/R correlation below 120 Hz, energy below 20 Hz | bass that vanishes on small speakers or cancels in mono |
+| timing | strong attacks against a 16th grid at `--bpm` after removing one swing offset; drift per minute | "out of time from time to time" |
+| intended_onsets | rendered attacks against the times the score meant (`--events`) | a chop aligned by its slice start instead of its attack |
+| taste (INFO only) | P(resembles a five-star track rather than a one/two-star one): a logistic model on 14 measures (hold-out AUC 0.71) and one on CLAP embeddings (0.86) | none: it scored a rejected draft 0.75, so it never fails a draft |
+| reference | octave-band balance against a track he loves (`--ref`) | — |
+| listening model (`--listen`) | Qwen3-Omni on the Studio answers busy/dark/aggressive/timing for three clips (`nova_hear_listen.py` `POST /ask`) | a labelled guess: it called one calm draft "industrial techno" |
+
+**Verdicts.** Jordan: "I like powerful music that makes me feel ... angry or sad but I can't say why." So `nova_ear.py verdict` stores what he *felt* (`--felt angry,powerful --strength 4`, his words verbatim) beside every measurement in `nova_ops.music_draft_verdicts`, never a reason. `nova_ear.py learn` lists where the critic disagreed with him (a liked draft it failed, a rejected draft it passed) and how the research's cue scores for power, anger, sadness and darkness move with how strongly he felt it.
+
+```mermaid
+flowchart LR
+    D[draft.wav] --> M[measure: features, low end, grid, loudness]
+    M --> J[judge: PASS / WARN / FAIL with the reason]
+    M --> T[taste models: measures + CLAP, INFO only]
+    D -. --listen .-> Q[Studio: Qwen3-Omni /ask, bare inbox name only]
+    J --> R[report, exit 1 on FAIL]
+    T --> R
+    Q --> R
+    R --> E((Jordan's ears))
+    E -- felt + strength + words --> V[(music_draft_verdicts)]
+    V --> L[learn: where the critic was wrong]
+    L -. thresholds .-> J
+```
+
+Taste models and library data live outside this repo (`NOVA_EAR_TASTE`). The listening endpoint accepts only the bare name of a file already in the NAS inbox (no paths), keeps the DNS allowlist and single flight, and strips model text to plain words. The listening service is pinned to `python3.14`: its mlx-vlm venv is built for 3.14, and a Homebrew upgrade of `python3` left a restart waiting on a macOS network-volume prompt. Limits: the grid check sees drift, jitter and flams but not a phrase on the wrong step (use `--events`); nothing here knows whether a draft is good. Tests: `tests/test_nova_ear.py` (30, all seven categories). Theory behind the thresholds: ops-DB docs `music-theory` and `music-theory-01` to `-08`.

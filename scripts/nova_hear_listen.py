@@ -1,7 +1,9 @@
-#!/opt/homebrew/bin/python3
+#!/opt/homebrew/bin/python3.14
 """nova_hear_listen.py — Studio-only "listening" service for nova_hear's vocal call (Jordan 2026-10-19).
 
 POST /vocals {"url": "<youtube watch url>"} -> {"lead_vocal": bool, "gender": ..., "style": ..., "votes": [...]}
+POST /ask    {"file": "<name>.wav"}  -> how one of OUR drafts sounds (nova_ear.py): busy/dark/aggressive 1-5,
+             timing, genre, a short note. The file must already sit in the NAS inbox; only its bare name is accepted.
 GET  /health -> {"ok": true, "busy": bool}
 
 Qwen3-Omni-30B-A3B (MLX 4-bit, mlx-vlm venv on /Volumes/Data) hears 3 x 30 s clips at ~20/50/75 % of the
@@ -48,6 +50,14 @@ PROMPT = ("Listen to this audio clip. Answer ONLY with JSON, no prose: "
           '"style": "melodic singing"|"rapping"|"spoken"|"mixed"|"none"|"unsure"}. '
           "lead_vocal is true only if a person is singing, rapping or speaking over the music in this clip. "
           "Use unsure when you cannot tell.")
+INBOX = os.environ.get("NOVA_EAR_INBOX", "/Volumes/nas/nova-drafts/hear/inbox")
+FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.(wav|mp3|flac|m4a)$")   # a bare name: no path, no dotfile
+TIMINGS = ("tight", "loose", "unsure")
+ASK_PROMPT = ("Listen to this music clip. Answer ONLY with JSON, no prose: "
+              '{"busy": 1-5, "dark": 1-5, "aggressive": 1-5, "timing": "tight"|"loose"|"unsure", '
+              '"genre": "<two or three words>", "note": "<at most 20 words on how it sounds>"}. '
+              "busy: 1 = sparse and calm, 5 = dense and frantic. dark: 1 = bright and cheerful, 5 = dark and menacing. "
+              "aggressive: 1 = gentle, 5 = violent. timing is loose only if hits sound out of time with each other.")
 LOCK = threading.Lock()
 _allow = {"t": 0.0, "ips": set()}
 
@@ -105,7 +115,47 @@ def majority(votes: list[dict]) -> dict:
             "style": pick("style", ("unsure",)) or "unsure", "votes": votes}
 
 
-def listen(url: str) -> dict:
+def parse_ask(raw: str) -> dict | None:
+    m = re.search(r"\{.*?\}", raw or "", re.S)
+    if not m:
+        return None
+    try:
+        d = json.loads(m.group(0))
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(d, dict):
+        return None
+    score = lambda k: int(d[k]) if isinstance(d.get(k), (int, float)) and 1 <= d[k] <= 5 else None   # noqa: E731
+    t = str(d.get("timing", "unsure")).lower().strip()
+    clean = lambda k, n: re.sub(r"[^\w ,.'&/-]", "", str(d.get(k, "")))[:n].strip()   # noqa: E731 — model text is data
+    return {"busy": score("busy"), "dark": score("dark"), "aggressive": score("aggressive"),
+            "timing": t if t in TIMINGS else "unsure", "genre": clean("genre", 40), "note": clean("note", 160)}
+
+
+def summarize(votes: list[dict]) -> dict:
+    """Median of each 1-5 score over the clips; timing is 'loose' only when most clips say so."""
+    out = {}
+    for k in ("busy", "dark", "aggressive"):
+        v = sorted(x[k] for x in votes if x and x.get(k) is not None)
+        out[k] = v[len(v) // 2] if v else None
+    firm = [x["timing"] for x in votes if x and x.get("timing") in ("tight", "loose")]
+    out["timing"] = Counter(firm).most_common(1)[0][0] if firm and Counter(firm).most_common(1)[0][1] * 2 > len(firm) else "unsure"
+    out["genre"] = [x["genre"] for x in votes if x and x.get("genre")]
+    out["notes"] = [x["note"] for x in votes if x and x.get("note")]
+    out["votes"] = votes
+    return out
+
+
+def inbox_path(name: str) -> str | None:
+    """The inbox file for a bare name, or None: no separators, no traversal, must be a real file inside INBOX."""
+    if not isinstance(name, str) or not FILE_RE.match(name):
+        return None
+    p = os.path.realpath(os.path.join(INBOX, name))
+    return p if os.path.dirname(p) == os.path.realpath(INBOX) and os.path.isfile(p) else None
+
+
+def listen(url: str | None, local: str | None = None) -> dict:
+    """Vocal call for a YouTube url, or (local = a file already on disk) the draft questions."""
     import mlx.core as mx
     mx.set_memory_limit(48 << 30)
     mx.set_cache_limit(4 << 30)
@@ -113,9 +163,10 @@ def listen(url: str) -> dict:
     from mlx_vlm.prompt_utils import apply_chat_template
     os.makedirs(WORK, exist_ok=True)
     t0 = time.time()
+    question, parse, tokens = (ASK_PROMPT, parse_ask, 160) if local else (PROMPT, parse_answer, 80)
     with tempfile.TemporaryDirectory(dir=WORK) as d:
-        src = os.path.join(d, "a.wav")
-        for attempt in range(3):   # intermittent googlevideo 403s
+        src = local or os.path.join(d, "a.wav")
+        for attempt in range(0 if local else 3):   # intermittent googlevideo 403s
             subprocess.run([YTDLP, "--no-warnings", "--socket-timeout", "30", "--no-playlist", "-f", "bestaudio",
                             "-x", "--audio-format", "wav", "-o", os.path.join(d, "a.%(ext)s"), url],
                            capture_output=True, text=True, timeout=60)
@@ -134,15 +185,15 @@ def listen(url: str) -> dict:
             clips.append(c)
         model, processor = load(MODEL)
         try:
-            prompt = apply_chat_template(processor, model.config, PROMPT, num_audios=1)
+            prompt = apply_chat_template(processor, model.config, question, num_audios=1)
             votes = []
             for c in clips:
-                out = generate(model, processor, prompt, audio=[c], max_tokens=80, temperature=0.0, verbose=False)
-                votes.append(parse_answer(getattr(out, "text", out)))
+                out = generate(model, processor, prompt, audio=[c], max_tokens=tokens, temperature=0.0, verbose=False)
+                votes.append(parse(getattr(out, "text", out)))
         finally:
             del model
             mx.clear_cache()
-    res = majority(votes)
+    res = summarize(votes) if local else majority(votes)
     res["seconds"] = round(time.time() - t0, 1)
     res["peak_gb"] = round(mx.get_peak_memory() / 2**30, 1)
     return res
@@ -170,20 +221,29 @@ class Handler(BaseHTTPRequestHandler):
         if not allowed(ip):
             log(f"refused {ip}")
             return self._send(403, {"error": "caller not allowlisted"})
-        if self.path != "/vocals":
+        if self.path not in ("/vocals", "/ask"):
             return self._send(404, {"error": "not found"})
         try:
-            url = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0) or 0)) or b"{}").get("url", "")
-        except json.JSONDecodeError:
-            url = ""
-        if not YT_RE.match(url):
+            n = int(self.headers.get("Content-Length", 0) or 0)
+            body = json.loads(self.rfile.read(min(n, 4096)) or b"{}")
+        except (json.JSONDecodeError, ValueError):
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        url, local = body.get("url", ""), None
+        if self.path == "/ask":
+            url, local = str(body.get("file", ""))[:90], inbox_path(body.get("file", ""))
+            if not local:
+                return self._send(400, {"error": "file must be the bare name of an audio file in the inbox"})
+        elif not isinstance(url, str) or not YT_RE.match(url):
             return self._send(400, {"error": "url must be a youtube watch url"})
         if not LOCK.acquire(blocking=False):
             return self._send(503, {"error": "busy"})
         try:
-            res = listen(url)
-            log(f"{ip} {url}: {res['gender']} / {res['style']} / lead={res['lead_vocal']} "
-                f"({res['seconds']}s, peak {res['peak_gb']} GB)")
+            res = listen(url, local)
+            log(f"{ip} {url}: " + (f"busy {res['busy']} dark {res['dark']} aggressive {res['aggressive']} timing {res['timing']}"
+                                   if local else f"{res['gender']} / {res['style']} / lead={res['lead_vocal']}") +
+                f" ({res['seconds']}s, peak {res['peak_gb']} GB)")
             self._send(200, res)
         except Exception as e:  # noqa: BLE001
             log(f"{ip} {url}: failed {type(e).__name__}: {e}")
@@ -205,6 +265,11 @@ def selftest():
     assert t["gender"] == "unsure" and t["style"] == "unsure"            # 1-1 tie is not a call
     assert YT_RE.match("https://www.youtube.com/watch?v=vZexE7wAvBE") and not YT_RE.match("file:///etc/passwd")
     assert allowed("127.0.0.1") and not allowed("203.0.113.9")
+    assert inbox_path("../etc/passwd") is None and inbox_path("/etc/passwd") is None and inbox_path(".hidden.wav") is None
+    q = parse_ask('{"busy": 4, "dark": 9, "aggressive": 2, "timing": "LOOSE", "genre": "lo-fi <b>", "note": "ok"}')
+    assert q == {"busy": 4, "dark": None, "aggressive": 2, "timing": "loose", "genre": "lo-fi b", "note": "ok"}, q
+    sm = summarize([q, dict(q, busy=2), dict(q, busy=5, timing="tight")])
+    assert sm["busy"] == 4 and sm["timing"] == "loose" and sm["dark"] is None, sm
     print("selftest OK")
 
 
