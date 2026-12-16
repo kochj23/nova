@@ -85,6 +85,12 @@ def pg_connect():
     return psycopg2.connect(DB_DSN)
 
 
+# Set when the Wazuh pull fails, so main() exits non-zero AFTER the other steps ran.
+# Without it the bridge reported success for 4 days (2026-12-12..16) while the indexer
+# refused every query (heap circuit breaker, HTTP 429) and no events were stored.
+_RUN = {"wazuh_query_failed": False}
+
+
 def wazuh_query(query_body):
     req = urllib.request.Request(
         f"{WAZUH_URL}/wazuh-alerts-*/_search",
@@ -128,6 +134,7 @@ def sync_wazuh_to_pg():
     except Exception as e:
         log(f"Wazuh query failed: {e}")
         conn.close()
+        _RUN["wazuh_query_failed"] = True
         return 0
 
     hits = data.get("hits", {}).get("hits", [])
@@ -536,6 +543,8 @@ def main():
         log(f"vault7 TTP scan failed (non-fatal): {e}")
 
     log("Bridge run complete")
+    if _RUN["wazuh_query_failed"]:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

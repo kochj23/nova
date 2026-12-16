@@ -161,10 +161,35 @@ class TestRetry(unittest.TestCase):
         # RETRY GAP: sync_wazuh_to_pg/wazuh_query — one attempt per 2-min run; failure returns 0, conn closed
         conn = _Conn({"MAX(ts)": (None,)})
         with patch.object(wb, "pg_connect", return_value=conn), \
+                patch.dict(wb._RUN, {"wazuh_query_failed": False}), \
                 patch.object(wb, "wazuh_query", side_effect=OSError("down")) as q:
             self.assertEqual(wb.sync_wazuh_to_pg(), 0)
         self.assertEqual(q.call_count, 1)
         self.assertTrue(conn.closed)
+
+    def test_failed_wazuh_query_makes_main_exit_nonzero_after_all_steps(self):
+        # 2026-12-12..16: indexer returned 429 for 4 days and the bridge exited 0 every run.
+        ran = []
+        conn = _Conn({"MAX(ts)": (None,)})
+        v7 = types.SimpleNamespace(scan=MagicMock())
+        rest = ("correlate_events", "compute_threat_scores", "write_observations",
+                "sync_bb_annotations", "auto_forensics")
+        patches = [patch.object(wb, s, side_effect=(lambda s=s: ran.append(s))) for s in rest]
+        for p in patches:
+            p.start()
+        try:
+            with patch.dict(wb._RUN, {"wazuh_query_failed": False}), \
+                    patch.dict(sys.modules, {"nova_vault7_ttp": v7}), \
+                    patch.object(wb, "pg_connect", return_value=conn), \
+                    patch.object(wb, "wazuh_query", side_effect=OSError("HTTP Error 429")):
+                with self.assertRaises(SystemExit) as cm:
+                    wb.main()
+        finally:
+            for p in patches:
+                p.stop()
+        self.assertEqual(cm.exception.code, 1)
+        self.assertEqual(ran, list(rest))
+        v7.scan.assert_called_once()
 
     def test_memory_and_bb_failures_fail_open(self):
         # RETRY GAP: ingest_to_memory / sync_bb_annotations — one HTTP attempt each, failures swallowed

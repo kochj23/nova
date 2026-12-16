@@ -553,11 +553,11 @@ def call_openrouter(system: str, user: str, model: str = "anthropic/claude-haiku
                 return None
             if proc.returncode != 0:
                 log(f"Claude Code call failed ({cli_model}) attempt {_attempt}/{_attempts}: "
-                    f"{(err or '').strip()[:300]}")
+                    f"{(err or out or '').strip()[:300]}")
                 if _attempt < _attempts:
                     _time.sleep(2 * _attempt)
                     continue
-                _llm_failed(f"exit {proc.returncode}: {(err or '').strip()[:200]}")
+                _llm_failed(f"exit {proc.returncode}: {(err or out or '').strip()[:200]}")
                 return None
             text = (out or "").strip()
             if not text:
