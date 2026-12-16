@@ -30,6 +30,16 @@ DB_DSN = _nova_dsn.pg_dsn("nova_ops")
 SSH_OPTS = ["-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=no"]
 
 
+# Keep /opt/homebrew/bin/python3 on the interpreter that holds Nova's packages.
+# ponytail: pinned to 3.14; change NOVA_PY when the packages are installed on a newer one.
+NOVA_PY = "/opt/homebrew/opt/python@3.14/bin/python3.14"
+PYTHON3_GUARD = (
+    f"[ -x {NOVA_PY} ] || exit 0; "
+    "/opt/homebrew/bin/python3 -c 'import yaml, psycopg2' 2>/dev/null && exit 0; "
+    f"ln -sfn {NOVA_PY} /opt/homebrew/bin/python3 && "
+    "echo \"python3 lacked Nova packages after brew upgrade; relinked to python@3.14\""
+)
+
 def log(msg):
     ts = datetime.now().strftime("%H:%M:%S")
     print(f"[cinc-daily {ts}] {msg}", flush=True)
@@ -252,6 +262,15 @@ def apply_updates(node):
             log(f"  {name}: {out.strip()[:200]}")
         else:
             log(f"  {name}: All packages up to date")
+
+        # 2026-12-10: this nightly upgrade installed python@3.15 and relinked
+        # /opt/homebrew/bin/python3 to it. It has none of Nova's packages, so the Studio
+        # scheduler and ~95 LaunchAgents died on their next restart (2 days dark). The weekly
+        # brew_autoupdate.sh had this guard; the nightly path did not.
+        rc, out, _ = ssh_cmd(host, user, PYTHON3_GUARD, timeout=30)
+        if out.strip():
+            updates_applied.append({"action": "python3-relink", "output": out.strip()[:200]})
+            log(f"  {name}: {out.strip()[:200]}")
 
         # 2026-11-16: a pinned formula is NOT protected from its dylib deps being upgraded
         # underneath it — node broke 3x this way (dyld "Library not loaded"), llama.cpp once.

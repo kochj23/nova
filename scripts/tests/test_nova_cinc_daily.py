@@ -65,8 +65,32 @@ class TestSecurity(unittest.TestCase):
         with patch.object(cd, "ssh_cmd", side_effect=lambda h, u, c, timeout=60: (seen.append(c), (0, "", ""))[1]), _quiet():
             cd.apply_updates(MAC)
         self.assertTrue(seen[0].index("brew pin") < seen[0].index("brew upgrade"))
-        for keg in ("postgresql@17", "pgbouncer", "node"):
+        for keg in ("postgresql@17", "pgbouncer", "python@3.14"):   # node unpinned 2026-11-16
             self.assertIn(keg, seen[0])
+
+    def test_python3_guard_runs_after_brew_upgrade(self):
+        # 2026-12-10: nightly brew upgrade relinked python3 to 3.15 and killed the Studio scheduler.
+        seen = []
+        with patch.object(cd, "ssh_cmd", side_effect=lambda h, u, c, timeout=60: (seen.append(c), (0, "", ""))[1]), _quiet():
+            cd.apply_updates(MAC)
+        self.assertEqual(seen[1], cd.PYTHON3_GUARD)
+        self.assertIn("python@3.14", cd.PYTHON3_GUARD)
+        self.assertLess(cd.PYTHON3_GUARD.index("import yaml"), cd.PYTHON3_GUARD.index("ln -sfn"))
+
+    def test_python3_guard_only_relinks_a_broken_python3(self):
+        import subprocess, tempfile, os
+        d = tempfile.mkdtemp()
+        ok, bad = os.path.join(d, "ok"), os.path.join(d, "bad")
+        open(ok, "w").write("#!/bin/sh\nexit 0\n"); open(bad, "w").write("#!/bin/sh\nexit 1\n")
+        os.chmod(ok, 0o755); os.chmod(bad, 0o755)
+        link = os.path.join(d, "python3")
+        guard = cd.PYTHON3_GUARD.replace(cd.NOVA_PY, ok).replace("/opt/homebrew/bin/python3", link)
+        os.symlink(bad, link)
+        out = subprocess.run(["sh", "-c", guard], capture_output=True, text=True).stdout
+        self.assertEqual(os.readlink(link), ok)
+        self.assertIn("relinked", out)
+        out = subprocess.run(["sh", "-c", guard], capture_output=True, text=True).stdout
+        self.assertEqual(out, "")
 
 
 class TestPerformance(unittest.TestCase):
