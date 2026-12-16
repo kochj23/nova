@@ -218,14 +218,152 @@ def _serve():
     return srv, srv.server_address[1]
 
 
-def _post(port, obj):
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/vocals", data=json.dumps(obj).encode(),
+def _post(port, obj, path="/vocals"):
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=json.dumps(obj).encode(),
                                  headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=5) as r:
             return r.status, json.loads(r.read())
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read() or b"{}")
+
+
+# ── /hear: an open question about inbox files, for Claude (2026-12-15) ───────────────────────────────────────────
+class HearCase(unittest.TestCase):
+    """An inbox with two real files; the model itself is never loaded."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        for n in ("a.wav", "b.wav"):
+            (Path(self.tmp.name) / n).write_bytes(b"RIFF")
+        (Path(self.tmp.name) / "secret.txt").write_text("x")
+        self.p = patch.object(hl, "INBOX", self.tmp.name)
+        self.p.start()
+
+    def tearDown(self):
+        self.p.stop()
+        self.tmp.cleanup()
+
+
+class TestSecurityHear(HearCase):
+    def test_only_bare_inbox_audio_names_are_accepted(self):
+        for bad in (["../a.wav"], ["/etc/passwd"], ["secret.txt"], [".a.wav"], ["a.wav", "missing.wav"], ["a.wav", 7],
+                    "a.wav", [], None, ["a.wav"] * (hl.HEAR_MAX_FILES + 1)):
+            self.assertIsNone(hl.hear_files(bad), bad)
+        self.assertEqual(set(hl.hear_files(["a.wav", "b.wav"])), {"a.wav", "b.wav"})
+
+    def test_symlink_out_of_the_inbox_is_refused(self):
+        (Path(self.tmp.name) / "link.wav").symlink_to("/etc/hosts")
+        self.assertIsNone(hl.hear_files(["link.wav"]))
+
+    def test_model_text_is_cleaned_and_capped(self):
+        out = hl.clean_answer("ok <img src=x onerror=1>`id`\x1b[31m\n" + "z" * 5000)
+        self.assertNotRegex(out, r"[<>`=\x00-\x1f\\$]")
+        self.assertEqual(len(out), 600)
+
+    def test_question_must_be_short_printable_text(self):
+        for bad in (None, 5, ["q"], "", "hi", "x" * (hl.HEAR_Q_MAX + 1)):
+            self.assertIsNone(hl.clean_question(bad), bad)
+        self.assertEqual(hl.clean_question("is it\x00 gritty?\n"), "is it  gritty?")
+
+    def test_unlisted_caller_never_reaches_the_model(self):
+        srv, port = _serve()
+        try:
+            with patch.object(hl, "allowed", return_value=False), patch.object(hl, "hear") as m:
+                self.assertEqual(_post(port, {"files": ["a.wav"], "question": "gritty?"}, "/hear")[0], 403)
+                m.assert_not_called()
+        finally:
+            srv.shutdown()
+
+
+class TestPerformanceHear(HearCase):
+    def test_validation_is_cheap(self):
+        t = time.time()
+        for _ in range(2000):
+            hl.clean_question("what carries the hook in this clip?")
+            hl.clean_answer("a dusty piano loop over a swung drum break " * 30)
+        self.assertLess(time.time() - t, 1.0)
+
+
+class TestRetryHear(HearCase):
+    def test_busy_service_answers_503_and_model_error_answers_500(self):
+        srv, port = _serve()
+        body = {"files": ["a.wav"], "question": "gritty?"}
+        try:
+            with patch.object(hl, "allowed", return_value=True):
+                hl.LOCK.acquire()
+                try:
+                    self.assertEqual(_post(port, body, "/hear")[0], 503)
+                finally:
+                    hl.LOCK.release()
+                with patch.object(hl, "hear", side_effect=RuntimeError("out of memory")):
+                    code, res = _post(port, body, "/hear")
+                self.assertEqual(code, 500)
+                self.assertFalse(hl.LOCK.locked())                      # the lock is released after a failure
+        finally:
+            srv.shutdown()
+
+
+class TestUnitHear(HearCase):
+    def test_json_survives_cleaning_so_a_caller_can_ask_for_it(self):
+        self.assertEqual(json.loads(hl.clean_answer('{"gritty": 4, "note": "dusty, swung"}'))["gritty"], 4)
+
+    def test_answer_object_with_text_attribute(self):
+        self.assertEqual(hl.clean_answer(type("R", (), {"text": "warm bass"})()), "warm bass")
+        self.assertEqual(hl.clean_answer(None), "")
+
+
+class TestIntegrationHear(HearCase):
+    def test_round_trip_over_http(self):
+        srv, port = _serve()
+        res = {"answers": {"a.wav": ["dusty piano"], "b.wav": ["clean synth"]}, "seconds": 2.0, "peak_gb": 20.1}
+        try:
+            with patch.object(hl, "allowed", return_value=True), patch.object(hl, "hear", return_value=res) as m:
+                code, body = _post(port, {"files": ["a.wav", "b.wav"], "question": " what is the lead sound? "}, "/hear")
+            self.assertEqual((code, body["answers"]["b.wav"]), (200, ["clean synth"]))
+            files, question = m.call_args[0]
+            self.assertEqual((sorted(files), question), (["a.wav", "b.wav"], "what is the lead sound?"))
+            self.assertTrue(all(Path(v).parent.samefile(self.tmp.name) for v in files.values()))
+        finally:
+            srv.shutdown()
+
+
+class TestFunctionalHear(HearCase):
+    def test_bad_requests_are_400_and_never_load_the_model(self):
+        srv, port = _serve()
+        try:
+            with patch.object(hl, "allowed", return_value=True), patch.object(hl, "hear") as m:
+                for body in ({"files": ["a.wav"]}, {"question": "gritty?"}, {"files": ["nope.wav"], "question": "gritty?"},
+                             {"files": ["a.wav"], "question": "x"}, {"files": "a.wav", "question": "gritty?"}, {}):
+                    self.assertEqual(_post(port, body, "/hear")[0], 400, body)
+                m.assert_not_called()
+        finally:
+            srv.shutdown()
+
+    def test_hear_cuts_every_file_and_answers_every_clip_with_one_model_load(self):
+        import types
+        loads = []
+        fake = {"mlx": types.ModuleType("mlx"), "mlx.core": types.SimpleNamespace(
+                    set_memory_limit=lambda n: None, set_cache_limit=lambda n: None, clear_cache=lambda: None,
+                    get_peak_memory=lambda: 21 << 30),
+                "mlx_vlm": types.SimpleNamespace(load=lambda m: (loads.append(m), (types.SimpleNamespace(config=None), object()))[1],
+                                                 generate=lambda *a, audio, **k: f"heard {Path(audio[0]).name}"),
+                "mlx_vlm.prompt_utils": types.SimpleNamespace(apply_chat_template=lambda *a, **k: "P")}
+        fake["mlx"].core = fake["mlx.core"]
+        with patch.dict(sys.modules, fake), patch.object(hl, "WORK", self.tmp.name), \
+                patch.object(hl, "cut_clips", side_effect=lambda src, d, tag="c": [f"{d}/{tag}0.wav", f"{d}/{tag}1.wav"]):
+            res = hl.hear(hl.hear_files(["a.wav", "b.wav"]), "gritty?")
+        self.assertEqual(len(loads), 1)
+        self.assertEqual(res["answers"], {"a.wav": ["heard f0-0.wav", "heard f0-1.wav"], "b.wav": ["heard f1-0.wav", "heard f1-1.wav"]})
+        self.assertEqual(res["peak_gb"], 21.0)
+
+
+class TestFrameHear(unittest.TestCase):
+    def test_hear_endpoint_is_documented_and_capped(self):
+        self.assertIn("POST /hear", hl.__doc__)
+        self.assertLessEqual(hl.HEAR_MAX_FILES, 40)
+        self.assertNotIn("mlx", vars(hl))                               # still nothing heavy at import
 
 
 if __name__ == "__main__":

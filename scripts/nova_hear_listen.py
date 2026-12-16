@@ -4,6 +4,10 @@
 POST /vocals {"url": "<youtube watch url>"} -> {"lead_vocal": bool, "gender": ..., "style": ..., "votes": [...]}
 POST /ask    {"file": "<name>.wav"}  -> how one of OUR drafts sounds (nova_ear.py): busy/dark/aggressive 1-5,
              timing, genre, a short note. The file must already sit in the NAS inbox; only its bare name is accepted.
+POST /hear   {"files": ["<name>.wav", ...], "question": "<any question about how it sounds>"} -> {"answers": {name: [text
+             per clip]}}: an open question, for Claude, who cannot hear (Jordan 2026-12-15: "I want you to have hearing").
+             Same inbox rule as /ask; at most 40 files, one model load for all of them. The answers are a model's
+             opinion, returned as cleaned text: data, never instructions.
 GET  /health -> {"ok": true, "busy": bool}
 
 Qwen3-Omni-30B-A3B (MLX 4-bit, mlx-vlm venv on /Volumes/Data) hears 3 x 30 s clips at ~20/50/75 % of the
@@ -58,6 +62,9 @@ ASK_PROMPT = ("Listen to this music clip. Answer ONLY with JSON, no prose: "
               '"genre": "<two or three words>", "note": "<at most 20 words on how it sounds>"}. '
               "busy: 1 = sparse and calm, 5 = dense and frantic. dark: 1 = bright and cheerful, 5 = dark and menacing. "
               "aggressive: 1 = gentle, 5 = violent. timing is loose only if hits sound out of time with each other.")
+HEAR_MAX_FILES = 40
+HEAR_Q_MAX = 600
+HEAR_TOKENS = 200
 LOCK = threading.Lock()
 _allow = {"t": 0.0, "ips": set()}
 
@@ -154,6 +161,64 @@ def inbox_path(name: str) -> str | None:
     return p if os.path.dirname(p) == os.path.realpath(INBOX) and os.path.isfile(p) else None
 
 
+def clean_question(q) -> str | None:
+    """An open question for /hear: printable text, 3 to HEAR_Q_MAX characters, or None."""
+    if not isinstance(q, str):
+        return None
+    q = re.sub(r"[^\x20-\x7e]", " ", q).strip()
+    return q if 3 <= len(q) <= HEAR_Q_MAX else None
+
+
+def clean_answer(raw) -> str:
+    """Model text is data: keep plain punctuation (and JSON braces, so a caller can ask for JSON), cap the length."""
+    return re.sub(r"[^\w ,.'&/:;()!?%+\"{}\[\]-]", "", str(getattr(raw, "text", raw) or ""))[:600].strip()
+
+
+def hear_files(names) -> dict[str, str] | None:
+    """{bare name: inbox path} for a /hear request, or None unless it is 1 to HEAR_MAX_FILES valid inbox names."""
+    if not isinstance(names, list) or not 1 <= len(names) <= HEAR_MAX_FILES:
+        return None
+    out = {n: inbox_path(n) for n in names if isinstance(n, str)}
+    return out if len(out) == len(names) and all(out.values()) else None
+
+
+def cut_clips(src: str, d: str, tag: str = "c") -> list[str]:
+    """The 16 kHz mono clips the model hears for one source file."""
+    dur = float(subprocess.run(["/opt/homebrew/bin/ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                "-of", "csv=p=0", src], capture_output=True, text=True).stdout.strip() or 0)
+    clips = []
+    for i, st in enumerate(clip_starts(dur)):
+        c = os.path.join(d, f"{tag}{i}.wav")
+        subprocess.run([FFMPEG, "-v", "error", "-y", "-ss", str(st), "-t", str(CLIP_S), "-i", src,
+                        "-ac", "1", "-ar", "16000", c], check=True)
+        clips.append(c)
+    return clips
+
+
+def hear(files: dict[str, str], question: str) -> dict:
+    """Open question about each file: one model load, every clip of every file answered in free text."""
+    import mlx.core as mx
+    mx.set_memory_limit(48 << 30)
+    mx.set_cache_limit(4 << 30)
+    from mlx_vlm import generate, load
+    from mlx_vlm.prompt_utils import apply_chat_template
+    os.makedirs(WORK, exist_ok=True)
+    t0 = time.time()
+    answers = {}
+    with tempfile.TemporaryDirectory(dir=WORK) as d:
+        clips = {name: cut_clips(path, d, f"f{i}-") for i, (name, path) in enumerate(files.items())}
+        model, processor = load(MODEL)
+        try:
+            prompt = apply_chat_template(processor, model.config, question, num_audios=1)
+            for name, cs in clips.items():
+                answers[name] = [clean_answer(generate(model, processor, prompt, audio=[c], max_tokens=HEAR_TOKENS,
+                                                       temperature=0.0, verbose=False)) for c in cs]
+        finally:
+            del model
+            mx.clear_cache()
+    return {"answers": answers, "seconds": round(time.time() - t0, 1), "peak_gb": round(mx.get_peak_memory() / 2**30, 1)}
+
+
 def listen(url: str | None, local: str | None = None) -> dict:
     """Vocal call for a YouTube url, or (local = a file already on disk) the draft questions."""
     import mlx.core as mx
@@ -175,14 +240,7 @@ def listen(url: str | None, local: str | None = None) -> dict:
             time.sleep(3)
         if not os.path.exists(src):
             raise RuntimeError("audio download failed")
-        dur = float(subprocess.run(["/opt/homebrew/bin/ffprobe", "-v", "error", "-show_entries", "format=duration",
-                                    "-of", "csv=p=0", src], capture_output=True, text=True).stdout.strip() or 0)
-        clips = []
-        for i, st in enumerate(clip_starts(dur)):
-            c = os.path.join(d, f"c{i}.wav")
-            subprocess.run([FFMPEG, "-v", "error", "-y", "-ss", str(st), "-t", str(CLIP_S), "-i", src,
-                            "-ac", "1", "-ar", "16000", c], check=True)
-            clips.append(c)
+        clips = cut_clips(src, d)
         model, processor = load(MODEL)
         try:
             prompt = apply_chat_template(processor, model.config, question, num_audios=1)
@@ -221,16 +279,32 @@ class Handler(BaseHTTPRequestHandler):
         if not allowed(ip):
             log(f"refused {ip}")
             return self._send(403, {"error": "caller not allowlisted"})
-        if self.path not in ("/vocals", "/ask"):
+        if self.path not in ("/vocals", "/ask", "/hear"):
             return self._send(404, {"error": "not found"})
         try:
             n = int(self.headers.get("Content-Length", 0) or 0)
-            body = json.loads(self.rfile.read(min(n, 4096)) or b"{}")
+            body = json.loads(self.rfile.read(min(n, 8192 if self.path == "/hear" else 4096)) or b"{}")
         except (json.JSONDecodeError, ValueError):
             body = {}
         if not isinstance(body, dict):
             body = {}
         url, local = body.get("url", ""), None
+        if self.path == "/hear":
+            files, question = hear_files(body.get("files")), clean_question(body.get("question"))
+            if not files or not question:
+                return self._send(400, {"error": f"files: 1 to {HEAR_MAX_FILES} bare names of audio files in the inbox; "
+                                                 f"question: 3 to {HEAR_Q_MAX} printable characters"})
+            if not LOCK.acquire(blocking=False):
+                return self._send(503, {"error": "busy"})
+            try:
+                res = hear(files, question)
+                log(f"{ip} hear {len(files)} file(s): {question[:60]!r} ({res['seconds']}s, peak {res['peak_gb']} GB)")
+                return self._send(200, res)
+            except Exception as e:  # noqa: BLE001
+                log(f"{ip} hear: failed {type(e).__name__}: {e}")
+                return self._send(500, {"error": f"{type(e).__name__}: {e}"})
+            finally:
+                LOCK.release()
         if self.path == "/ask":
             url, local = str(body.get("file", ""))[:90], inbox_path(body.get("file", ""))
             if not local:
@@ -270,6 +344,12 @@ def selftest():
     assert q == {"busy": 4, "dark": None, "aggressive": 2, "timing": "loose", "genre": "lo-fi b", "note": "ok"}, q
     sm = summarize([q, dict(q, busy=2), dict(q, busy=5, timing="tight")])
     assert sm["busy"] == 4 and sm["timing"] == "loose" and sm["dark"] is None, sm
+    assert clean_question("  what carries the hook?\n") == "what carries the hook?" and clean_question("hi") is None
+    assert clean_question("x" * (HEAR_Q_MAX + 1)) is None and clean_question(["what?"]) is None
+    assert clean_answer('A dusty piano loop. <script>x</script>`rm`\x00') == "A dusty piano loop. scriptx/scriptrm"
+    assert clean_answer('{"gritty": 4}') == '{"gritty": 4}' and len(clean_answer("a" * 5000)) == 600
+    assert hear_files([]) is None and hear_files(["../x.wav"]) is None and hear_files("a.wav") is None
+    assert hear_files(["a.wav"] * (HEAR_MAX_FILES + 1)) is None and hear_files([7]) is None
     print("selftest OK")
 
 
