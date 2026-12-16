@@ -74,7 +74,7 @@ class TestSecurity(unittest.TestCase):
         code, run, _ = _run("NO_MAIL")
         argv = run.call_args[0][0]
         self.assertEqual(argv, ["osascript", str(mf.SCRIPTS / "nova_mail_summary.applescript")])
-        self.assertEqual(run.call_args[1]["timeout"], 120)
+        self.assertEqual(run.call_args[1]["timeout"], 240)   # 120 s failed ~60% of runs
         self.assertNotIn("Work", (SCRIPTS / "nova_mail_summary.applescript").read_text().split("\n")[0])
 
     def test_bodies_are_truncated_in_the_parsed_record(self):

@@ -58,7 +58,7 @@ _RANK_CACHE = {"ts": 0.0, "val": None}
 _MLX_ID_CACHE: dict = {}   # base_url -> (model id, ts)
 
 CHAT_MODEL = os.environ.get("NOVA_CHAT_MODEL", "qwen3:8b")   # the model _call_backend asks ollama for
-CHAT_NODE_ORDER = os.environ.get("NOVA_CHAT_NODE_ORDER", "192.168.1.6,192.168.1.77,192.168.1.7,192.168.1.125,192.168.1.5,192.168.1.86,192.168.1.252").split(",")
+CHAT_NODE_ORDER = os.environ.get("NOVA_CHAT_NODE_ORDER", "192.168.1.6,192.168.1.77,192.168.1.7,192.168.1.150,192.168.1.5,192.168.1.86,192.168.1.252").split(",")
 # 2026-10-08: qwen3 thinking is OFF for chat. Measured on the Studio with the real 7.1k-token prompt: think=True
 # 5.7-8.5 s (350-420 hidden tokens, and it invented tool calls for "how are you feeling"), think=False 1.3 s. On the
 # slower pool nodes the hidden thinking ran past the 45 s timeout — the empty-message "failed mid-request:" errors

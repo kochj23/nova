@@ -13,13 +13,16 @@ from datetime import datetime
 from pathlib import Path
 
 SCRIPTS  = Path.home() / ".openclaw" / "scripts"
+# Mail's "whose date received >" filter takes 85-110 s on these inboxes when healthy, so the old
+# 120 s limit failed ~60% of runs (Nov-Dec 2026). Must stay under nova_mail_deliver's 270 s wrapper.
+OSASCRIPT_TIMEOUT_S = 240
 OUT_FILE = Path.home() / ".openclaw/workspace/state/nova_mail_fetch.txt"
 
 
 def run_applescript():
     result = subprocess.run(
         ["osascript", str(SCRIPTS / "nova_mail_summary.applescript")],
-        capture_output=True, text=True, timeout=120
+        capture_output=True, text=True, timeout=OSASCRIPT_TIMEOUT_S
     )
     if result.returncode != 0:
         return None, result.stderr.strip()

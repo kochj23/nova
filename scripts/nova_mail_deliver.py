@@ -193,7 +193,7 @@ def main():
     log("Running nova_mail_fetch.py...")
     result = subprocess.run(
         ["python3", str(SCRIPTS / "nova_mail_fetch.py")],
-        capture_output=True, text=True, timeout=120
+        capture_output=True, text=True, timeout=270   # > nova_mail_fetch's 240 s, < the scheduler's 300 s
     )
     if result.returncode != 0:
         log(f"Fetch failed: {result.stderr}")
