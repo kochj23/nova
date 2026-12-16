@@ -264,5 +264,38 @@ class TestFrame(unittest.TestCase):
             self.assertTrue(callable(getattr(cc, fn)))
 
 
+
+class TestAuthFallback(unittest.TestCase):
+    """2026-12-11: the long-lived token was revoked and overrode the valid file credential."""
+
+    def _run(self, results):
+        calls = []
+
+        def fake(cmd, **kw):
+            calls.append("CLAUDE_CODE_OAUTH_TOKEN" in kw["env"])
+            return results[len(calls) - 1]
+        with patch.object(cc, "resolve_claude_bin", return_value="claude"), \
+                patch.object(cc, "claude_oauth_token", return_value="tok"), \
+                patch.object(cc.subprocess, "run", side_effect=fake):
+            return cc.claude_generate("hi"), calls
+
+    def test_revoked_token_retries_once_without_it(self):
+        bad = types.SimpleNamespace(returncode=1, stdout="Failed to authenticate: OAuth token revoked.", stderr="")
+        good = types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
+        out, calls = self._run([bad, good])
+        self.assertEqual((out, calls), ("ok", [True, False]))
+
+    def test_auth_error_text_is_never_returned_as_prose(self):
+        bad = types.SimpleNamespace(returncode=1, stdout="Failed to authenticate: OAuth token revoked.", stderr="")
+        with self.assertRaises(RuntimeError) as cm:
+            self._run([bad, bad])
+        self.assertIn("revoked", str(cm.exception))
+
+    def test_non_auth_failure_is_not_retried(self):
+        bad = types.SimpleNamespace(returncode=1, stdout="", stderr="ENOENT")
+        with self.assertRaises(RuntimeError):
+            self._run([bad])
+
+
 if __name__ == "__main__":
     unittest.main()

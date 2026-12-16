@@ -552,6 +552,14 @@ def call_openrouter(system: str, user: str, model: str = "anthropic/claude-haiku
                 _llm_failed(f"timed out after {timeout}s")
                 return None
             if proc.returncode != 0:
+                # A revoked long-lived token overrides the (valid) synced file credential:
+                # drop it and let the remaining attempts use the file credential.
+                try:
+                    from nova_claude_code import is_auth_failure
+                    if _env and is_auth_failure(out, err) and _env.pop("CLAUDE_CODE_OAUTH_TOKEN", None):
+                        log(f"Claude Code auth rejected ({cli_model}) — retrying on the file credential")
+                except ImportError:
+                    pass
                 log(f"Claude Code call failed ({cli_model}) attempt {_attempt}/{_attempts}: "
                     f"{(err or out or '').strip()[:300]}")
                 if _attempt < _attempts:

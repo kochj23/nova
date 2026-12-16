@@ -105,6 +105,16 @@ def claude_oauth_token() -> str | None:
     return None
 
 
+AUTH_FAILURES = ("Failed to authenticate", "OAuth token revoked", "Not logged in",
+                 "Invalid API key", "Please run /login")
+
+
+def is_auth_failure(*texts: str | None) -> bool:
+    """True when claude's output says the login itself was rejected."""
+    blob = " ".join(t or "" for t in texts)
+    return any(m in blob for m in AUTH_FAILURES)
+
+
 def claude_env(base: dict | None = None) -> dict:
     """Environment for a `claude -p` subprocess: HOME forced (launchd-safe, so `claude` finds
     ~/.claude) plus the long-lived OAuth token injected as CLAUDE_CODE_OAUTH_TOKEN when we can
@@ -119,7 +129,7 @@ def claude_env(base: dict | None = None) -> dict:
 def claude_generate(user: str, system: str | None = None,
                     model: str = "sonnet", timeout: int = 240) -> str:
     prompt = user if not system else f"[System instructions]\n{system}\n\n[Task]\n{user}"
-    cmd = [resolve_claude_bin(), "-p"]   # ClaudeCLIMissing (a FileNotFoundError) if absent
+    cmd = [resolve_claude_bin(), "-p", "--tools", "", "--strict-mcp-config", "--setting-sources", ""]   # text-gen only, no tools (2026-11-12 runaway grep); ClaudeCLIMissing (a FileNotFoundError) if absent
     if model:
         cmd += ["--model", model]
     # Prompt goes over stdin, not argv -- a big prompt (e.g. fishbowl channel churn data)
@@ -129,9 +139,16 @@ def claude_generate(user: str, system: str | None = None,
     env = claude_env()
     r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout,
                        env=env)
+    if r.returncode != 0 and is_auth_failure(r.stdout, r.stderr) and env.pop("CLAUDE_CODE_OAUTH_TOKEN", None):
+        # The long-lived token overrides the file credential, so a revoked one (2026-12-11)
+        # blocks a perfectly good synced login. Retry once on the file credential alone.
+        r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout,
+                           env=env)
     out = (r.stdout or "").strip()
-    if not out:
-        raise RuntimeError(f"claude -p empty/failed (rc={r.returncode}): {(r.stderr or '')[:200]}")
+    # claude prints auth errors on STDOUT with a non-zero exit: never hand that back as prose.
+    if r.returncode != 0 or not out:
+        raise RuntimeError(f"claude -p empty/failed (rc={r.returncode}): "
+                           f"{(r.stderr or out or '').strip()[:200]}")
     return out
 
 
