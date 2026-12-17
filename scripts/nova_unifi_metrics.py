@@ -14,6 +14,7 @@ time-series the daemon does not capture:
 
   - Per-client RX/TX bytes (cumulative) + signal              (metric=unifi_client_*)
   - Per-AP / per-radio: clients, channel, satisfaction        (metric=unifi_ap_*)
+  - Gateway / switch board temperatures                      (metric=unifi_device_temp_c)
   - Per-switch port stats: throughput rate, errors, drops,
     PoE power, link speed, # ports up, per-switch # clients    (metric=unifi_port_* / unifi_sw_*)
   - WAN up/down throughput (Bps rate) + speedtest + latency    (metric=unifi_wan_*)
@@ -242,6 +243,18 @@ def collect_devices(rows):
                 rows.append((NOW, "unifi_device_cpu_pct", cpu, json.dumps(base_meta)))
             if mem is not None:
                 rows.append((NOW, "unifi_device_mem_pct", mem, json.dumps(base_meta)))
+
+            # Temperatures: gateway reports a list of sensors, some switches one board value.
+            for sensor in dev.get("temperatures") or []:
+                t = _num(sensor.get("value"))
+                if t is not None:
+                    rows.append((NOW, "unifi_device_temp_c", t,
+                                 json.dumps({**base_meta, "sensor": sensor.get("name") or "board"})))
+            if dev.get("has_temperature"):
+                t = _num(dev.get("general_temperature"))
+                if t is not None:
+                    rows.append((NOW, "unifi_device_temp_c", t,
+                                 json.dumps({**base_meta, "sensor": "board"})))
 
             # ── Access points: per-radio ───────────────────────────────────
             if dtype == "uap":

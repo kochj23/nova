@@ -69,10 +69,20 @@ class _Conn:
 
 DATA = {
     "telemetry.storage_metrics": [("nas", "vol1", T0, 50), ("nas", "vol1", T0 + timedelta(days=10), 60)],
-    "snmp_metrics": [("sw", "10.0.0.2", "disk_storage_used.1", T0, 40), ("sw", "10.0.0.2", "disk_storage_size.1", T0, 100),
-                     ("sw", "10.0.0.2", "disk_storage_used.1", T0 + timedelta(days=1), 41),
-                     ("sw", "10.0.0.2", "disk_storage_size.1", T0 + timedelta(days=1), 100),
-                     ("sw", "10.0.0.2", "garbage", T0, 1)],
+    "snmp_metrics": [("sw", "10.0.0.2", "disk_storage_used.1", T0, 40, "blocks"),
+                     ("sw", "10.0.0.2", "disk_storage_size.1", T0, 100, "blocks"),
+                     ("sw", "10.0.0.2", "disk_storage_descr.1", T0, 1, '"/"'),
+                     # next poll: "/" moved to index 2, index 1 is now a memory pool at 100%
+                     ("sw", "10.0.0.2", "disk_storage_used.2", T0 + timedelta(days=1), 41, "blocks"),
+                     ("sw", "10.0.0.2", "disk_storage_size.2", T0 + timedelta(days=1), 100, "blocks"),
+                     ("sw", "10.0.0.2", "disk_storage_descr.2", T0 + timedelta(days=1), 1, '"/"'),
+                     ("sw", "10.0.0.2", "disk_storage_used.1", T0 + timedelta(days=1), 100, "blocks"),
+                     ("sw", "10.0.0.2", "disk_storage_size.1", T0 + timedelta(days=1), 100, "blocks"),
+                     ("sw", "10.0.0.2", "disk_storage_descr.1", T0 + timedelta(days=1), 1, '"Cached memory"'),
+                     ("sw", "10.0.0.2", "disk_storage_used.9", T0, 5, "blocks"),
+                     ("sw", "10.0.0.2", "disk_storage_size.9", T0, 5, "blocks"),
+                     ("sw", "10.0.0.2", "disk_storage_descr.9", T0, 1, '"/run/credentials/x.service"'),
+                     ("sw", "10.0.0.2", "garbage", T0, 1, None)],
     "FROM node_status": [("studio", "192.168.1.6", 70.0)],
     "SELECT host, used_pct, ts FROM telemetry.disk_forecast": [],
 }
@@ -145,7 +155,14 @@ class TestIntegration(unittest.TestCase):
     def test_snmp_used_over_size_series(self):
         rows = df.from_snmp(_Conn(DATA), 95)
         self.assertEqual(len(rows), 1)
-        self.assertEqual((rows[0]["host"], rows[0]["volume"], rows[0]["used_pct"]), ("sw", "hrStorage.1", 41.0))
+        self.assertEqual((rows[0]["host"], rows[0]["volume"], rows[0]["used_pct"]), ("sw", "/", 41.0))
+        self.assertEqual(rows[0]["n_points"], 2)
+
+    def test_real_mount_skips_memory_and_pseudo_filesystems(self):
+        self.assertEqual(df._real_mount('"/mnt/data"'), "/mnt/data")
+        for junk in ('"Cached memory"', '"/run"', '"/dev/shm"', '"/var/lib/docker/rootfs/overlayfs/ab"',
+                     '"/System/Volumes/VM"', "6C 65 2E 54", None):
+            self.assertIsNone(df._real_mount(junk))
 
     def test_node_status_uses_prior_snapshots(self):
         data = dict(DATA)

@@ -10,7 +10,7 @@ telemetry.disk_forecast (partitioned by month on ts, matching telemetry.*).
 History sources (best-effort, both guarded):
   1. telemetry.storage_metrics — per-volume `used_pct` over time (Synology,
      UNAS, etc.). This is the richest series and the primary forecast input.
-  2. snmp_metrics — hrStorage used/size (disk_storage_used.N / disk_storage_size.N)
+  2. snmp_metrics — hrStorage used/size per real mount point (disk_storage_used/size/descr.N)
      paired by index per device, when present, giving used_pct over time.
 
 A snapshot of the current node_status.disk_percent is also recorded each run so
@@ -163,15 +163,30 @@ def from_storage_metrics(conn, target_pct):
 
 # ── Source 2: snmp_metrics hrStorage (used/size by index) ──────────────────────
 
+# hrStorage also lists memory pools and pseudo filesystems; they sit at 100% forever and
+# read as "disk full in 0 days". Only real mount points are forecast.
+PSEUDO_MOUNTS = ("/run", "/dev", "/sys", "/proc", "/var/lib/docker/", "/System/Volumes/")
+
+
+def _real_mount(descr):
+    """hrStorageDescr -> mount path, or None for memory pools / pseudo filesystems."""
+    path = (descr or "").strip().strip('"')
+    if not path.startswith("/") or any(path == p or path.startswith(p.rstrip("/") + "/")
+                                       for p in PSEUDO_MOUNTS):
+        return None
+    return path
+
+
 def from_snmp(conn, target_pct):
     rows = []
     try:
         with conn.cursor() as cur:
             cur.execute("""
-                SELECT device_name, device_ip::text, metric_name, timestamp, metric_value
+                SELECT device_name, device_ip::text, metric_name, timestamp, metric_value, unit
                 FROM snmp_metrics
                 WHERE (metric_name LIKE 'disk_storage_used.%%'
-                       OR metric_name LIKE 'disk_storage_size.%%')
+                       OR metric_name LIKE 'disk_storage_size.%%'
+                       OR metric_name LIKE 'disk_storage_descr.%%')
                   AND timestamp >= now() - interval '%s days'
                 ORDER BY device_ip, timestamp
             """ % LOOKBACK_DAYS)
@@ -180,31 +195,30 @@ def from_snmp(conn, target_pct):
         log(f"snmp source: {e}")
         return rows
 
-    # bucket: (dev, idx) -> {'used': [(ts,v)], 'size': [(ts,v)]}
-    buckets = defaultdict(lambda: {"used": {}, "size": {}})
+    # hrStorage indexes are reassigned when mounts come and go, so a series is keyed by the
+    # mount path reported in the same poll, not by index.
+    polls = defaultdict(dict)          # (dev, ts, idx) -> {'used':, 'size':, 'descr':}
     names = {}
-    for dev_name, dev_ip, metric, ts, val in recs:
+    for dev_name, dev_ip, metric, ts, val, unit in recs:
         try:
             kind, idx = metric.split(".", 1)
         except ValueError:
             continue
-        key = (dev_ip, idx)
-        names[key] = dev_name or dev_ip
+        names[dev_ip] = dev_name or dev_ip
         if kind == "disk_storage_used":
-            buckets[key]["used"][ts] = float(val)
+            polls[(dev_ip, ts, idx)]["used"] = float(val)
         elif kind == "disk_storage_size":
-            buckets[key]["size"][ts] = float(val)
+            polls[(dev_ip, ts, idx)]["size"] = float(val)
+        elif kind == "disk_storage_descr":
+            polls[(dev_ip, ts, idx)]["descr"] = unit
 
-    for (dev_ip, idx), data in buckets.items():
-        series = []
-        for ts, used in data["used"].items():
-            size = data["size"].get(ts)
-            if size and size > 0:
-                series.append((ts, used / size * 100.0))
-        if not series:
-            continue
-        rows.append(_forecast_row("snmp", names[(dev_ip, idx)],
-                                  f"hrStorage.{idx}", series, target_pct))
+    series = defaultdict(list)         # (dev, mount path) -> [(ts, used %)]
+    for (dev_ip, ts, _idx), p in polls.items():
+        path = _real_mount(p.get("descr"))
+        if path and p.get("size") and p["size"] > 0 and "used" in p:
+            series[(dev_ip, path)].append((ts, p["used"] / p["size"] * 100.0))
+    for (dev_ip, path), pts in series.items():
+        rows.append(_forecast_row("snmp", names[dev_ip], path, sorted(pts), target_pct))
     return rows
 
 

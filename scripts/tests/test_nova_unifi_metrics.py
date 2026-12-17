@@ -129,6 +129,17 @@ class TestIntegration(unittest.TestCase):
                if m == "unifi_ap_radio_satisfaction"]
         self.assertEqual(sat, [(96.0, "wifi0")])
 
+    def test_device_temperatures_gateway_sensors_and_switch_board(self):
+        devs = [{"type": "udm", "name": "GW", "temperatures": [{"name": "CPU", "value": 41.25}]},
+                {"type": "usw", "name": "SW", "has_temperature": True, "general_temperature": 58},
+                {"type": "usw", "name": "Cold", "has_temperature": False, "general_temperature": None}]
+        rows = []
+        with mock.patch.object(um, "api_get", return_value=devs):
+            um.collect_devices(rows)
+        temps = sorted((json.loads(meta)["device"], json.loads(meta)["sensor"], v)
+                       for _, m, v, meta in rows if m == "unifi_device_temp_c")
+        self.assertEqual(temps, [("GW", "CPU", 41.25), ("SW", "board", 58.0)])
+
     def test_radio_satisfaction_prefers_radio_value_when_reported(self):
         ap = {"type": "uap", "name": "Old AP",
               "radio_table_stats": [{"name": "wifi0", "radio": "ng", "num_sta": 1, "satisfaction": 88}],
