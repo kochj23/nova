@@ -1002,48 +1002,15 @@
        "editorMode": "code",
        "format": "table",
        "rawQuery": true,
-       "rawSql": "SELECT count(*) FROM \"leader_standby\" WHERE \"ts\" > now() - interval '24 hours'",
+       "rawSql": "SELECT count(*) FROM \"leader_standby\"",
        "refId": "A"
       }
      ],
-     "title": "leader_standby \u2014 new rows (24h)",
+     "title": "leader_standby \u2014 total rows",
      "type": "stat"
-    },
-    {
-     "datasource": {
-      "type": "grafana-postgresql-datasource",
-      "uid": "nova-ops-pg"
-     },
-     "fieldConfig": {
-      "defaults": {},
-      "overrides": []
-     },
-     "gridPos": {
-      "h": 5,
-      "w": 18,
-      "x": 6,
-      "y": 17
-     },
-     "id": 36,
-     "options": {},
-     "targets": [
-      {
-       "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "nova-ops-pg"
-       },
-       "editorMode": "code",
-       "format": "time_series",
-       "rawQuery": true,
-       "rawSql": "SELECT $__timeGroupAlias(\"ts\", 1h), count(*) AS rows FROM \"leader_standby\" WHERE $__timeFilter(\"ts\") GROUP BY 1 ORDER BY 1",
-       "refId": "A"
-      }
-     ],
-     "title": "leader_standby \u2014 rows per hour",
-     "type": "timeseries"
     }
    ],
-   "title": "leader_standby",
+   "title": "leader_standby (current state, one row per scheduler node)",
    "type": "row"
   },
   {

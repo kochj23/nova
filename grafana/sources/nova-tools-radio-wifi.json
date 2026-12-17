@@ -202,7 +202,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT ts, kind, bssid, detail FROM wifi_guard_findings ORDER BY ts DESC LIMIT 50",
+     "rawSql": "SELECT ts, kind, bssid, detail FROM wifi_guard_findings UNION ALL SELECT NULL, 'none', NULL, 'no evil twin or deauth flood has been recorded' WHERE NOT EXISTS (SELECT 1 FROM wifi_guard_findings) ORDER BY ts DESC NULLS LAST LIMIT 50",
      "refId": "A"
     }
    ],
@@ -497,7 +497,7 @@
        "editorMode": "code",
        "format": "table",
        "rawQuery": true,
-       "rawSql": "SELECT left(\"tuner_id\"::text, 120) AS \"tuner_id\", \"ts\", \"ok\", left(\"detail\"::text, 120) AS \"detail\", \"unhealthy_since\" FROM \"sdr_health\" ORDER BY \"ts\" DESC LIMIT 20",
+       "rawSql": "SELECT left(\"tuner_id\"::text, 120) AS \"tuner_id\", \"ts\", \"ok\", left(\"detail\"::text, 120) AS \"detail\", \"unhealthy_since\", \"snr_db\", \"calls_1h\" FROM \"sdr_health\" ORDER BY \"ts\" DESC LIMIT 20",
        "refId": "A"
       }
      ],
@@ -530,48 +530,15 @@
        "editorMode": "code",
        "format": "table",
        "rawQuery": true,
-       "rawSql": "SELECT count(*) FROM \"sdr_health\" WHERE \"ts\" > now() - interval '24 hours'",
+       "rawSql": "SELECT count(*) FROM \"sdr_health\"",
        "refId": "A"
       }
      ],
-     "title": "sdr_health \u2014 new rows (24h)",
+     "title": "sdr_health \u2014 total rows",
      "type": "stat"
-    },
-    {
-     "datasource": {
-      "type": "grafana-postgresql-datasource",
-      "uid": "nova-ops-pg"
-     },
-     "fieldConfig": {
-      "defaults": {},
-      "overrides": []
-     },
-     "gridPos": {
-      "h": 5,
-      "w": 18,
-      "x": 6,
-      "y": 34
-     },
-     "id": 19,
-     "options": {},
-     "targets": [
-      {
-       "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "nova-ops-pg"
-       },
-       "editorMode": "code",
-       "format": "time_series",
-       "rawQuery": true,
-       "rawSql": "SELECT $__timeGroupAlias(\"ts\", 1h), count(*) AS rows FROM \"sdr_health\" WHERE $__timeFilter(\"ts\") GROUP BY 1 ORDER BY 1",
-       "refId": "A"
-      }
-     ],
-     "title": "sdr_health \u2014 rows per hour",
-     "type": "timeseries"
     }
    ],
-   "title": "sdr_health",
+   "title": "sdr_health (current state, one row per tuner)",
    "type": "row"
   },
   {

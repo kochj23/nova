@@ -150,7 +150,8 @@ class TestPerformance(unittest.TestCase):
 
 class TestRetry(unittest.TestCase):
     def test_feed_failure_fails_open_rc0_no_pg(self):
-        # RETRY GAP: fetch()/urllib.request.urlopen — one attempt; failure prints and returns 0 (next 30s poll retries)
+        # RETRY GAP: fetch()/urllib.request.urlopen — one attempt per feed (primary, then fallback); failure of
+        # both prints and returns 0 (next 30s poll retries)
         attempts = []
 
         def boom(*a, **k):
@@ -158,7 +159,7 @@ class TestRetry(unittest.TestCase):
         with patch.object(fp.urllib.request, "urlopen", side_effect=boom), patch.object(fp.psycopg2, "connect") as pg, \
              redirect_stdout(io.StringIO()) as out:
             self.assertEqual(fp.main(), 0)
-        self.assertEqual(len(attempts), 1); pg.assert_not_called()
+        self.assertEqual(len(attempts), 2); pg.assert_not_called()
         self.assertIn("feed unreachable", out.getvalue())
 
     def test_hexdb_5xx_is_not_cached_but_404_is(self):
@@ -271,6 +272,40 @@ class TestFrame(unittest.TestCase):
                            timeout=30, env={**os.environ, "NOVA_TEST_QUIET": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.strip(), "")
+
+
+def test_fetch_uses_fallback_feed_when_primary_refuses(monkeypatch):
+    seen = []
+
+    def fake_get(url):
+        seen.append(url)
+        if url == fp.FEED_URL:
+            raise OSError("HTTP Error 429: Too Many Requests")
+        return [{"hex": "abc123"}]
+
+    monkeypatch.setattr(fp, "_get", fake_get)
+    assert fp.fetch() == [{"hex": "abc123"}]
+    assert seen == [fp.FEED_URL, fp.FALLBACK_URL]
+
+
+def test_fetch_does_not_touch_fallback_when_primary_answers(monkeypatch):
+    seen = []
+    monkeypatch.setattr(fp, "_get", lambda url: seen.append(url) or [])
+    assert fp.fetch() == []
+    assert seen == [fp.FEED_URL]
+
+
+def test_fetch_reports_both_failures(monkeypatch):
+    def fake_get(url):
+        raise OSError("down")
+
+    monkeypatch.setattr(fp, "_get", fake_get)
+    try:
+        fp.fetch()
+    except RuntimeError as e:
+        assert "primary" in str(e) and "fallback" in str(e)
+    else:
+        raise AssertionError("fetch() should raise when both feeds fail")
 
 
 if __name__ == "__main__":

@@ -20,6 +20,12 @@ DS = {"type": "grafana-postgresql-datasource", "uid": "nova-ops-pg"}
 TIME_COLS = ("ts", "created_at", "started_at", "run_at", "checked_at", "recorded_at", "detected_at",
              "seen_at", "at", "updated_at", "date", "day", "week")
 NEVER_SHOW = {"private_lexicon", "legacy_api_keys", "lockbox"}       # private / credential-adjacent
+# Tables whose timestamp is not an event time, so "new rows (24h)" / "rows per hour" would draw one dot or
+# nothing: state tables rewritten in place (one row per tuner / per scheduler node, ts = last heartbeat) and
+# the ledger of a finished one-off backfill. They get "latest rows" + "total rows" only.
+SNAPSHOT_TABLES = {"sdr_health": "current state, one row per tuner",
+                   "leader_standby": "current state, one row per scheduler node",
+                   "ia_ingest_seen": "ledger of the finished 2026-10 Internet Archive manuals backfill"}
 GROUPS = {
     "radio-wifi": ("Radio & Wi-Fi", ["sdr_targets", "sdr_tuners", "sdr_assignments", "sdr_health", "sdr_placement_log",
                                      "wifi_survey_runs", "wifi_survey", "wifi_guard_findings"]),
@@ -74,7 +80,7 @@ def table_panels(cur, table, y):
                     else f'"{c}"' for c in show)
     order = f' ORDER BY "{tcol}" DESC' if tcol else ""
     inner = [panel("table", f"{table} — latest rows", f'SELECT {sel} FROM "{table}"{order} LIMIT 20', 0, y + 1, 24, 8)]
-    if tcol:
+    if tcol and table not in SNAPSHOT_TABLES:
         inner += [panel("stat", f"{table} — new rows (24h)",
                         f"SELECT count(*) FROM \"{table}\" WHERE \"{tcol}\" > now() - interval '24 hours'", 0, y + 9, 6, 5),
                   panel("timeseries", f"{table} — rows per hour",
@@ -82,7 +88,8 @@ def table_panels(cur, table, y):
                         f'WHERE $__timeFilter("{tcol}") GROUP BY 1 ORDER BY 1', 6, y + 9, 18, 5, "time_series")]
     else:
         inner.append(panel("stat", f"{table} — total rows", f'SELECT count(*) FROM "{table}"', 0, y + 9, 6, 5))
-    return {"type": "row", "title": f"{table}" + ("" if tcol else " (no time column)"), "collapsed": True,
+    note = f" ({SNAPSHOT_TABLES[table]})" if table in SNAPSHOT_TABLES else "" if tcol else " (no time column)"
+    return {"type": "row", "title": f"{table}{note}", "collapsed": True,
             "gridPos": {"x": 0, "y": y, "w": 24, "h": 1}, "panels": inner}
 
 
@@ -104,7 +111,10 @@ def radio_wifi_top():
               "SELECT $__time(ts), coalesce((SELECT sum(v::int) FROM jsonb_each_text(deauth) e(k, v)), 0) AS frames "
               "FROM wifi_survey_runs WHERE $__timeFilter(ts) ORDER BY 1", 0, 15, 12, 7, "time_series"),
         panel("table", "Wi-Fi guard findings (evil twin / deauth flood)",
-              "SELECT ts, kind, bssid, detail FROM wifi_guard_findings ORDER BY ts DESC LIMIT 50", 12, 15, 12, 7),
+              # one "none" row while the table is empty, so the panel says so instead of "No data"
+              "SELECT ts, kind, bssid, detail FROM wifi_guard_findings UNION ALL "
+              "SELECT NULL, 'none', NULL, 'no evil twin or deauth flood has been recorded' "
+              "WHERE NOT EXISTS (SELECT 1 FROM wifi_guard_findings) ORDER BY ts DESC NULLS LAST LIMIT 50", 12, 15, 12, 7),
     ]
 
 

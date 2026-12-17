@@ -62,7 +62,7 @@
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT date_trunc('day',created_at) AS time, source AS metric, count(*) AS value FROM memories WHERE source IN ('fire','rail','chp','scanner','atc','cb') AND $__timeFilter(created_at) GROUP BY 1,2 ORDER BY 1",
+     "rawSql": "SELECT date_trunc('day',created_at) AS time, CASE WHEN source='noaa-wx' THEN 'noaa' WHEN source='rf_discovery' THEN 'atc' ELSE source END AS metric, count(*) AS value FROM memories WHERE (source IN ('fire','rail','scanner','noaa-wx') OR (source='rf_discovery' AND metadata->>'kind'='rf_discovery' AND (metadata->>'freq_mhz')::numeric BETWEEN 108 AND 137)) AND $__timeFilter(created_at) GROUP BY 1,2 ORDER BY 1",
      "refId": "A"
     }
    ],
@@ -168,12 +168,13 @@
     }
    ],
    "title": "Rail",
-   "type": "stat"
+   "type": "stat",
+   "description": "Rail transcripts only arrive while a tuner is parked on the rail channel; the garage receiver has been on NOAA Weather since 2026-12-11."
   },
   {
    "datasource": {
     "type": "grafana-postgresql-datasource",
-    "uid": "nova-memories-pg"
+    "uid": "nova-ops-pg"
    },
    "fieldConfig": {
     "defaults": {
@@ -207,12 +208,17 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT count(*) AS \"CHP\" FROM memories WHERE source='chp' AND created_at > now()-interval '24 hours'",
-     "refId": "A"
+     "rawSql": "SELECT count(*) AS \"CHP\" FROM telemetry.chp_incidents WHERE ts > now()-interval '24 hours'",
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     }
     }
    ],
-   "title": "CHP",
-   "type": "stat"
+   "title": "CHP incidents",
+   "type": "stat",
+   "description": "CHP incident log entries (the CHP section below). The radio beat named chp has had 5 transcripts since July."
   },
   {
    "datasource": {
@@ -295,12 +301,13 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT count(*) AS \"ATC\" FROM memories WHERE source='atc' AND created_at > now()-interval '24 hours'",
+     "rawSql": "SELECT count(*) AS \"ATC\" FROM memories WHERE (source='rf_discovery' AND metadata->>'kind'='rf_discovery' AND (metadata->>'freq_mhz')::numeric BETWEEN 108 AND 137) AND created_at > now()-interval '24 hours'",
      "refId": "A"
     }
    ],
    "title": "ATC",
-   "type": "stat"
+   "type": "stat",
+   "description": "Airband (108-137 MHz) transmissions from the RSPduo tuners: Burbank tower, ground and SoCal approach. Stored as source rf_discovery; no source named atc was ever written."
   },
   {
    "datasource": {
@@ -339,12 +346,13 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT count(*) AS \"CB\" FROM memories WHERE source='cb' AND created_at > now()-interval '24 hours'",
+     "rawSql": "SELECT count(*) AS \"NOAA\" FROM memories WHERE source='noaa-wx' AND created_at > now()-interval '24 hours'",
      "refId": "A"
     }
    ],
-   "title": "CB",
-   "type": "stat"
+   "title": "NOAA Weather",
+   "type": "stat",
+   "description": "NOAA Weather Radio 162.55 MHz transcripts (replaces the CB tile: no CB transcript was ever stored)."
   },
   {
    "collapsed": false,
@@ -398,7 +406,7 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT source AS metric, count(*) AS value FROM memories WHERE source IN ('fire','rail','chp','scanner','atc','cb') AND created_at > now()-interval '7 days' GROUP BY 1 ORDER BY 2 DESC",
+     "rawSql": "SELECT CASE WHEN source='noaa-wx' THEN 'noaa' WHEN source='rf_discovery' THEN 'atc' ELSE source END AS metric, count(*) AS value FROM memories WHERE (source IN ('fire','rail','scanner','noaa-wx') OR (source='rf_discovery' AND metadata->>'kind'='rf_discovery' AND (metadata->>'freq_mhz')::numeric BETWEEN 108 AND 137)) AND created_at > now()-interval '7 days' GROUP BY 1 ORDER BY 2 DESC",
      "refId": "A"
     }
    ],
@@ -419,10 +427,10 @@
    },
    "id": 12,
    "options": {
-    "content": "### Scanner / Airwaves \u2014 Dormant\n\nThis dashboard is **dormant until the Uniden SDS200's network audio is streaming**; panels populate automatically once transmissions are transcribed into the `fire` / `rail` / `chp` / `scanner` / `atc` / `cb` beats.\n\nZero data here is expected \u2014 the airwaves light up the moment audio begins flowing.",
+    "content": "### Scanner / Airwaves\n\nEvery transmission is transcribed by Whisper and stored as a memory, tagged with its beat:\n\n- **scanner** \u2014 police: LAPD Northeast on P25 (RTL-SDR on nova-core2) and Burbank PD dispatch (Broadcastify Calls)\n- **fire** \u2014 Verdugo Fire dispatch and tactical channels (Broadcastify Calls)\n- **noaa** \u2014 NOAA Weather Radio 162.55 MHz (garage receiver)\n- **atc** \u2014 Burbank tower, ground and SoCal approach on the airband (RSPduo tuners)\n- **rail** \u2014 only while a tuner is parked on the rail channel\n\nWhich tuner listens to what is chosen automatically: see *SDR \u2014 who is listening where* at the top of this page. CHP incidents come from the CHP log, shown in their own section below.",
     "mode": "markdown"
    },
-   "title": "Status",
+   "title": "Where the beats come from",
    "type": "text"
   },
   {
@@ -475,7 +483,7 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT created_at, source AS beat, left(text,90) AS transmission FROM memories WHERE source IN ('fire','rail','chp','scanner','atc','cb') ORDER BY created_at DESC LIMIT 25",
+     "rawSql": "SELECT created_at, CASE WHEN source='noaa-wx' THEN 'noaa' WHEN source='rf_discovery' THEN 'atc' ELSE source END AS beat, left(text,90) AS transmission FROM memories WHERE (source IN ('fire','rail','scanner','noaa-wx') OR (source='rf_discovery' AND metadata->>'kind'='rf_discovery' AND (metadata->>'freq_mhz')::numeric BETWEEN 108 AND 137)) AND created_at > now()-interval '2 days' ORDER BY created_at DESC LIMIT 25",
      "refId": "A"
     }
    ],

@@ -301,7 +301,9 @@
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "fields": "",
+     "values": true
     }
    },
    "targets": [
@@ -313,7 +315,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT COALESCE(country,'?') AS metric, count(*) AS value FROM public.analytics_pageviews WHERE $__timeFilter(ts) GROUP BY 1 ORDER BY 2 DESC LIMIT 10",
+     "rawSql": "SELECT COALESCE(NULLIF(country,''),'unknown / LAN') AS metric, count(*) AS value FROM public.analytics_pageviews WHERE $__timeFilter(ts) GROUP BY 1 ORDER BY 2 DESC LIMIT 10",
      "refId": "A"
     }
    ],

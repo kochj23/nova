@@ -145,7 +145,7 @@
      "fields": "",
      "values": false
     },
-    "textMode": "value_and_name"
+    "textMode": "value"
    },
    "targets": [
     {
@@ -154,7 +154,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "time_series",
-     "rawSql": "SELECT ts AS time, watts AS value FROM telemetry.energy WHERE device_name='laundry_washer' ORDER BY ts DESC LIMIT 200",
+     "rawSql": "SELECT ts AS time, watts AS value FROM telemetry.energy WHERE device_name='laundry_washer' AND ts > now() - interval '6 hours' ORDER BY ts",
      "refId": "A"
     }
    ],
@@ -202,7 +202,7 @@
      "fields": "",
      "values": false
     },
-    "textMode": "value_and_name"
+    "textMode": "value"
    },
    "targets": [
     {
@@ -211,7 +211,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "time_series",
-     "rawSql": "SELECT ts AS time, watts AS value FROM telemetry.energy WHERE device_name='laundry_dryer' ORDER BY ts DESC LIMIT 200",
+     "rawSql": "SELECT ts AS time, watts AS value FROM telemetry.energy WHERE device_name='laundry_dryer' AND ts > now() - interval '6 hours' ORDER BY ts",
      "refId": "A"
     }
    ],
@@ -259,7 +259,7 @@
      "fields": "",
      "values": false
     },
-    "textMode": "value_and_name"
+    "textMode": "value"
    },
    "targets": [
     {
@@ -268,7 +268,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "time_series",
-     "rawSql": "SELECT ts AS time, watts AS value FROM telemetry.energy WHERE device_name='laundry_cam_1' ORDER BY ts DESC LIMIT 200",
+     "rawSql": "SELECT ts AS time, watts AS value FROM telemetry.energy WHERE device_name='laundry_cam_1' AND ts > now() - interval '6 hours' ORDER BY ts",
      "refId": "A"
     }
    ],
@@ -316,7 +316,7 @@
      "fields": "",
      "values": false
     },
-    "textMode": "value_and_name"
+    "textMode": "value"
    },
    "targets": [
     {
@@ -325,7 +325,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "time_series",
-     "rawSql": "SELECT ts AS time, watts AS value FROM telemetry.energy WHERE device_name='laundry_cam_2' ORDER BY ts DESC LIMIT 200",
+     "rawSql": "SELECT ts AS time, watts AS value FROM telemetry.energy WHERE device_name='laundry_cam_2' AND ts > now() - interval '6 hours' ORDER BY ts",
      "refId": "A"
     }
    ],

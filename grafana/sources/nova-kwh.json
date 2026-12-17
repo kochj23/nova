@@ -124,7 +124,7 @@
        }
       ]
      },
-     "unit": "currencyBWP"
+     "unit": "currencyUSD"
     }
    },
    "gridPos": {
@@ -150,7 +150,8 @@
     }
    ],
    "title": "Projected Monthly Cost (tiered BWP)",
-   "type": "stat"
+   "type": "stat",
+   "description": "BWP = Burbank Water & Power tiered rate ($0.18/kWh up to 300 kWh, $0.2782 above), from the draw of the last 10 minutes."
   },
   {
    "datasource": {
@@ -197,8 +198,9 @@
      "refId": "A"
     }
    ],
-   "title": "Sources",
-   "type": "stat"
+   "title": "Metered devices",
+   "type": "stat",
+   "description": "Plugs reporting in the last 10 minutes."
   },
   {
    "datasource": {
@@ -233,7 +235,8 @@
     }
    ],
    "title": "kWh per hour \u2014 stacked by source",
-   "type": "timeseries"
+   "type": "timeseries",
+   "description": "Zigbee plugs only since 2026-07-06: the Eve Energy strips stopped reporting that day (nova_eve_energy.py is no longer scheduled)."
   },
   {
    "datasource": {

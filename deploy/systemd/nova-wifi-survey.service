@@ -1,0 +1,13 @@
+[Unit]
+Description=Nova passive Wi-Fi survey (receive-only monitor radio; writes wifi_survey_runs)
+After=network-online.target mnt-nas.mount
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Runs as root (monitor mode needs it). /etc/default/nova-wifi-survey sets PGPASSFILE to the
+# pgpass of the account that holds the database login.
+EnvironmentFile=-/etc/default/nova-wifi-survey
+ExecStart=/usr/bin/python3 /mnt/nas/nova-fs/scripts/nova_wifi_survey.py
+TimeoutStartSec=600
+Nice=10

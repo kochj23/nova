@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """nova_wifi_survey.py — passive Wi-Fi survey from a dedicated monitor-mode radio (aircrack-ng).
 
-Runs as root on the sensor host (nova-core7 .125, spare Intel AX200) via nova-wifi-survey.timer.
-Each run: make sure NetworkManager leaves the card alone and a monitor interface exists, hop all
+Runs as root on the sensor host (nova-core7, spare Intel AX200) via nova-wifi-survey.timer
+(units in deploy/systemd/). Needs the aircrack-ng, tshark and iw packages.
+Each run: make sure NetworkManager (if the host has one) leaves the card alone and a monitor interface exists, hop all
 bands for CAPTURE_S with airodump-ng, then store every access point heard (wifi_survey) and the
 deauth/disassoc frame count per BSSID from the same capture (wifi_survey_runs.deauth). No alerting
 here -- nova_wifi_guard.py on .6 judges the data against our real BSSIDs from the UniFi controller.
@@ -10,7 +11,7 @@ Receive-only: nothing is transmitted.
 
   nova_wifi_survey.py [--iface wlp194s0]
 """
-import csv, glob, json, os, socket, subprocess, sys, tempfile
+import csv, glob, json, os, shutil, socket, subprocess, sys, tempfile
 from collections import Counter
 
 IFACE = sys.argv[sys.argv.index("--iface") + 1] if "--iface" in sys.argv else "wlp194s0"
@@ -23,14 +24,18 @@ def sh(*cmd, timeout=120):
 
 
 def monitor_iface():
-    """NetworkManager kept the AX200 deaf in monitor mode (0 frames) until told to unmanage it."""
-    if not os.path.exists(NM_CONF):
+    """NetworkManager kept the AX200 deaf in monitor mode (0 frames) until told to unmanage it.
+    A host without NetworkManager (nova-core7 since its 2026-11-01 reinstall: systemd-networkd)
+    has nothing to tell, and calling nmcli there would crash the run."""
+    has_nm = shutil.which("nmcli") is not None
+    if has_nm and not os.path.exists(NM_CONF):
         open(NM_CONF, "w").write(f"[keyfile]\nunmanaged-devices=interface-name:{IFACE};interface-name:{IFACE}mon\n")
         sh("nmcli", "general", "reload")
     for name in (IFACE + "mon", IFACE):
         if "type monitor" in sh("iw", "dev", name, "info"):
             return name
-    sh("nmcli", "dev", "set", IFACE, "managed", "no")
+    if has_nm:
+        sh("nmcli", "dev", "set", IFACE, "managed", "no")
     sh("airmon-ng", "start", IFACE)
     return IFACE + "mon"
 

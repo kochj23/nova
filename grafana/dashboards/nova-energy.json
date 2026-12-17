@@ -157,7 +157,7 @@
        }
       ]
      },
-     "unit": "currencyBWP"
+     "unit": "currencyUSD"
     }
    },
    "gridPos": {
@@ -184,6 +184,7 @@
    ],
    "title": "Projected Monthly Cost (tiered BWP)",
    "type": "stat",
+   "description": "BWP = Burbank Water & Power tiered rate ($0.18/kWh up to 300 kWh, $0.2782 above), from the draw of the last 10 minutes.",
    "id": 4
   },
   {
@@ -231,8 +232,9 @@
      "refId": "A"
     }
    ],
-   "title": "Sources",
+   "title": "Metered devices",
    "type": "stat",
+   "description": "Plugs reporting in the last 10 minutes.",
    "id": 5
   },
   {
@@ -269,6 +271,7 @@
    ],
    "title": "kWh per hour \u2014 stacked by source",
    "type": "timeseries",
+   "description": "Zigbee plugs only since 2026-07-06: the Eve Energy strips stopped reporting that day (nova_eve_energy.py is no longer scheduled).",
    "id": 6
   },
   {
@@ -381,7 +384,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "time_series",
-     "rawSql": "SELECT ts AS time, watts AS value, device_name AS metric FROM telemetry.energy WHERE $__timeFilter(ts) AND device_name NOT LIKE '0x%' ORDER BY ts",
+     "rawSql": "SELECT $__timeGroup(ts, $__interval) AS time, device_name AS metric, avg(watts) AS value FROM telemetry.energy WHERE $__timeFilter(ts) AND device_name NOT LIKE '0x%' GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],
@@ -860,7 +863,7 @@
      "fields": "",
      "values": false
     },
-    "textMode": "value_and_name"
+    "textMode": "value"
    },
    "targets": [
     {
@@ -869,7 +872,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "time_series",
-     "rawSql": "SELECT ts AS time, watts AS value FROM telemetry.energy WHERE device_name='laundry_washer' ORDER BY ts DESC LIMIT 200",
+     "rawSql": "SELECT ts AS time, watts AS value FROM telemetry.energy WHERE device_name='laundry_washer' AND ts > now() - interval '6 hours' ORDER BY ts",
      "refId": "A"
     }
    ],
@@ -917,7 +920,7 @@
      "fields": "",
      "values": false
     },
-    "textMode": "value_and_name"
+    "textMode": "value"
    },
    "targets": [
     {
@@ -926,7 +929,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "time_series",
-     "rawSql": "SELECT ts AS time, watts AS value FROM telemetry.energy WHERE device_name='laundry_dryer' ORDER BY ts DESC LIMIT 200",
+     "rawSql": "SELECT ts AS time, watts AS value FROM telemetry.energy WHERE device_name='laundry_dryer' AND ts > now() - interval '6 hours' ORDER BY ts",
      "refId": "A"
     }
    ],
@@ -974,7 +977,7 @@
      "fields": "",
      "values": false
     },
-    "textMode": "value_and_name"
+    "textMode": "value"
    },
    "targets": [
     {
@@ -983,7 +986,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "time_series",
-     "rawSql": "SELECT ts AS time, watts AS value FROM telemetry.energy WHERE device_name='laundry_cam_1' ORDER BY ts DESC LIMIT 200",
+     "rawSql": "SELECT ts AS time, watts AS value FROM telemetry.energy WHERE device_name='laundry_cam_1' AND ts > now() - interval '6 hours' ORDER BY ts",
      "refId": "A"
     }
    ],
@@ -1031,7 +1034,7 @@
      "fields": "",
      "values": false
     },
-    "textMode": "value_and_name"
+    "textMode": "value"
    },
    "targets": [
     {
@@ -1040,7 +1043,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "time_series",
-     "rawSql": "SELECT ts AS time, watts AS value FROM telemetry.energy WHERE device_name='laundry_cam_2' ORDER BY ts DESC LIMIT 200",
+     "rawSql": "SELECT ts AS time, watts AS value FROM telemetry.energy WHERE device_name='laundry_cam_2' AND ts > now() - interval '6 hours' ORDER BY ts",
      "refId": "A"
     }
    ],
@@ -1372,7 +1375,15 @@
    "options": {
     "displayMode": "gradient",
     "orientation": "horizontal",
-    "valueMode": "text"
+    "valueMode": "text",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": true
+    },
+    "showUnfilled": true
    },
    "targets": [
     {

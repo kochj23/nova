@@ -125,7 +125,8 @@
    },
    "options": {
     "basemap": {
-     "type": "default"
+     "type": "osm-standard",
+     "name": "OpenStreetMap"
     },
     "layers": [
      {
@@ -199,7 +200,9 @@
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "fields": "",
+     "values": true
     }
    },
    "targets": [

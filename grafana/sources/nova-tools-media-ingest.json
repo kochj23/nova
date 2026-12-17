@@ -74,48 +74,15 @@
        "editorMode": "code",
        "format": "table",
        "rawQuery": true,
-       "rawSql": "SELECT count(*) FROM \"ia_ingest_seen\" WHERE \"at\" > now() - interval '24 hours'",
+       "rawSql": "SELECT count(*) FROM \"ia_ingest_seen\"",
        "refId": "A"
       }
      ],
-     "title": "ia_ingest_seen \u2014 new rows (24h)",
+     "title": "ia_ingest_seen \u2014 total rows",
      "type": "stat"
-    },
-    {
-     "datasource": {
-      "type": "grafana-postgresql-datasource",
-      "uid": "nova-ops-pg"
-     },
-     "fieldConfig": {
-      "defaults": {},
-      "overrides": []
-     },
-     "gridPos": {
-      "h": 5,
-      "w": 18,
-      "x": 6,
-      "y": 9
-     },
-     "id": 4,
-     "options": {},
-     "targets": [
-      {
-       "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "nova-ops-pg"
-       },
-       "editorMode": "code",
-       "format": "time_series",
-       "rawQuery": true,
-       "rawSql": "SELECT $__timeGroupAlias(\"at\", 1h), count(*) AS rows FROM \"ia_ingest_seen\" WHERE $__timeFilter(\"at\") GROUP BY 1 ORDER BY 1",
-       "refId": "A"
-      }
-     ],
-     "title": "ia_ingest_seen \u2014 rows per hour",
-     "type": "timeseries"
     }
    ],
-   "title": "ia_ingest_seen",
+   "title": "ia_ingest_seen (ledger of the finished 2026-10 Internet Archive manuals backfill)",
    "type": "row"
   },
   {

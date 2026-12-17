@@ -18,10 +18,10 @@
    "targets": [
     {
      "format": "table",
-     "rawSql": "SELECT observed_at AS time, subject, observation FROM shared_observations WHERE observer='nova_ble_churn_report' AND observed_at > now() - interval '30 days' ORDER BY observed_at DESC"
+     "rawSql": "SELECT observed_at AS time, subject, observation FROM shared_observations WHERE observer='nova_ble_churn_report' AND observed_at > now() - interval '30 days' ORDER BY observed_at DESC LIMIT 500"
     }
    ],
-   "title": "New / gone named devices (last 30 days)",
+   "title": "New / gone named devices (latest 500, last 30 days)",
    "type": "table"
   },
   {
@@ -44,11 +44,12 @@
    "targets": [
     {
      "format": "time_series",
-     "rawSql": "SELECT date_trunc('day', ts) AS time, 'named' AS metric, count(DISTINCT device_mac) AS value FROM telemetry.bluetooth WHERE device_name IS NOT NULL AND device_name != '' AND ts > now() - interval '30 days' GROUP BY 1 UNION ALL SELECT date_trunc('day', ts) AS time, 'anonymous' AS metric, count(DISTINCT device_mac) AS value FROM telemetry.bluetooth WHERE (device_name IS NULL OR device_name = '') AND ts > now() - interval '30 days' GROUP BY 1 ORDER BY 1"
+     "rawSql": "SELECT date_trunc('day', ts) AS time, CASE WHEN device_name IS NOT NULL AND device_name != '' THEN 'named' ELSE 'anonymous' END AS metric, count(DISTINCT device_mac) AS value FROM telemetry.bluetooth WHERE $__timeFilter(ts) GROUP BY 1, 2 ORDER BY 1"
     }
    ],
    "title": "Named vs anonymous BLE devices per day",
-   "type": "timeseries"
+   "type": "timeseries",
+   "description": "Follows the dashboard time range (the fixed 30-day version scanned 7 million rows twice and hit the 30 s query limit)."
   },
   {
    "datasource": {
@@ -56,11 +57,29 @@
     "uid": "nova-ops-pg"
    },
    "fieldConfig": {
-    "defaults": {},
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     }
+    },
     "overrides": []
    },
    "gridPos": {
-    "h": 10,
+    "h": 4,
     "w": 24,
     "x": 0,
     "y": 22
@@ -68,11 +87,24 @@
    "targets": [
     {
      "format": "table",
-     "rawSql": "SELECT observed_at AS time, metadata->>'mac' AS mac, metadata->>'rssi' AS rssi FROM shared_observations WHERE observer='nova' AND subject='karr-vulnerable-device-detected' AND observed_at > now() - interval '30 days' ORDER BY observed_at DESC"
+     "rawSql": "SELECT count(*) AS \"alarms heard\" FROM shared_observations WHERE observer='nova' AND subject='karr-vulnerable-device-detected' AND observed_at > now() - interval '30 days'"
     }
    ],
-   "title": "Possible KARR/SWDS vulnerable car alarms detected (probable, name-match only)",
-   "type": "table"
+   "title": "Possible KARR/SWDS vulnerable car alarms heard (30 days, name match only)",
+   "type": "stat",
+   "description": "Counts Bluetooth advertisements whose name contains KARR or SWDS (nova_ble_monitor watchlist). Zero means no such device has been heard near the house.",
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value"
+   }
   }
  ],
  "refresh": "1h",

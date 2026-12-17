@@ -62,26 +62,10 @@
    "fieldConfig": {
     "defaults": {
      "color": {
-      "mode": "thresholds"
+      "fixedColor": "blue",
+      "mode": "fixed"
      },
-     "thresholds": {
-      "mode": "absolute",
-      "steps": [
-       {
-        "color": "red",
-        "value": 0
-       },
-       {
-        "color": "yellow",
-        "value": 80
-       },
-       {
-        "color": "green",
-        "value": 95
-       }
-      ]
-     },
-     "unit": "percent"
+     "unit": "short"
     },
     "overrides": []
    },
@@ -109,12 +93,13 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT round(100.0*avg(CASE WHEN outcome='success' THEN 1 ELSE 0 END),1) AS value FROM public.claude_actions WHERE $__timeFilter(ts)",
+     "rawSql": "SELECT count(*) AS value FROM public.claude_actions WHERE ts > now() - interval '24 hours'",
      "refId": "A"
     }
    ],
-   "title": "Action success rate",
-   "type": "stat"
+   "title": "Actions (last 24h)",
+   "type": "stat",
+   "description": "claude_actions.outcome is free text (\"executed\", \"stale=0\", \"6 breach / 0 error\"), so a success percentage cannot be computed from it; this counts the last day instead."
   },
   {
    "datasource": {
@@ -289,11 +274,12 @@
    "fieldConfig": {
     "defaults": {
      "custom": {
-      "drawStyle": "line",
+      "drawStyle": "points",
       "fillOpacity": 12,
       "lineInterpolation": "smooth",
-      "showPoints": "never",
-      "spanNulls": true
+      "showPoints": "always",
+      "spanNulls": true,
+      "pointSize": 8
      },
      "unit": "ms"
     },
@@ -339,11 +325,12 @@
      "format": "time_series",
      "rawQuery": true,
      "rawSql": "SELECT $__timeGroup(created_at,'1h') AS time, 'avg ttft' AS metric, avg(ttft_ms) AS value FROM public.gateway_traces WHERE $__timeFilter(created_at) AND ttft_ms IS NOT NULL GROUP BY 1 ORDER BY 1",
-     "refId": "A"
+     "refId": "B"
     }
    ],
    "title": "Gateway latency (ms)",
-   "type": "timeseries"
+   "type": "timeseries",
+   "description": "One point per hour that had a gateway conversation (a few per day)."
   },
   {
    "datasource": {

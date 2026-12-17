@@ -231,7 +231,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT ts, kind, bssid, detail FROM wifi_guard_findings ORDER BY ts DESC LIMIT 50",
+     "rawSql": "SELECT ts, kind, bssid, detail FROM wifi_guard_findings UNION ALL SELECT NULL, 'none', NULL, 'no evil twin or deauth flood has been recorded' WHERE NOT EXISTS (SELECT 1 FROM wifi_guard_findings) ORDER BY ts DESC NULLS LAST LIMIT 50",
      "refId": "A"
     }
    ],
@@ -526,7 +526,7 @@
        "editorMode": "code",
        "format": "table",
        "rawQuery": true,
-       "rawSql": "SELECT left(\"tuner_id\"::text, 120) AS \"tuner_id\", \"ts\", \"ok\", left(\"detail\"::text, 120) AS \"detail\", \"unhealthy_since\" FROM \"sdr_health\" ORDER BY \"ts\" DESC LIMIT 20",
+       "rawSql": "SELECT left(\"tuner_id\"::text, 120) AS \"tuner_id\", \"ts\", \"ok\", left(\"detail\"::text, 120) AS \"detail\", \"unhealthy_since\", \"snr_db\", \"calls_1h\" FROM \"sdr_health\" ORDER BY \"ts\" DESC LIMIT 20",
        "refId": "A"
       }
      ],
@@ -559,48 +559,15 @@
        "editorMode": "code",
        "format": "table",
        "rawQuery": true,
-       "rawSql": "SELECT count(*) FROM \"sdr_health\" WHERE \"ts\" > now() - interval '24 hours'",
+       "rawSql": "SELECT count(*) FROM \"sdr_health\"",
        "refId": "A"
       }
      ],
-     "title": "sdr_health \u2014 new rows (24h)",
+     "title": "sdr_health \u2014 total rows",
      "type": "stat"
-    },
-    {
-     "datasource": {
-      "type": "grafana-postgresql-datasource",
-      "uid": "nova-ops-pg"
-     },
-     "fieldConfig": {
-      "defaults": {},
-      "overrides": []
-     },
-     "gridPos": {
-      "h": 5,
-      "w": 18,
-      "x": 6,
-      "y": 35
-     },
-     "id": 20,
-     "options": {},
-     "targets": [
-      {
-       "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "nova-ops-pg"
-       },
-       "editorMode": "code",
-       "format": "time_series",
-       "rawQuery": true,
-       "rawSql": "SELECT $__timeGroupAlias(\"ts\", 1h), count(*) AS rows FROM \"sdr_health\" WHERE $__timeFilter(\"ts\") GROUP BY 1 ORDER BY 1",
-       "refId": "A"
-      }
-     ],
-     "title": "sdr_health \u2014 rows per hour",
-     "type": "timeseries"
     }
    ],
-   "title": "sdr_health",
+   "title": "sdr_health (current state, one row per tuner)",
    "type": "row"
   },
   {
@@ -611,7 +578,7 @@
     "x": 0,
     "y": 27
    },
-   "id": 21,
+   "id": 20,
    "panels": [
     {
      "datasource": {
@@ -628,7 +595,7 @@
       "x": 0,
       "y": 28
      },
-     "id": 22,
+     "id": 21,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -664,7 +631,7 @@
       "x": 0,
       "y": 36
      },
-     "id": 23,
+     "id": 22,
      "options": {},
      "targets": [
       {
@@ -697,7 +664,7 @@
       "x": 6,
       "y": 36
      },
-     "id": 24,
+     "id": 23,
      "options": {},
      "targets": [
       {
@@ -727,7 +694,7 @@
     "x": 0,
     "y": 28
    },
-   "id": 25,
+   "id": 24,
    "panels": [
     {
      "datasource": {
@@ -744,7 +711,7 @@
       "x": 0,
       "y": 29
      },
-     "id": 26,
+     "id": 25,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -780,7 +747,7 @@
       "x": 0,
       "y": 37
      },
-     "id": 27,
+     "id": 26,
      "options": {},
      "targets": [
       {
@@ -813,7 +780,7 @@
       "x": 6,
       "y": 37
      },
-     "id": 28,
+     "id": 27,
      "options": {},
      "targets": [
       {
@@ -843,7 +810,7 @@
     "x": 0,
     "y": 29
    },
-   "id": 29,
+   "id": 28,
    "panels": [
     {
      "datasource": {
@@ -860,7 +827,7 @@
       "x": 0,
       "y": 30
      },
-     "id": 30,
+     "id": 29,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -896,7 +863,7 @@
       "x": 0,
       "y": 38
      },
-     "id": 31,
+     "id": 30,
      "options": {},
      "targets": [
       {
@@ -926,7 +893,7 @@
     "x": 0,
     "y": 30
    },
-   "id": 32,
+   "id": 31,
    "panels": [
     {
      "datasource": {
@@ -943,7 +910,7 @@
       "x": 0,
       "y": 31
      },
-     "id": 33,
+     "id": 32,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -979,7 +946,7 @@
       "x": 0,
       "y": 39
      },
-     "id": 34,
+     "id": 33,
      "options": {},
      "targets": [
       {
@@ -1012,7 +979,7 @@
       "x": 6,
       "y": 39
      },
-     "id": 35,
+     "id": 34,
      "options": {},
      "targets": [
       {
@@ -1045,7 +1012,7 @@
     "w": 24,
     "h": 1
    },
-   "id": 36
+   "id": 35
   },
   {
    "collapsed": false,
@@ -1055,7 +1022,7 @@
     "x": 0,
     "y": 32
    },
-   "id": 37,
+   "id": 36,
    "panels": [],
    "title": "Airwaves \u2014 Transmission Volume",
    "type": "row"
@@ -1086,7 +1053,7 @@
     "x": 0,
     "y": 33
    },
-   "id": 38,
+   "id": 37,
    "options": {
     "legend": {
      "calcs": [
@@ -1106,7 +1073,7 @@
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT date_trunc('day',created_at) AS time, source AS metric, count(*) AS value FROM memories WHERE source IN ('fire','rail','chp','scanner','atc','cb') AND $__timeFilter(created_at) GROUP BY 1,2 ORDER BY 1",
+     "rawSql": "SELECT date_trunc('day',created_at) AS time, CASE WHEN source='noaa-wx' THEN 'noaa' WHEN source='rf_discovery' THEN 'atc' ELSE source END AS metric, count(*) AS value FROM memories WHERE (source IN ('fire','rail','scanner','noaa-wx') OR (source='rf_discovery' AND metadata->>'kind'='rf_discovery' AND (metadata->>'freq_mhz')::numeric BETWEEN 108 AND 137)) AND $__timeFilter(created_at) GROUP BY 1,2 ORDER BY 1",
      "refId": "A"
     }
    ],
@@ -1121,7 +1088,7 @@
     "x": 0,
     "y": 42
    },
-   "id": 39,
+   "id": 38,
    "panels": [],
    "title": "Last 24 Hours \u2014 by Beat",
    "type": "row"
@@ -1147,7 +1114,7 @@
     "x": 0,
     "y": 43
    },
-   "id": 40,
+   "id": 39,
    "options": {
     "colorMode": "value",
     "graphMode": "area",
@@ -1191,7 +1158,7 @@
     "x": 4,
     "y": 43
    },
-   "id": 41,
+   "id": 40,
    "options": {
     "colorMode": "value",
     "graphMode": "area",
@@ -1212,12 +1179,13 @@
     }
    ],
    "title": "Rail",
-   "type": "stat"
+   "type": "stat",
+   "description": "Rail transcripts only arrive while a tuner is parked on the rail channel; the garage receiver has been on NOAA Weather since 2026-12-11."
   },
   {
    "datasource": {
     "type": "grafana-postgresql-datasource",
-    "uid": "nova-memories-pg"
+    "uid": "nova-ops-pg"
    },
    "fieldConfig": {
     "defaults": {
@@ -1235,7 +1203,7 @@
     "x": 8,
     "y": 43
    },
-   "id": 42,
+   "id": 41,
    "options": {
     "colorMode": "value",
     "graphMode": "area",
@@ -1251,12 +1219,17 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT count(*) AS \"CHP\" FROM memories WHERE source='chp' AND created_at > now()-interval '24 hours'",
-     "refId": "A"
+     "rawSql": "SELECT count(*) AS \"CHP\" FROM telemetry.chp_incidents WHERE ts > now()-interval '24 hours'",
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     }
     }
    ],
-   "title": "CHP",
-   "type": "stat"
+   "title": "CHP incidents",
+   "type": "stat",
+   "description": "CHP incident log entries (the CHP section below). The radio beat named chp has had 5 transcripts since July."
   },
   {
    "datasource": {
@@ -1279,7 +1252,7 @@
     "x": 12,
     "y": 43
    },
-   "id": 43,
+   "id": 42,
    "options": {
     "colorMode": "value",
     "graphMode": "area",
@@ -1323,7 +1296,7 @@
     "x": 16,
     "y": 43
    },
-   "id": 44,
+   "id": 43,
    "options": {
     "colorMode": "value",
     "graphMode": "area",
@@ -1339,12 +1312,13 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT count(*) AS \"ATC\" FROM memories WHERE source='atc' AND created_at > now()-interval '24 hours'",
+     "rawSql": "SELECT count(*) AS \"ATC\" FROM memories WHERE (source='rf_discovery' AND metadata->>'kind'='rf_discovery' AND (metadata->>'freq_mhz')::numeric BETWEEN 108 AND 137) AND created_at > now()-interval '24 hours'",
      "refId": "A"
     }
    ],
    "title": "ATC",
-   "type": "stat"
+   "type": "stat",
+   "description": "Airband (108-137 MHz) transmissions from the RSPduo tuners: Burbank tower, ground and SoCal approach. Stored as source rf_discovery; no source named atc was ever written."
   },
   {
    "datasource": {
@@ -1367,7 +1341,7 @@
     "x": 20,
     "y": 43
    },
-   "id": 45,
+   "id": 44,
    "options": {
     "colorMode": "value",
     "graphMode": "area",
@@ -1383,12 +1357,13 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT count(*) AS \"CB\" FROM memories WHERE source='cb' AND created_at > now()-interval '24 hours'",
+     "rawSql": "SELECT count(*) AS \"NOAA\" FROM memories WHERE source='noaa-wx' AND created_at > now()-interval '24 hours'",
      "refId": "A"
     }
    ],
-   "title": "CB",
-   "type": "stat"
+   "title": "NOAA Weather",
+   "type": "stat",
+   "description": "NOAA Weather Radio 162.55 MHz transcripts (replaces the CB tile: no CB transcript was ever stored)."
   },
   {
    "collapsed": false,
@@ -1398,7 +1373,7 @@
     "x": 0,
     "y": 48
    },
-   "id": 46,
+   "id": 45,
    "panels": [],
    "title": "Distribution",
    "type": "row"
@@ -1420,7 +1395,7 @@
     "x": 0,
     "y": 49
    },
-   "id": 47,
+   "id": 46,
    "options": {
     "legend": {
      "displayMode": "table",
@@ -1442,7 +1417,7 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT source AS metric, count(*) AS value FROM memories WHERE source IN ('fire','rail','chp','scanner','atc','cb') AND created_at > now()-interval '7 days' GROUP BY 1 ORDER BY 2 DESC",
+     "rawSql": "SELECT CASE WHEN source='noaa-wx' THEN 'noaa' WHEN source='rf_discovery' THEN 'atc' ELSE source END AS metric, count(*) AS value FROM memories WHERE (source IN ('fire','rail','scanner','noaa-wx') OR (source='rf_discovery' AND metadata->>'kind'='rf_discovery' AND (metadata->>'freq_mhz')::numeric BETWEEN 108 AND 137)) AND created_at > now()-interval '7 days' GROUP BY 1 ORDER BY 2 DESC",
      "refId": "A"
     }
    ],
@@ -1461,12 +1436,12 @@
     "x": 8,
     "y": 49
    },
-   "id": 48,
+   "id": 47,
    "options": {
-    "content": "### Scanner / Airwaves \u2014 Dormant\n\nThis dashboard is **dormant until the Uniden SDS200's network audio is streaming**; panels populate automatically once transmissions are transcribed into the `fire` / `rail` / `chp` / `scanner` / `atc` / `cb` beats.\n\nZero data here is expected \u2014 the airwaves light up the moment audio begins flowing.",
+    "content": "### Scanner / Airwaves\n\nEvery transmission is transcribed by Whisper and stored as a memory, tagged with its beat:\n\n- **scanner** \u2014 police: LAPD Northeast on P25 (RTL-SDR on nova-core2) and Burbank PD dispatch (Broadcastify Calls)\n- **fire** \u2014 Verdugo Fire dispatch and tactical channels (Broadcastify Calls)\n- **noaa** \u2014 NOAA Weather Radio 162.55 MHz (garage receiver)\n- **atc** \u2014 Burbank tower, ground and SoCal approach on the airband (RSPduo tuners)\n- **rail** \u2014 only while a tuner is parked on the rail channel\n\nWhich tuner listens to what is chosen automatically: see *SDR \u2014 who is listening where* at the top of this page. CHP incidents come from the CHP log, shown in their own section below.",
     "mode": "markdown"
    },
-   "title": "Status",
+   "title": "Where the beats come from",
    "type": "text"
   },
   {
@@ -1477,7 +1452,7 @@
     "x": 0,
     "y": 58
    },
-   "id": 49,
+   "id": 48,
    "panels": [],
    "title": "Latest Transmissions",
    "type": "row"
@@ -1502,7 +1477,7 @@
     "x": 0,
     "y": 59
    },
-   "id": 50,
+   "id": 49,
    "options": {
     "cellHeight": "sm",
     "footer": {
@@ -1519,7 +1494,7 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT created_at, source AS beat, left(text,90) AS transmission FROM memories WHERE source IN ('fire','rail','chp','scanner','atc','cb') ORDER BY created_at DESC LIMIT 25",
+     "rawSql": "SELECT created_at, CASE WHEN source='noaa-wx' THEN 'noaa' WHEN source='rf_discovery' THEN 'atc' ELSE source END AS beat, left(text,90) AS transmission FROM memories WHERE (source IN ('fire','rail','scanner','noaa-wx') OR (source='rf_discovery' AND metadata->>'kind'='rf_discovery' AND (metadata->>'freq_mhz')::numeric BETWEEN 108 AND 137)) AND created_at > now()-interval '2 days' ORDER BY created_at DESC LIMIT 25",
      "refId": "A"
     }
    ],
@@ -1537,7 +1512,7 @@
     "w": 24,
     "h": 1
    },
-   "id": 51
+   "id": 50
   },
   {
    "datasource": {
@@ -1559,7 +1534,7 @@
     "x": 0,
     "y": 70
    },
-   "id": 52,
+   "id": 51,
    "targets": [
     {
      "datasource": {
@@ -1594,7 +1569,7 @@
     "x": 6,
     "y": 70
    },
-   "id": 53,
+   "id": 52,
    "targets": [
     {
      "datasource": {
@@ -1646,7 +1621,7 @@
     "x": 12,
     "y": 70
    },
-   "id": 54,
+   "id": 53,
    "targets": [
     {
      "datasource": {
@@ -1682,7 +1657,7 @@
     "x": 18,
     "y": 70
    },
-   "id": 55,
+   "id": 54,
    "targets": [
     {
      "datasource": {
@@ -1718,7 +1693,7 @@
     "x": 0,
     "y": 75
    },
-   "id": 56,
+   "id": 55,
    "targets": [
     {
      "datasource": {
@@ -1748,7 +1723,7 @@
     "x": 0,
     "y": 83
    },
-   "id": 57,
+   "id": 56,
    "targets": [
     {
      "datasource": {
@@ -1774,7 +1749,7 @@
     "w": 24,
     "h": 1
    },
-   "id": 58
+   "id": 57
   },
   {
    "datasource": {
@@ -1833,7 +1808,7 @@
    ],
    "title": "Incidents (last hour)",
    "type": "stat",
-   "id": 59
+   "id": 58
   },
   {
    "datasource": {
@@ -1888,7 +1863,7 @@
    ],
    "title": "Incidents (range)",
    "type": "stat",
-   "id": 60
+   "id": 59
   },
   {
    "datasource": {
@@ -1903,7 +1878,8 @@
    },
    "options": {
     "basemap": {
-     "type": "default"
+     "type": "osm-standard",
+     "name": "OpenStreetMap"
     },
     "layers": [
      {
@@ -1948,7 +1924,7 @@
    ],
    "title": "CHP incidents \u2014 map",
    "type": "geomap",
-   "id": 61
+   "id": 60
   },
   {
    "datasource": {
@@ -1978,7 +1954,9 @@
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "fields": "",
+     "values": true
     }
    },
    "targets": [
@@ -1996,7 +1974,7 @@
    ],
    "title": "By type",
    "type": "piechart",
-   "id": 62
+   "id": 61
   },
   {
    "datasource": {
@@ -2050,7 +2028,7 @@
    ],
    "title": "Incidents / hour",
    "type": "timeseries",
-   "id": 63
+   "id": 62
   },
   {
    "datasource": {
@@ -2083,7 +2061,7 @@
    ],
    "title": "Recent incidents",
    "type": "table",
-   "id": 64
+   "id": 63
   },
   {
    "type": "row",
@@ -2096,7 +2074,7 @@
     "w": 24,
     "h": 1
    },
-   "id": 65
+   "id": 64
   },
   {
    "datasource": {
@@ -2123,7 +2101,7 @@
    ],
    "title": "Distinct devices per hour, by proximity (last 14 days)",
    "type": "timeseries",
-   "id": 66
+   "id": 65
   },
   {
    "datasource": {
@@ -2132,7 +2110,11 @@
    },
    "fieldConfig": {
     "defaults": {
-     "unit": "short"
+     "unit": "short",
+     "custom": {
+      "fillOpacity": 80,
+      "lineWidth": 0
+     }
     },
     "overrides": []
    },
@@ -2145,12 +2127,28 @@
    "targets": [
     {
      "format": "table",
-     "rawSql": "SELECT extract(hour from ts) AS hour_of_day, to_char(ts, 'Dy') AS day_of_week, count(*) AS sightings FROM telemetry.bluetooth WHERE ts > now() - interval '30 days' AND rssi > -80 GROUP BY 1,2 ORDER BY 1"
+     "rawSql": "SELECT to_char(extract(hour FROM ts), 'FM00') || ':00' AS hour, count(*) FILTER (WHERE extract(isodow FROM ts) = 1) AS \"Mon\", count(*) FILTER (WHERE extract(isodow FROM ts) = 2) AS \"Tue\", count(*) FILTER (WHERE extract(isodow FROM ts) = 3) AS \"Wed\", count(*) FILTER (WHERE extract(isodow FROM ts) = 4) AS \"Thu\", count(*) FILTER (WHERE extract(isodow FROM ts) = 5) AS \"Fri\", count(*) FILTER (WHERE extract(isodow FROM ts) = 6) AS \"Sat\", count(*) FILTER (WHERE extract(isodow FROM ts) = 7) AS \"Sun\" FROM telemetry.bluetooth WHERE ts > now() - interval '30 days' AND rssi > -80 GROUP BY 1 ORDER BY 1"
     }
    ],
-   "title": "Traffic rhythm \u2014 sightings by hour of day x day of week (last 30 days)",
-   "type": "heatmap",
-   "id": 67
+   "title": "Traffic rhythm \u2014 sightings by hour of day, stacked by day of week (last 30 days)",
+   "type": "barchart",
+   "options": {
+    "xField": "hour",
+    "stacking": "normal",
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    },
+    "barWidth": 0.8,
+    "xTickLabelRotation": 0,
+    "showValue": "never"
+   },
+   "id": 66
   },
   {
    "datasource": {
@@ -2177,7 +2175,7 @@
    ],
    "title": "Named vs anonymous devices per hour (last 7 days)",
    "type": "timeseries",
-   "id": 68
+   "id": 67
   },
   {
    "datasource": {
@@ -2197,12 +2195,12 @@
    "targets": [
     {
      "format": "table",
-     "rawSql": "SELECT max(ts) AS time, device_mac, coalesce(device_name,'(anonymous)') AS name, max(rssi) AS best_rssi, coalesce(metadata->>'vendor','unknown') AS vendor FROM telemetry.bluetooth WHERE ts > now() - interval '5 minutes' GROUP BY device_mac, device_name, metadata->>'vendor' ORDER BY best_rssi DESC LIMIT 50"
+     "rawSql": "SELECT max(ts) AS time, device_mac, coalesce(device_name,'(anonymous)') AS name, max(rssi) FILTER (WHERE rssi < 0) AS best_rssi, coalesce(metadata->>'vendor','unknown') AS vendor FROM telemetry.bluetooth WHERE ts > now() - interval '5 minutes' GROUP BY device_mac, device_name, metadata->>'vendor' ORDER BY best_rssi DESC NULLS LAST LIMIT 50"
     }
    ],
    "title": "What's nearby right now (last 5 min, strongest signal first)",
    "type": "table",
-   "id": 69
+   "id": 68
   },
   {
    "type": "row",
@@ -2215,7 +2213,7 @@
     "w": 24,
     "h": 1
    },
-   "id": 70
+   "id": 69
   },
   {
    "datasource": {
@@ -2235,12 +2233,12 @@
    "targets": [
     {
      "format": "table",
-     "rawSql": "SELECT observed_at AS time, subject, observation FROM shared_observations WHERE observer='nova_ble_churn_report' AND observed_at > now() - interval '30 days' ORDER BY observed_at DESC"
+     "rawSql": "SELECT observed_at AS time, subject, observation FROM shared_observations WHERE observer='nova_ble_churn_report' AND observed_at > now() - interval '30 days' ORDER BY observed_at DESC LIMIT 500"
     }
    ],
-   "title": "New / gone named devices (last 30 days)",
+   "title": "New / gone named devices (latest 500, last 30 days)",
    "type": "table",
-   "id": 71
+   "id": 70
   },
   {
    "datasource": {
@@ -2262,12 +2260,13 @@
    "targets": [
     {
      "format": "time_series",
-     "rawSql": "SELECT date_trunc('day', ts) AS time, 'named' AS metric, count(DISTINCT device_mac) AS value FROM telemetry.bluetooth WHERE device_name IS NOT NULL AND device_name != '' AND ts > now() - interval '30 days' GROUP BY 1 UNION ALL SELECT date_trunc('day', ts) AS time, 'anonymous' AS metric, count(DISTINCT device_mac) AS value FROM telemetry.bluetooth WHERE (device_name IS NULL OR device_name = '') AND ts > now() - interval '30 days' GROUP BY 1 ORDER BY 1"
+     "rawSql": "SELECT date_trunc('day', ts) AS time, CASE WHEN device_name IS NOT NULL AND device_name != '' THEN 'named' ELSE 'anonymous' END AS metric, count(DISTINCT device_mac) AS value FROM telemetry.bluetooth WHERE $__timeFilter(ts) GROUP BY 1, 2 ORDER BY 1"
     }
    ],
    "title": "Named vs anonymous BLE devices per day",
    "type": "timeseries",
-   "id": 72
+   "description": "Follows the dashboard time range (the fixed 30-day version scanned 7 million rows twice and hit the 30 s query limit).",
+   "id": 71
   },
   {
    "datasource": {
@@ -2275,11 +2274,29 @@
     "uid": "nova-ops-pg"
    },
    "fieldConfig": {
-    "defaults": {},
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     }
+    },
     "overrides": []
    },
    "gridPos": {
-    "h": 10,
+    "h": 4,
     "w": 24,
     "x": 0,
     "y": 182
@@ -2287,12 +2304,25 @@
    "targets": [
     {
      "format": "table",
-     "rawSql": "SELECT observed_at AS time, metadata->>'mac' AS mac, metadata->>'rssi' AS rssi FROM shared_observations WHERE observer='nova' AND subject='karr-vulnerable-device-detected' AND observed_at > now() - interval '30 days' ORDER BY observed_at DESC"
+     "rawSql": "SELECT count(*) AS \"alarms heard\" FROM shared_observations WHERE observer='nova' AND subject='karr-vulnerable-device-detected' AND observed_at > now() - interval '30 days'"
     }
    ],
-   "title": "Possible KARR/SWDS vulnerable car alarms detected (probable, name-match only)",
-   "type": "table",
-   "id": 73
+   "title": "Possible KARR/SWDS vulnerable car alarms heard (30 days, name match only)",
+   "type": "stat",
+   "description": "Counts Bluetooth advertisements whose name contains KARR or SWDS (nova_ble_monitor watchlist). Zero means no such device has been heard near the house.",
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value"
+   },
+   "id": 72
   }
  ],
  "links": [

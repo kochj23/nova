@@ -2,7 +2,7 @@
 """
 nova_flights_poller.py — what's flying over the house (zip 91506, Burbank).
 
-Polls the free adsb.lol feed for aircraft over the zip, logs everything within
+Polls the free adsb.lol feed (adsb.fi open data when that refuses) for aircraft over the zip, logs everything within
 the low/overhead band to telemetry.overhead_flights, and pings Slack (via the
 notification bus) for the interesting ones: helicopters, low passes, and any
 emergency squawk. Arrival de-dup uses the table itself (no separate state).
@@ -38,6 +38,7 @@ LOW_PASS_FT, CLOSE_NM = 4000, 1.5   # a "low pass" = this low AND this close
 NOTIFY_COOLDOWN_MIN = 45        # don't re-alert the same aircraft within this window
 EMERGENCY_SQUAWKS = {"7500", "7600", "7700"}
 FEED_URL = f"https://api.adsb.lol/v2/point/{LAT}/{LON}/{int(ZIP_RADIUS_NM)}"
+FALLBACK_URL = f"https://opendata.adsb.fi/api/v2/lat/{LAT}/lon/{LON}/dist/{int(ZIP_RADIUS_NM)}"
 
 # Friendly names for the type codes common over Burbank (fallback: the raw code).
 TYPE_NAMES = {
@@ -59,10 +60,24 @@ def compass(bearing):
         return "?"
 
 
-def fetch():
-    req = urllib.request.Request(FEED_URL, headers={"User-Agent": "Nova/flights"})
+def _get(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Nova/flights"})
     with urllib.request.urlopen(req, timeout=10) as r:
-        return json.loads(r.read()).get("ac", [])
+        d = json.loads(r.read())
+    return d.get("ac") or d.get("aircraft") or []    # adsb.lol says "ac", adsb.fi says "aircraft"
+
+
+def fetch():
+    """Primary feed first; if it refuses (adsb.lol answered HTTP 429 to ~95% of polls from
+    2026-12-10 on, which thinned the overhead log to a few rows an hour) ask the fallback,
+    which serves the same readsb v2 fields."""
+    try:
+        return _get(FEED_URL)
+    except Exception as primary_err:
+        try:
+            return _get(FALLBACK_URL)
+        except Exception as fallback_err:
+            raise RuntimeError(f"primary: {primary_err}; fallback: {fallback_err}") from fallback_err
 
 
 def lookup_operator(hexid, cur):

@@ -33,7 +33,11 @@
    },
    "fieldConfig": {
     "defaults": {
-     "unit": "short"
+     "unit": "short",
+     "custom": {
+      "fillOpacity": 80,
+      "lineWidth": 0
+     }
     },
     "overrides": []
    },
@@ -46,11 +50,27 @@
    "targets": [
     {
      "format": "table",
-     "rawSql": "SELECT extract(hour from ts) AS hour_of_day, to_char(ts, 'Dy') AS day_of_week, count(*) AS sightings FROM telemetry.bluetooth WHERE ts > now() - interval '30 days' AND rssi > -80 GROUP BY 1,2 ORDER BY 1"
+     "rawSql": "SELECT to_char(extract(hour FROM ts), 'FM00') || ':00' AS hour, count(*) FILTER (WHERE extract(isodow FROM ts) = 1) AS \"Mon\", count(*) FILTER (WHERE extract(isodow FROM ts) = 2) AS \"Tue\", count(*) FILTER (WHERE extract(isodow FROM ts) = 3) AS \"Wed\", count(*) FILTER (WHERE extract(isodow FROM ts) = 4) AS \"Thu\", count(*) FILTER (WHERE extract(isodow FROM ts) = 5) AS \"Fri\", count(*) FILTER (WHERE extract(isodow FROM ts) = 6) AS \"Sat\", count(*) FILTER (WHERE extract(isodow FROM ts) = 7) AS \"Sun\" FROM telemetry.bluetooth WHERE ts > now() - interval '30 days' AND rssi > -80 GROUP BY 1 ORDER BY 1"
     }
    ],
-   "title": "Traffic rhythm \u2014 sightings by hour of day x day of week (last 30 days)",
-   "type": "heatmap"
+   "title": "Traffic rhythm \u2014 sightings by hour of day, stacked by day of week (last 30 days)",
+   "type": "barchart",
+   "options": {
+    "xField": "hour",
+    "stacking": "normal",
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    },
+    "barWidth": 0.8,
+    "xTickLabelRotation": 0,
+    "showValue": "never"
+   }
   },
   {
    "datasource": {
@@ -96,7 +116,7 @@
    "targets": [
     {
      "format": "table",
-     "rawSql": "SELECT max(ts) AS time, device_mac, coalesce(device_name,'(anonymous)') AS name, max(rssi) AS best_rssi, coalesce(metadata->>'vendor','unknown') AS vendor FROM telemetry.bluetooth WHERE ts > now() - interval '5 minutes' GROUP BY device_mac, device_name, metadata->>'vendor' ORDER BY best_rssi DESC LIMIT 50"
+     "rawSql": "SELECT max(ts) AS time, device_mac, coalesce(device_name,'(anonymous)') AS name, max(rssi) FILTER (WHERE rssi < 0) AS best_rssi, coalesce(metadata->>'vendor','unknown') AS vendor FROM telemetry.bluetooth WHERE ts > now() - interval '5 minutes' GROUP BY device_mac, device_name, metadata->>'vendor' ORDER BY best_rssi DESC NULLS LAST LIMIT 50"
     }
    ],
    "title": "What's nearby right now (last 5 min, strongest signal first)",

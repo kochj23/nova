@@ -39,7 +39,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "time_series",
-     "rawSql": "SELECT ts AS time, watts AS value, device_name AS metric FROM telemetry.energy WHERE $__timeFilter(ts) AND device_name NOT LIKE '0x%' ORDER BY ts",
+     "rawSql": "SELECT $__timeGroup(ts, $__interval) AS time, device_name AS metric, avg(watts) AS value FROM telemetry.energy WHERE $__timeFilter(ts) AND device_name NOT LIKE '0x%' GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],

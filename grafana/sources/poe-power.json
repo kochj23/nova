@@ -307,7 +307,15 @@
    "options": {
     "displayMode": "gradient",
     "orientation": "horizontal",
-    "valueMode": "text"
+    "valueMode": "text",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": true
+    },
+    "showUnfilled": true
    },
    "targets": [
     {
