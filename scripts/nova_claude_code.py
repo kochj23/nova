@@ -15,6 +15,8 @@ CLI/auth hiccup can never silently break a generation.
 DO NOT use for high-volume/agentic workloads (Strix, per-item loops): that risks the
 Max plan's rate limits and is off-label for bulk automation.
 """
+import json
+import socket
 import subprocess
 import tempfile, os, sys, shutil
 
@@ -133,10 +135,53 @@ def claude_env(base: dict | None = None) -> dict:
     return env
 
 
+JSON_OUT = ("--output-format", "json")   # the result envelope carries tokens and timing for the speed graphs
+
+
+def claude_result(stdout: str | None):
+    """(text, meta) from `claude -p --output-format json` stdout. Anything that is not the result
+    envelope (an older CLI, an error printed as plain text) comes back unchanged with meta None."""
+    out = (stdout or "").strip()
+    try:
+        j = json.loads(out)
+        if isinstance(j, dict) and j.get("type") == "result":
+            return (j.get("result") or "").strip(), j
+    except ValueError:
+        pass
+    return out, None
+
+
+def claude_row(meta: dict, model: str | None, host: str | None = None) -> tuple:
+    """The inference_latency row for one finished call: tokens/sec = completion / (total - ttft)."""
+    u = meta.get("usage") or {}
+    prompt = sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+    name = next(iter(meta.get("modelUsage") or {}), None) or model or "claude"
+    return (f"claude:{host or socket.gethostname().split('.')[0]}", name, prompt, u.get("output_tokens"),
+            meta.get("ttft_ms"), meta.get("duration_ms"), "error" if meta.get("is_error") else "ok")
+
+
+def log_claude_call(meta: dict | None, model: str | None) -> None:
+    """Record one call's tokens and timing in inference_latency. Observability only: never raises."""
+    if not meta:
+        return
+    try:
+        import psycopg2
+        import nova_dsn
+        conn = psycopg2.connect(nova_dsn.pg_dsn("nova_ops", "connect_timeout=3"))
+        try:
+            with conn, conn.cursor() as cur:
+                cur.execute("INSERT INTO inference_latency (backend, model, prompt_tokens, completion_tokens, ttft_ms,"
+                            " total_ms, status) VALUES (%s,%s,%s,%s,%s,%s,%s)", claude_row(meta, model))
+        finally:
+            conn.close()
+    except Exception as e:  # noqa: BLE001
+        print(f"[nova_claude_code] speed log skipped: {type(e).__name__}", file=sys.stderr)
+
+
 def claude_generate(user: str, system: str | None = None,
                     model: str = "sonnet", timeout: int = 240) -> str:
     prompt = user if not system else f"[System instructions]\n{system}\n\n[Task]\n{user}"
-    cmd = [resolve_claude_bin(), "-p", "--tools", "", "--strict-mcp-config", "--setting-sources", ""]   # text-gen only, no tools (2026-11-12 runaway grep); ClaudeCLIMissing (a FileNotFoundError) if absent
+    cmd = [resolve_claude_bin(), "-p", *JSON_OUT, "--tools", "", "--strict-mcp-config", "--setting-sources", ""]   # text-gen only, no tools (2026-11-12 runaway grep); ClaudeCLIMissing (a FileNotFoundError) if absent
     if model:
         cmd += ["--model", model]
     # Prompt goes over stdin, not argv -- a big prompt (e.g. fishbowl channel churn data)
@@ -151,9 +196,10 @@ def claude_generate(user: str, system: str | None = None,
         # blocks a perfectly good synced login. Retry once on the file credential alone.
         r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout,
                            env=env, cwd=CLAUDE_CWD)
-    out = (r.stdout or "").strip()
+    out, meta = claude_result(r.stdout)
+    log_claude_call(meta, model)
     # claude prints auth errors on STDOUT with a non-zero exit: never hand that back as prose.
-    if r.returncode != 0 or not out:
+    if r.returncode != 0 or not out or (meta or {}).get("is_error"):
         raise RuntimeError(f"claude -p empty/failed (rc={r.returncode}): "
                            f"{(r.stderr or out or '').strip()[:200]}")
     return out

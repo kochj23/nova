@@ -300,9 +300,29 @@ def from_openai(data, model):
 
 
 # ── Logging to PG (inference_latency, the table the gateway already writes) ─────────────────────────────────────
-def _log(node, model, intent, status, total_ms, prompt_tokens=None, completion_tokens=None, error=None):
+def _counters(data):
+    """(prompt_tokens, completion_tokens, ttft_ms, cold) from a backend reply; None where it does not say.
+    Reads a single JSON object or the last line of streamed NDJSON (Ollama puts the counters on the final
+    "done" line), and OpenAI-style "usage". ttft_ms is Ollama's load + prompt-evaluation time, so
+    completion_tokens / (total_ms - ttft_ms) is the generation speed the tokens/sec graphs plot."""
     try:
-        _LOGQ.put_nowait((f"router:{urlparse(node).hostname or node}", model, prompt_tokens, completion_tokens,
+        try:
+            j = json.loads(data)
+        except ValueError:
+            j = json.loads(data.strip().rsplit(b"\n", 1)[-1])
+        usage = j.get("usage") or {}
+        pt = j.get("prompt_eval_count", usage.get("prompt_tokens"))
+        ct = j.get("eval_count", usage.get("completion_tokens"))
+        load = j.get("load_duration") or 0
+        ttft = (load + j["prompt_eval_duration"]) // 1_000_000 if "prompt_eval_duration" in j else None
+        return pt, ct, ttft, load > COLD_LOAD_NS
+    except Exception:  # noqa: BLE001 — embeddings, SSE, an empty body: no counters
+        return None, None, None, False
+
+
+def _log(node, model, intent, status, total_ms, prompt_tokens=None, completion_tokens=None, error=None, ttft_ms=None):
+    try:
+        _LOGQ.put_nowait((f"router:{urlparse(node).hostname or node}", model, prompt_tokens, completion_tokens, ttft_ms,
                           int(total_ms), status, (f"intent={intent} via={HOSTNAME}" + (f" {error}" if error else ""))[:500]))
     except queue.Full:
         pass
@@ -318,8 +338,8 @@ def _log_writer():
             conn = _pg()
             conn.autocommit = True
             cur = conn.cursor()
-            cur.executemany("INSERT INTO inference_latency (backend, model, prompt_tokens, completion_tokens, total_ms,"
-                            " status, error) VALUES (%s,%s,%s,%s,%s,%s,%s)", rows)
+            cur.executemany("INSERT INTO inference_latency (backend, model, prompt_tokens, completion_tokens, ttft_ms,"
+                            " total_ms, status, error) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)", rows)
             conn.close()
         except Exception as e:  # noqa: BLE001 — observability must never break routing
             print(f"[nova-router] log write failed ({len(rows)} rows dropped): {type(e).__name__}", flush=True)
@@ -353,20 +373,13 @@ def serve_ollama(path, payload, intent, spec, send=_send):
         try:
             status, ctype, data = send(url, path, body)
             ms = (time.time() - t0) * 1000
-            pt = ct = None
-            cold = False
-            try:
-                j = json.loads(data)
-                cold = (j.get("load_duration") or 0) > COLD_LOAD_NS
-                pt, ct = j.get("prompt_eval_count"), j.get("eval_count")
-            except Exception:  # noqa: BLE001 — streamed NDJSON or embeddings: no counters
-                pass
+            pt, ct, ttft, cold = _counters(data)
             with _lock:
                 st["gen_lat"] = 0.6 * st["gen_lat"] + 0.4 * (ms / 1000)
                 st["ok"] += 1
                 if cold:
                     st["cold_loads"] += 1
-            _log(url, model, intent, "swap" if swap else ("cold" if cold else "ok"), ms, pt, ct)
+            _log(url, model, intent, "swap" if swap else ("cold" if cold else "ok"), ms, pt, ct, ttft_ms=ttft)
             return status, ctype, data, {"X-Nova-Backend": urlparse(url).netloc, "X-Nova-Model": model,
                                          "X-Nova-Intent": intent or "", "X-Nova-Swap": "1" if swap else "0"}
         except urllib.error.HTTPError as e:
@@ -405,10 +418,11 @@ def serve_openai_backend(path, payload, intent, spec, send=_send):
         t0 = time.time()
         try:
             status, ctype, data = send(url, "/v1/chat/completions", body)
+            pt, ct, _, _ = _counters(data)
             if native:
                 data = json.dumps(from_openai(json.loads(data), model)).encode()
                 ctype = "application/json"
-            _log(url, model, intent, "ok", (time.time() - t0) * 1000)
+            _log(url, model, intent, "ok", (time.time() - t0) * 1000, pt, ct)
             return status, ctype, data, {"X-Nova-Backend": urlparse(url).netloc, "X-Nova-Model": model,
                                          "X-Nova-Intent": intent or "", "X-Nova-Swap": "0"}
         except Exception as e:  # noqa: BLE001

@@ -234,7 +234,32 @@ class TestIntegration(Base):
         self.ir.serve_ollama("/api/chat", {}, "chat", {"model": "qwen3.5:9b"}, send=snd)
         self.assertEqual(self.ir.status_snapshot()["cold_loads_total"], 1)
         row = self.ir._LOGQ.get_nowait()
-        self.assertEqual(row[5], "cold")
+        self.assertEqual(row[6], "cold")
+
+    def test_counters_read_from_a_single_json_reply(self):
+        data = json.dumps({"prompt_eval_count": 12, "eval_count": 40, "load_duration": 5_000_000,
+                           "prompt_eval_duration": 295_000_000}).encode()
+        self.assertEqual(self.ir._counters(data), (12, 40, 300, False))
+
+    def test_counters_read_from_the_last_line_of_a_streamed_reply(self):
+        lines = [{"message": {"content": "a"}, "done": False}, {"message": {"content": "b"}, "done": False},
+                 {"done": True, "prompt_eval_count": 7, "eval_count": 2, "load_duration": 0, "prompt_eval_duration": 50_000_000}]
+        data = b"\n".join(json.dumps(x).encode() for x in lines) + b"\n"
+        self.assertEqual(self.ir._counters(data), (7, 2, 50, False))
+
+    def test_counters_read_openai_usage_and_survive_junk(self):
+        self.assertEqual(self.ir._counters(json.dumps({"usage": {"prompt_tokens": 3, "completion_tokens": 9}}).encode()),
+                         (3, 9, None, False))
+        for junk in (b"", b"data: [DONE]\n", b"[1,2]", json.dumps({"embedding": [0.1]}).encode()):
+            self.assertEqual(self.ir._counters(junk)[:2], (None, None))
+
+    def test_logged_row_carries_tokens_and_time_to_first_token(self):
+        snd = Sender(default={"message": {"content": "x"}, "prompt_eval_count": 5, "eval_count": 20,
+                              "load_duration": 0, "prompt_eval_duration": 80_000_000})
+        self.ir.serve_ollama("/api/chat", {}, "chat", {"model": "qwen3.5:9b"}, send=snd)
+        row = self.ir._LOGQ.get_nowait()
+        self.assertEqual(row[2:5], (5, 20, 80))
+        self.assertEqual(len(row), 8)          # matches the 8 columns _log_writer inserts
 
     def test_mlx_backend_translated(self):
         snd = Sender(default={"choices": [{"message": {"content": "from mlx"}}]})

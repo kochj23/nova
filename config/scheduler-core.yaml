@@ -1888,3 +1888,9 @@ tasks:
     schedule: cron 40 17 * * *
     timeout: 120
     overlap: skip
+  claude_session_speed:            # hourly: interactive Claude Code tokens and timing from office-2 -> inference_latency (Grafana tokens/sec)
+    script: nova_claude_session_speed.py
+    args: ["--via-ssh", "kochj@192.168.1.99"]
+    schedule: cron 7 * * * *
+    timeout: 300
+    overlap: skip

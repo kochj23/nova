@@ -3,6 +3,7 @@
 Integration, Functional, Frame). Written by Jordan Koch (via Claude)."""
 import importlib.util
 import io
+import json
 import os
 import re
 import runpy
@@ -308,6 +309,47 @@ class TestAuthFallback(unittest.TestCase):
         bad = types.SimpleNamespace(returncode=1, stdout="", stderr="ENOENT")
         with self.assertRaises(RuntimeError):
             self._run([bad])
+
+
+class TestSpeedLogging(unittest.TestCase):
+    """2026-12-17: tokens and timing from the JSON result envelope feed the tokens/sec graphs."""
+    ENVELOPE = {"type": "result", "is_error": False, "result": " An article. ", "ttft_ms": 900, "duration_ms": 10900,
+                "usage": {"input_tokens": 3, "cache_creation_input_tokens": 10, "cache_read_input_tokens": 100,
+                          "output_tokens": 500}, "modelUsage": {"claude-sonnet-5-5": {}}}
+
+    def test_envelope_yields_text_and_a_row(self):
+        text, meta = cc.claude_result(json.dumps(self.ENVELOPE))
+        self.assertEqual(text, "An article.")
+        self.assertEqual(cc.claude_row(meta, "sonnet", host="h"),
+                         ("claude:h", "claude-sonnet-5-5", 113, 500, 900, 10900, "ok"))
+
+    def test_plain_text_and_other_json_pass_through_unlogged(self):
+        for raw in ("just prose", "", None, '{"not": "an envelope"}', "[1, 2]"):
+            text, meta = cc.claude_result(raw)
+            self.assertEqual((text, meta), ((raw or "").strip(), None))
+
+    def test_generate_returns_the_result_text_and_logs_once(self):
+        ok = types.SimpleNamespace(returncode=0, stdout=json.dumps(self.ENVELOPE), stderr="")
+        with patch.object(cc, "resolve_claude_bin", return_value="claude"), \
+                patch.object(cc, "claude_oauth_token", return_value=None), \
+                patch.object(cc, "log_claude_call") as logged, \
+                patch.object(cc.subprocess, "run", return_value=ok) as run:
+            self.assertEqual(cc.claude_generate("hi"), "An article.")
+        self.assertIn("json", run.call_args[0][0])
+        logged.assert_called_once()
+
+    def test_an_error_envelope_with_exit_zero_still_raises(self):
+        bad = types.SimpleNamespace(returncode=0, stderr="",
+                                    stdout=json.dumps(dict(self.ENVELOPE, is_error=True, result="Credit balance is too low")))
+        with patch.object(cc, "resolve_claude_bin", return_value="claude"), \
+                patch.object(cc, "claude_oauth_token", return_value=None), \
+                patch.object(cc, "log_claude_call"), patch.object(cc.subprocess, "run", return_value=bad):
+            with self.assertRaises(RuntimeError):
+                cc.claude_generate("hi")
+
+    def test_a_database_outage_never_breaks_generation(self):
+        with patch.dict(sys.modules, {"psycopg2": types.SimpleNamespace(connect=MagicMock(side_effect=OSError("down")))}):
+            cc.log_claude_call(self.ENVELOPE, "sonnet")     # must not raise
 
 
 if __name__ == "__main__":

@@ -533,12 +533,16 @@ def call_openrouter(system: str, user: str, model: str = "anthropic/claude-haiku
         from nova_claude_code import CLAUDE_CWD as _claude_cwd
     except ImportError:
         _claude_cwd = None
+    try:   # the JSON result envelope carries tokens and timing for the tokens/sec graphs
+        from nova_claude_code import JSON_OUT as _json_out, claude_result as _claude_result, log_claude_call as _log_call
+    except ImportError:
+        _json_out, _claude_result, _log_call = (), (lambda o: ((o or "").strip(), None)), (lambda *a: None)
     _attempts = 3
     for _attempt in range(1, _attempts + 1):
         proc = None
         try:
             proc = subprocess.Popen(
-                [claude_bin, "-p", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--model", cli_model, "--system-prompt", system],  # ponytail: text-gen only, no tools (2026-11-12: haiku grepped 28k transcripts)
+                [claude_bin, "-p", *_json_out, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--model", cli_model, "--system-prompt", system],  # ponytail: text-gen only, no tools (2026-11-12: haiku grepped 28k transcripts)
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 text=True, start_new_session=True, env=_env,
                 cwd=_claude_cwd)   # never the NAS cwd: see nova_claude_code.CLAUDE_CWD
@@ -556,7 +560,9 @@ def call_openrouter(system: str, user: str, model: str = "anthropic/claude-haiku
                 log(f"Claude Code call TIMED OUT after {timeout}s ({cli_model}) — killed process group")
                 _llm_failed(f"timed out after {timeout}s")
                 return None
-            if proc.returncode != 0:
+            _text, _meta = _claude_result(out)
+            _log_call(_meta, cli_model)
+            if proc.returncode != 0 or (_meta or {}).get("is_error"):
                 # A revoked long-lived token overrides the (valid) synced file credential:
                 # drop it and let the remaining attempts use the file credential.
                 try:
@@ -566,13 +572,13 @@ def call_openrouter(system: str, user: str, model: str = "anthropic/claude-haiku
                 except ImportError:
                     pass
                 log(f"Claude Code call failed ({cli_model}) attempt {_attempt}/{_attempts}: "
-                    f"{(err or out or '').strip()[:300]}")
+                    f"{(err or _text or out or '').strip()[:300]}")
                 if _attempt < _attempts:
                     _time.sleep(2 * _attempt)
                     continue
-                _llm_failed(f"exit {proc.returncode}: {(err or out or '').strip()[:200]}")
+                _llm_failed(f"exit {proc.returncode}: {(err or _text or out or '').strip()[:200]}")
                 return None
-            text = (out or "").strip()
+            text = _text
             if not text:
                 log(f"Claude Code call returned empty output ({cli_model}) "
                     f"attempt {_attempt}/{_attempts}")
