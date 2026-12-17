@@ -312,6 +312,17 @@ def plan_shots(n_segments, n_stills, rng=random):
     return plan
 
 
+def plan_chapter_shots(seg_heads, n_stills):
+    """--chapter-images: still k is on screen for the whole of chapter k (a walkthrough, where each heading talks about
+    one picture). Only the two centred moves are used, alternating, so no edge of the picture is panned out of frame."""
+    plan, k, last = [], -1, object()
+    for h in seg_heads:
+        if h != last:
+            k, last = k + 1, h
+        plan.append((min(k, n_stills - 1), ("in-center", "out-center")[k % 2]))
+    return plan
+
+
 def clip(img, dur, out, overlay=None, zoom_in=True, motion=None):
     frames = max(2, int(dur * 25))
     z, x, y = motion_expr(motion or ("in-center" if zoom_in else "out-center"), frames)
@@ -331,6 +342,8 @@ def main():
     ap.add_argument("--images", nargs="*", default=None); ap.add_argument("--generate-images", type=int, default=0)
     ap.add_argument("--suffix", default=""); ap.add_argument("--subject", default=None)
     ap.add_argument("--url", default=None); ap.add_argument("--voice", default=None)
+    ap.add_argument("--chapter-images", action="store_true",
+                    help="--images holds exactly one picture per chapter, in order; each stays up for its whole chapter")
     ap.add_argument("--script-only", action="store_true", help="write the narration script (.txt) and stop before TTS")
     a = ap.parse_args()
     global VOICE
@@ -397,6 +410,11 @@ def main():
         others = [f for f in sorted(glob.glob(f"{HOME}/nova-journal/static/images/{section}/*.webp"), key=os.path.getmtime)[-16:] if f not in imgs]
         random.shuffle(others); imgs += others[: max(0, 5 - len(imgs))]
     # ponytail: random ~/.openclaw/workspace/*.png fallback REMOVED 2026-11-13 - raw unreviewed ComfyUI output put caricatures in videos. Never re-add.
+    if a.chapter_images:
+        if len(a.images or []) != len(chapters):
+            sys.exit(f"--chapter-images needs one image per chapter: {len(a.images or [])} images, {len(chapters)} chapters "
+                     f"({[h for h, _ in chapters]})")
+        imgs = list(a.images)
     stills = []
     for i, im in enumerate(imgs):
         p = str(work / f"still{i}.png"); to_png(im, p); stills.append(p)
@@ -444,7 +462,7 @@ def main():
     clips = []
     t_card = str(work / "clip_title.mp4"); clip(str(work / "title.png"), 4.0, t_card, zoom_in=False); clips.append(t_card)
     last_h = None
-    shots = plan_shots(len(segs), len(stills))
+    shots = plan_chapter_shots([h for h, _, _ in segs], len(stills)) if a.chapter_images else plan_shots(len(segs), len(stills))
     groups = []                                   # one continuous clip per held still (no jump cut mid-hold)
     for i, (h, wav, dur) in enumerate(segs):
         if h != last_h:

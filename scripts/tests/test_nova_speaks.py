@@ -152,6 +152,21 @@ class TestUnit(unittest.TestCase):
         self.assertTrue(any(c[0][0][0] == "ffmpeg" and "concat" in c[0][0] for c in run.call_args_list))
 
 
+class TestChapterImages(unittest.TestCase):
+    """--chapter-images (2026-12-17): one picture per chapter, held for the whole chapter."""
+
+    def test_each_chapter_keeps_its_own_still_and_only_centred_moves(self):
+        m = _load()
+        plan = m.plan_chapter_shots(["Intro", "Intro", "Fleet", "Home", "Home", "Home"], 3)
+        self.assertEqual([s for s, _ in plan], [0, 0, 1, 2, 2, 2])
+        self.assertTrue({mv for _, mv in plan} <= {"in-center", "out-center"})
+        self.assertEqual(len({mv for s, mv in plan if s == 2}), 1)      # one move per chapter: no jump cut mid-chapter
+
+    def test_more_chapters_than_stills_never_indexes_past_the_last_still(self):
+        m = _load()
+        self.assertEqual([s for s, _ in m.plan_chapter_shots(["a", "b", "c"], 2)], [0, 1, 1])
+
+
 class TestIntegration(unittest.TestCase):
     def test_voice_name_vs_reference_wav(self):
         tts = _Tts()
