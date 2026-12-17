@@ -1,6 +1,6 @@
 {
  "uid": "nova-mind",
- "title": "Nova — Mind",
+ "title": "Nova \u2014 Mind",
  "tags": [
   "nova",
   "nova-page"
@@ -107,15 +107,19 @@
    "id": 4,
    "options": {
     "legend": {
-     "displayMode": "list",
+     "displayMode": "table",
      "placement": "right",
-     "showLegend": true
+     "showLegend": true,
+     "values": [
+      "value"
+     ]
     },
     "pieType": "donut",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "values": true
     }
    },
    "targets": [
@@ -277,22 +281,27 @@
       "sum"
      ],
      "displayMode": "table",
-     "showLegend": true
+     "placement": "right",
+     "showLegend": true,
+     "sortBy": "Total",
+     "sortDesc": true
     },
     "tooltip": {
-     "mode": "multi"
+     "mode": "multi",
+     "sort": "desc"
     }
    },
    "targets": [
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT date_trunc('hour', timestamp) AS time, backend || '/' || COALESCE(model,'?') AS metric, sum(COALESCE(prompt_tokens,0) + COALESCE(completion_tokens,0)) AS value FROM inference_latency WHERE $__timeFilter(timestamp) GROUP BY 1, 2 ORDER BY 1",
+     "rawSql": "SELECT date_trunc('hour', timestamp) AS time, CASE WHEN backend = 'router' THEN 'gateway' ELSE replace(backend, 'router:', '') END || ' / ' || COALESCE(model,'?') AS metric, sum(COALESCE(prompt_tokens,0) + COALESCE(completion_tokens,0)) AS value FROM inference_latency WHERE $__timeFilter(timestamp) AND backend NOT LIKE 'claude-code:%' AND COALESCE(prompt_tokens,0) + COALESCE(completion_tokens,0) > 0 GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "Tokens per Hour by Model",
-   "type": "timeseries"
+   "title": "Tokens per Hour by Model \u2014 Nova's own inference",
+   "type": "timeseries",
+   "description": "Prompt + output tokens of Nova's own calls: local Ollama models (router*), OpenRouter, and Nova's Claude calls (claude:<host>). Interactive Claude Code sessions (claude-code:*) are left out: each turn re-reads a cached prompt of ~150K tokens, which would be 95% of this graph. They are in the table below and the Claude tokens/sec panel."
   },
   {
    "datasource": {
@@ -305,7 +314,8 @@
       "drawStyle": "line",
       "fillOpacity": 10,
       "lineWidth": 2,
-      "pointSize": 5
+      "pointSize": 5,
+      "showPoints": "never"
      },
      "unit": "ms"
     },
@@ -325,6 +335,7 @@
       "max"
      ],
      "displayMode": "table",
+     "placement": "right",
      "showLegend": true
     },
     "tooltip": {
@@ -353,14 +364,44 @@
       "fixedColor": "green",
       "mode": "fixed"
      },
-     "decimals": 0,
-     "noValue": "0 (all inference is local)",
+     "decimals": 1,
      "unit": "short"
     },
-    "overrides": []
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Billable (OpenRouter)"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "orange"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Claude (output only)"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "purple"
+        }
+       }
+      ]
+     }
+    ]
    },
    "gridPos": {
-    "h": 5,
+    "h": 7,
     "w": 8,
     "x": 0,
     "y": 25
@@ -380,12 +421,13 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT COALESCE(sum(CASE WHEN backend ILIKE '%openrouter%' OR model ILIKE '%qwen3-235b%' THEN COALESCE(prompt_tokens,0)+COALESCE(completion_tokens,0) ELSE 0 END),0) AS \"Billable Tokens\", COALESCE(sum(CASE WHEN NOT (backend ILIKE '%openrouter%' OR model ILIKE '%qwen3-235b%') THEN COALESCE(prompt_tokens,0)+COALESCE(completion_tokens,0) ELSE 0 END),0) AS \"Local (Free) Tokens\" FROM inference_latency WHERE $__timeFilter(timestamp)",
+     "rawSql": "SELECT COALESCE(sum(COALESCE(prompt_tokens,0)+COALESCE(completion_tokens,0)) FILTER (WHERE backend ILIKE '%openrouter%' OR model ILIKE '%qwen3-235b%'),0) AS \"Billable (OpenRouter)\", COALESCE(sum(COALESCE(prompt_tokens,0)+COALESCE(completion_tokens,0)) FILTER (WHERE backend LIKE 'router%' AND NOT (backend ILIKE '%openrouter%' OR COALESCE(model,'') ILIKE '%qwen3-235b%')),0) AS \"Local (free)\", COALESCE(sum(COALESCE(completion_tokens,0)) FILTER (WHERE backend LIKE 'claude%'),0) AS \"Claude (output only)\" FROM inference_latency WHERE $__timeFilter(timestamp)",
      "refId": "A"
     }
    ],
-   "title": "Billable (OpenRouter) Tokens",
-   "type": "stat"
+   "title": "Tokens by where they ran",
+   "type": "stat",
+   "description": "Prompt + output tokens in the selected range. Billable = OpenRouter. Local = Nova's Ollama models (free). Claude = Nova's own Claude calls plus Claude Code sessions, output tokens only (cached prompt re-reads are not counted)."
   },
   {
    "datasource": {
@@ -394,10 +436,55 @@
    },
    "fieldConfig": {
     "defaults": {},
-    "overrides": []
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": "Calls|Output tokens|Prompt tokens"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "short"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Calls"
+      },
+      "properties": [
+       {
+        "id": "decimals",
+        "value": 0
+       },
+       {
+        "id": "unit",
+        "value": "locale"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": "Avg ms|Avg TTFT ms"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "ms"
+       }
+      ]
+     }
+    ]
    },
    "gridPos": {
-    "h": 5,
+    "h": 7,
     "w": 16,
     "x": 8,
     "y": 25
@@ -410,42 +497,59 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT backend AS \"Backend\", COALESCE(model,'?') AS \"Model\", count(*) AS \"Calls\", sum(COALESCE(prompt_tokens,0)+COALESCE(completion_tokens,0)) AS \"Tokens\", round(avg(total_ms)) AS \"Avg ms\", round(avg(ttft_ms)) AS \"Avg TTFT ms\", CASE WHEN backend ILIKE '%openrouter%' OR model ILIKE '%qwen3-235b%' THEN 'billable' ELSE 'free' END AS \"Cost\" FROM inference_latency WHERE $__timeFilter(timestamp) GROUP BY 1,2,7 ORDER BY 4 DESC NULLS LAST",
+     "rawSql": "SELECT CASE WHEN backend LIKE 'claude-code:%' THEN 'Claude Code session' WHEN backend LIKE 'claude:%' THEN 'Nova \u2192 Claude' WHEN backend ILIKE '%openrouter%' OR model ILIKE '%qwen3-235b%' THEN 'OpenRouter (billable)' ELSE 'Local (free)' END AS \"Kind\", backend AS \"Backend\", COALESCE(model,'?') AS \"Model\", count(*) AS \"Calls\", sum(COALESCE(completion_tokens,0)) AS \"Output tokens\", sum(COALESCE(prompt_tokens,0)) AS \"Prompt tokens\", round(avg(total_ms)) AS \"Avg ms\", round(avg(ttft_ms)) AS \"Avg TTFT ms\" FROM inference_latency WHERE $__timeFilter(timestamp) GROUP BY 1,2,3 ORDER BY 5 DESC NULLS LAST, 4 DESC",
      "refId": "A"
     }
    ],
    "title": "Inference Volume by Backend/Model",
-   "type": "table"
+   "type": "table",
+   "description": "Claude Code session rows: 'Prompt tokens' is mostly the cached context re-read on every turn, so compare models on output tokens."
   },
   {
+   "type": "timeseries",
+   "title": "Tokens/sec \u2014 Nova's local models (by model and node)",
+   "description": "Output tokens per second of generation, per time bucket (1 h over a day, 2 h over a week). Rows logged since 2026-12-17 subtract Ollama's load and prompt-reading time (ttft_ms); older rows include it and read lower. Breaks in a line are hours with no calls of 20+ output tokens.",
    "datasource": {
     "type": "grafana-postgresql-datasource",
     "uid": "nova-ops-pg"
-   },
-   "description": "Output tokens per second of generation, hourly. Rows logged since 2026-12-17 subtract Ollama's load and prompt-reading time (ttft_ms); older rows include it and read lower.",
-   "fieldConfig": {
-    "defaults": {
-     "custom": {
-      "drawStyle": "line",
-      "lineWidth": 2,
-      "fillOpacity": 8,
-      "showPoints": "auto",
-      "spanNulls": 10800000,
-      "axisLabel": "tokens / sec"
-     },
-     "unit": "none",
-     "decimals": 1,
-     "min": 0
-    },
-    "overrides": []
    },
    "gridPos": {
     "h": 9,
     "w": 12,
     "x": 0,
-    "y": 30
+    "y": 32
    },
-   "id": 238,
+   "interval": "1h",
+   "maxDataPoints": 100,
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "format": "time_series",
+     "rawQuery": true,
+     "refId": "A",
+     "rawSql": "SELECT $__timeGroup(timestamp, $__interval, NULL) AS time, model || ' @ ' || CASE WHEN backend = 'router' THEN 'gateway' ELSE replace(backend, 'router:', '') END AS metric, sum(completion_tokens) * 1000.0 / sum(total_ms - COALESCE(ttft_ms, 0)) AS value FROM inference_latency WHERE $__timeFilter(timestamp) AND backend LIKE 'router%' AND status <> 'error' AND completion_tokens >= 20 AND total_ms > COALESCE(ttft_ms, 0) GROUP BY 1, 2 ORDER BY 1"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "decimals": 1,
+     "min": 0,
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "always",
+      "pointSize": 4,
+      "spanNulls": 14460000,
+      "axisLabel": "tokens / sec"
+     }
+    },
+    "overrides": []
+   },
    "options": {
     "legend": {
      "calcs": [
@@ -453,54 +557,63 @@
       "max"
      ],
      "displayMode": "table",
-     "placement": "bottom",
-     "showLegend": true
+     "placement": "right",
+     "showLegend": true,
+     "sortBy": "Mean",
+     "sortDesc": true
     },
     "tooltip": {
      "mode": "multi",
      "sort": "desc"
     }
    },
-   "targets": [
-    {
-     "format": "time_series",
-     "rawQuery": true,
-     "rawSql": "SELECT date_trunc('hour', timestamp) AS time, model || ' @ ' || CASE WHEN backend = 'router' THEN 'gateway' ELSE replace(backend, 'router:', '') END AS metric, sum(completion_tokens) * 1000.0 / sum(total_ms - COALESCE(ttft_ms, 0)) AS value FROM inference_latency WHERE $__timeFilter(timestamp) AND backend LIKE 'router%' AND status <> 'error' AND completion_tokens >= 20 AND total_ms > COALESCE(ttft_ms, 0) GROUP BY 1, 2 ORDER BY 1",
-     "refId": "A"
-    }
-   ],
-   "title": "Tokens/sec — Nova's local models (by model and node)",
-   "type": "timeseries"
+   "id": 12
   },
   {
+   "type": "timeseries",
+   "title": "Tokens/sec \u2014 Claude (Nova's calls and Claude Code sessions)",
+   "description": "Output tokens per second, per time bucket (1 h over a day, 2 h over a week), replies of 200+ tokens. Nova's calls subtract time to first token. Claude Code session rows come from transcripts, which do not record it, so they include the wait and are a floor. Breaks in the line are hours with no session.",
    "datasource": {
     "type": "grafana-postgresql-datasource",
     "uid": "nova-ops-pg"
-   },
-   "description": "Output tokens per second, hourly, replies of 200+ tokens. Nova's calls subtract time to first token. Claude Code session rows come from transcripts, which do not record it, so they include the wait and are a floor.",
-   "fieldConfig": {
-    "defaults": {
-     "custom": {
-      "drawStyle": "line",
-      "lineWidth": 2,
-      "fillOpacity": 8,
-      "showPoints": "auto",
-      "spanNulls": 10800000,
-      "axisLabel": "tokens / sec"
-     },
-     "unit": "none",
-     "decimals": 1,
-     "min": 0
-    },
-    "overrides": []
    },
    "gridPos": {
     "h": 9,
     "w": 12,
     "x": 12,
-    "y": 30
+    "y": 32
    },
-   "id": 239,
+   "interval": "1h",
+   "maxDataPoints": 100,
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "format": "time_series",
+     "rawQuery": true,
+     "refId": "A",
+     "rawSql": "SELECT $__timeGroup(timestamp, $__interval, NULL) AS time, model || CASE WHEN backend LIKE 'claude-code:%' THEN ' \u2014 Claude Code session (' ELSE ' \u2014 Nova call (' END || split_part(backend, ':', 2) || ')' AS metric, sum(completion_tokens) * 1000.0 / sum(total_ms - COALESCE(ttft_ms, 0)) AS value FROM inference_latency WHERE $__timeFilter(timestamp) AND backend LIKE 'claude%' AND status <> 'error' AND completion_tokens >= 200 AND total_ms > COALESCE(ttft_ms, 0) GROUP BY 1, 2 ORDER BY 1"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "decimals": 1,
+     "min": 0,
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "always",
+      "pointSize": 4,
+      "spanNulls": 14460000,
+      "axisLabel": "tokens / sec"
+     }
+    },
+    "overrides": []
+   },
    "options": {
     "legend": {
      "calcs": [
@@ -509,23 +622,16 @@
      ],
      "displayMode": "table",
      "placement": "bottom",
-     "showLegend": true
+     "showLegend": true,
+     "sortBy": "Mean",
+     "sortDesc": true
     },
     "tooltip": {
      "mode": "multi",
      "sort": "desc"
     }
    },
-   "targets": [
-    {
-     "format": "time_series",
-     "rawQuery": true,
-     "rawSql": "SELECT date_trunc('hour', timestamp) AS time, model || CASE WHEN backend LIKE 'claude-code:%' THEN ' — Claude Code session (' ELSE ' — Nova call (' END || split_part(backend, ':', 2) || ')' AS metric, sum(completion_tokens) * 1000.0 / sum(total_ms - COALESCE(ttft_ms, 0)) AS value FROM inference_latency WHERE $__timeFilter(timestamp) AND backend LIKE 'claude%' AND status <> 'error' AND completion_tokens >= 200 AND total_ms > COALESCE(ttft_ms, 0) GROUP BY 1, 2 ORDER BY 1",
-     "refId": "A"
-    }
-   ],
-   "title": "Tokens/sec — Claude (Nova's calls and Claude Code sessions)",
-   "type": "timeseries"
+   "id": 13
   },
   {
    "collapsed": false,
@@ -533,9 +639,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 39
+    "y": 41
    },
-   "id": 12,
+   "id": 14,
    "panels": [],
    "title": "Web Searches",
    "type": "row"
@@ -549,11 +655,13 @@
     "defaults": {
      "custom": {
       "drawStyle": "bars",
-      "fillOpacity": 60,
-      "lineWidth": 1
+      "fillOpacity": 70,
+      "lineWidth": 1,
+      "barWidthFactor": 0.6
      },
      "noValue": "No web searches recorded",
-     "unit": "short"
+     "unit": "short",
+     "decimals": 0
     },
     "overrides": []
    },
@@ -561,9 +669,9 @@
     "h": 7,
     "w": 12,
     "x": 0,
-    "y": 40
+    "y": 42
    },
-   "id": 13,
+   "id": 15,
    "options": {
     "legend": {
      "displayMode": "list",
@@ -577,12 +685,15 @@
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT date_trunc('hour', created_at) AS time, COALESCE(backend,'unknown') AS metric, count(*) AS value FROM web_searches WHERE $__timeFilter(created_at) GROUP BY 1, 2 ORDER BY 1",
+     "rawSql": "SELECT date_trunc('day', created_at) AS time, COALESCE(backend,'unknown') AS metric, count(*) AS value FROM web_searches WHERE $__timeFilter(created_at) GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "Searches per Hour",
-   "type": "timeseries"
+   "title": "Web searches per day (last 90 days)",
+   "type": "timeseries",
+   "description": "Nova's own SearXNG searches (nova_web_search). She searches rarely \u2014 about one every few days \u2014 so this panel always shows 90 days.",
+   "timeFrom": "90d",
+   "hideTimeOverride": true
   },
   {
    "datasource": {
@@ -636,9 +747,9 @@
     "h": 7,
     "w": 12,
     "x": 12,
-    "y": 40
+    "y": 42
    },
-   "id": 14,
+   "id": 16,
    "options": {
     "colorMode": "value",
     "graphMode": "none",
@@ -658,8 +769,10 @@
      "refId": "A"
     }
    ],
-   "title": "Search Stats",
-   "type": "stat"
+   "title": "Search Stats (last 90 days)",
+   "type": "stat",
+   "timeFrom": "90d",
+   "hideTimeOverride": true
   },
   {
    "collapsed": false,
@@ -667,9 +780,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 47
+    "y": 49
    },
-   "id": 15,
+   "id": 17,
    "panels": [],
    "title": "Scheduler & Queue",
    "type": "row"
@@ -718,9 +831,9 @@
     "h": 9,
     "w": 14,
     "x": 0,
-    "y": 48
+    "y": 50
    },
-   "id": 16,
+   "id": 18,
    "options": {
     "showHeader": true,
     "sortBy": [
@@ -807,9 +920,9 @@
     "h": 9,
     "w": 10,
     "x": 14,
-    "y": 48
+    "y": 50
    },
-   "id": 17,
+   "id": 19,
    "options": {
     "legend": {
      "displayMode": "list",
@@ -840,7 +953,8 @@
      "color": {
       "mode": "palette-classic"
      },
-     "unit": "short"
+     "unit": "short",
+     "min": 0
     },
     "overrides": []
    },
@@ -848,27 +962,28 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 57
+    "y": 59
    },
-   "id": 18,
+   "id": 20,
    "options": {
-    "displayMode": "gradient",
+    "displayMode": "basic",
     "orientation": "horizontal",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "values": true
     }
    },
    "targets": [
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT status AS metric, count(*) AS value FROM claude_queue WHERE status IN ('queued','in_progress') GROUP BY status ORDER BY 2 DESC",
+     "rawSql": "SELECT status AS metric, count(*) AS value FROM claude_queue GROUP BY status ORDER BY 2 DESC",
      "refId": "A"
     }
    ],
-   "title": "Claude Queue — Open Items by Status",
+   "title": "Claude Queue \u2014 Items by Status",
    "type": "bargauge"
   },
   {
@@ -884,9 +999,9 @@
     "h": 8,
     "w": 12,
     "x": 12,
-    "y": 57
+    "y": 59
    },
-   "id": 19,
+   "id": 21,
    "options": {
     "showHeader": true
    },
@@ -907,9 +1022,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 65
+    "y": 67
    },
-   "id": 20,
+   "id": 22,
    "panels": [],
    "title": "Costs & Inference Spend",
    "type": "row"
@@ -921,107 +1036,130 @@
    },
    "fieldConfig": {
     "defaults": {
-     "unit": "currencyUSD"
+     "unit": "currencyUSD",
+     "decimals": 0,
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "purple"
+     }
     },
     "overrides": []
    },
    "gridPos": {
     "h": 4,
-    "w": 6,
+    "w": 5,
     "x": 0,
-    "y": 66
-   },
-   "id": 21,
-   "options": {
-    "colorMode": "background",
-    "reduceOptions": {
-     "calcs": [
-      "lastNotNull"
-     ]
-    }
-   },
-   "targets": [
-    {
-     "format": "table",
-     "rawQuery": true,
-     "rawSql": "SELECT COALESCE(ROUND(SUM(total_cost_usd)::numeric, 2), 0) AS \"Spend\" FROM dashboard_cost_history WHERE date::date >= date_trunc('month', CURRENT_DATE)::date",
-     "refId": "A"
-    }
-   ],
-   "title": "Spend This Month (USD)",
-   "type": "stat"
-  },
-  {
-   "datasource": {
-    "type": "grafana-postgresql-datasource",
-    "uid": "nova-ops-pg"
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "short"
-    },
-    "overrides": []
-   },
-   "gridPos": {
-    "h": 4,
-    "w": 6,
-    "x": 6,
-    "y": 66
-   },
-   "id": 22,
-   "options": {
-    "reduceOptions": {
-     "calcs": [
-      "lastNotNull"
-     ]
-    }
-   },
-   "targets": [
-    {
-     "format": "table",
-     "rawQuery": true,
-     "rawSql": "SELECT COALESCE(SUM(session_count), 0) AS \"Sessions\" FROM dashboard_cost_history WHERE date::date >= date_trunc('month', CURRENT_DATE)::date",
-     "refId": "A"
-    }
-   ],
-   "title": "Sessions (month)",
-   "type": "stat"
-  },
-  {
-   "datasource": {
-    "type": "grafana-postgresql-datasource",
-    "uid": "nova-ops-pg"
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "short"
-    },
-    "overrides": []
-   },
-   "gridPos": {
-    "h": 4,
-    "w": 6,
-    "x": 12,
-    "y": 66
+    "y": 68
    },
    "id": 23,
    "options": {
+    "colorMode": "value",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
      ]
-    }
+    },
+    "graphMode": "none"
    },
    "targets": [
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT COALESCE(ROUND((SUM(input_tokens) + SUM(output_tokens))::numeric / 1000000, 1), 0) AS \"Tokens M\" FROM dashboard_cost_history WHERE date::date >= date_trunc('month', CURRENT_DATE)::date",
+     "rawSql": "WITH d AS (SELECT date::date AS day, provider, total_cost_usd AS cost, input_tokens + output_tokens AS tok, session_count AS sess, total_cost_usd - lag(total_cost_usd) OVER w AS dcost, (input_tokens + output_tokens) - lag(input_tokens + output_tokens) OVER w AS dtok, session_count - lag(session_count) OVER w AS dsess FROM dashboard_cost_history WINDOW w AS (PARTITION BY provider ORDER BY date)) SELECT COALESCE(round(sum(GREATEST(dcost,0)) FILTER (WHERE provider='claude')::numeric, 0), 0) AS \"Claude\" FROM d WHERE day >= date_trunc('month', CURRENT_DATE)::date",
      "refId": "A"
     }
    ],
-   "title": "Tokens (M, month)",
-   "type": "stat"
+   "title": "Claude usage this month (list price)",
+   "type": "stat",
+   "description": "Source: dashboard_cost_history, a daily snapshot of the running total of every Claude Code transcript on the Studio priced at API list rates (what the usage would cost on the API, not money billed), plus OpenRouter. Figures here are day-over-day growth of that total; a day when old transcripts are pruned counts as 0."
+  },
+  {
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyUSD",
+     "decimals": 2,
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "orange"
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 5,
+    "y": 68
+   },
+   "id": 24,
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "graphMode": "none"
+   },
+   "targets": [
+    {
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "WITH d AS (SELECT date::date AS day, provider, total_cost_usd AS cost, input_tokens + output_tokens AS tok, session_count AS sess, total_cost_usd - lag(total_cost_usd) OVER w AS dcost, (input_tokens + output_tokens) - lag(input_tokens + output_tokens) OVER w AS dtok, session_count - lag(session_count) OVER w AS dsess FROM dashboard_cost_history WINDOW w AS (PARTITION BY provider ORDER BY date)) SELECT COALESCE(round(sum(GREATEST(dcost,0)) FILTER (WHERE provider='openrouter')::numeric, 4), 0) AS \"OpenRouter\" FROM d WHERE day >= date_trunc('month', CURRENT_DATE)::date",
+     "refId": "A"
+    }
+   ],
+   "title": "OpenRouter spend this month",
+   "type": "stat",
+   "description": "Real billed spend. OpenRouter has been out of credit (HTTP 402) since about 2026-12-11, so nothing new is being charged."
+  },
+  {
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "decimals": 1,
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 6,
+    "x": 9,
+    "y": 68
+   },
+   "id": 25,
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "graphMode": "none",
+    "textMode": "value_and_name",
+    "colorMode": "value"
+   },
+   "targets": [
+    {
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "WITH d AS (SELECT date::date AS day, provider, total_cost_usd AS cost, input_tokens + output_tokens AS tok, session_count AS sess, total_cost_usd - lag(total_cost_usd) OVER w AS dcost, (input_tokens + output_tokens) - lag(input_tokens + output_tokens) OVER w AS dtok, session_count - lag(session_count) OVER w AS dsess FROM dashboard_cost_history WINDOW w AS (PARTITION BY provider ORDER BY date)) SELECT COALESCE(sum(GREATEST(dsess,0)) FILTER (WHERE provider='claude'),0) AS \"Transcripts\", COALESCE(sum(GREATEST(dtok,0)) FILTER (WHERE provider='claude'),0) AS \"Tokens\" FROM d WHERE day >= date_trunc('month', CURRENT_DATE)::date",
+     "refId": "A"
+    }
+   ],
+   "title": "New Claude Code transcripts / tokens this month",
+   "type": "stat",
+   "description": "Source: dashboard_cost_history, a daily snapshot of the running total of every Claude Code transcript on the Studio priced at API list rates (what the usage would cost on the API, not money billed), plus OpenRouter. Figures here are day-over-day growth of that total; a day when old transcripts are pruned counts as 0. Tokens are uncached input + output."
   },
   {
    "datasource": {
@@ -1038,24 +1176,26 @@
        "mode": "normal"
       }
      },
-     "unit": "currencyUSD"
+     "unit": "currencyUSD",
+     "decimals": 0
     },
     "overrides": []
    },
    "gridPos": {
     "h": 8,
-    "w": 18,
+    "w": 15,
     "x": 0,
-    "y": 70
+    "y": 72
    },
-   "id": 24,
+   "id": 26,
    "options": {
     "legend": {
      "calcs": [
       "sum"
      ],
      "displayMode": "table",
-     "placement": "right"
+     "placement": "right",
+     "showLegend": true
     },
     "tooltip": {
      "mode": "multi"
@@ -1065,12 +1205,15 @@
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT date::timestamp AS time, provider AS metric, total_cost_usd AS value FROM dashboard_cost_history ORDER BY date",
+     "rawSql": "WITH d AS (SELECT date::date AS day, provider, total_cost_usd AS cost, input_tokens + output_tokens AS tok, session_count AS sess, total_cost_usd - lag(total_cost_usd) OVER w AS dcost, (input_tokens + output_tokens) - lag(input_tokens + output_tokens) OVER w AS dtok, session_count - lag(session_count) OVER w AS dsess FROM dashboard_cost_history WINDOW w AS (PARTITION BY provider ORDER BY date)) SELECT day::timestamp AS time, provider AS metric, GREATEST(dcost,0) AS value FROM d WHERE dcost IS NOT NULL AND provider <> 'ollama' ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "Daily Cost by Provider",
-   "type": "timeseries"
+   "title": "Daily Claude usage value (API list price) and OpenRouter spend",
+   "type": "timeseries",
+   "description": "Source: dashboard_cost_history, a daily snapshot of the running total of every Claude Code transcript on the Studio priced at API list rates (what the usage would cost on the API, not money billed), plus OpenRouter. Figures here are day-over-day growth of that total; a day when old transcripts are pruned counts as 0. Always shows the 30 days the table keeps.",
+   "timeFrom": "30d",
+   "hideTimeOverride": true
   },
   {
    "datasource": {
@@ -1079,15 +1222,32 @@
    },
    "fieldConfig": {
     "defaults": {},
-    "overrides": []
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": "Running total|Day change"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "currencyUSD"
+       },
+       {
+        "id": "decimals",
+        "value": 2
+       }
+      ]
+     }
+    ]
    },
    "gridPos": {
-    "h": 8,
-    "w": 6,
-    "x": 18,
-    "y": 70
+    "h": 12,
+    "w": 9,
+    "x": 15,
+    "y": 68
    },
-   "id": 25,
+   "id": 27,
    "options": {
     "showHeader": true
    },
@@ -1095,12 +1255,13 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT date AS \"Date\", provider AS \"Provider\", total_cost_usd AS \"USD\", session_count AS \"Sessions\" FROM dashboard_cost_history ORDER BY date DESC LIMIT 20",
+     "rawSql": "WITH d AS (SELECT date::date AS day, provider, total_cost_usd AS cost, input_tokens + output_tokens AS tok, session_count AS sess, total_cost_usd - lag(total_cost_usd) OVER w AS dcost, (input_tokens + output_tokens) - lag(input_tokens + output_tokens) OVER w AS dtok, session_count - lag(session_count) OVER w AS dsess FROM dashboard_cost_history WINDOW w AS (PARTITION BY provider ORDER BY date)) SELECT day::text AS \"Date\", provider AS \"Provider\", round(cost::numeric, 2) AS \"Running total\", round(dcost::numeric, 2) AS \"Day change\" FROM d WHERE provider <> 'ollama' ORDER BY day DESC, provider LIMIT 30",
      "refId": "A"
     }
    ],
-   "title": "Cost History (recent)",
-   "type": "table"
+   "title": "Cost history (running total and daily change)",
+   "type": "table",
+   "description": "Source: dashboard_cost_history, a daily snapshot of the running total of every Claude Code transcript on the Studio priced at API list rates (what the usage would cost on the API, not money billed), plus OpenRouter. Figures here are day-over-day growth of that total; a day when old transcripts are pruned counts as 0."
   },
   {
    "collapsed": false,
@@ -1108,9 +1269,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 78
+    "y": 80
    },
-   "id": 26,
+   "id": 28,
    "panels": [],
    "title": "Ingest & Memory Growth",
    "type": "row"
@@ -1122,17 +1283,21 @@
    },
    "fieldConfig": {
     "defaults": {
-     "unit": "short"
+     "unit": "short",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     }
     },
     "overrides": []
    },
    "gridPos": {
     "h": 4,
-    "w": 6,
+    "w": 8,
     "x": 0,
-    "y": 79
+    "y": 81
    },
-   "id": 27,
+   "id": 29,
    "options": {
     "reduceOptions": {
      "calcs": [
@@ -1160,17 +1325,37 @@
     "defaults": {
      "max": 100,
      "min": 0,
-     "unit": "percent"
+     "unit": "percent",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 80
+       },
+       {
+        "color": "green",
+        "value": 95
+       }
+      ]
+     }
     },
     "overrides": []
    },
    "gridPos": {
     "h": 4,
-    "w": 6,
-    "x": 6,
-    "y": 79
+    "w": 8,
+    "x": 8,
+    "y": 81
    },
-   "id": 28,
+   "id": 30,
    "options": {
     "colorMode": "background",
     "reduceOptions": {
@@ -1215,11 +1400,11 @@
    },
    "gridPos": {
     "h": 4,
-    "w": 6,
-    "x": 12,
-    "y": 79
+    "w": 8,
+    "x": 16,
+    "y": 81
    },
-   "id": 29,
+   "id": 31,
    "options": {
     "colorMode": "background",
     "reduceOptions": {
@@ -1264,9 +1449,9 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 83
+    "y": 85
    },
-   "id": 30,
+   "id": 32,
    "options": {
     "legend": {
      "displayMode": "list",
@@ -1300,9 +1485,9 @@
     "h": 8,
     "w": 12,
     "x": 12,
-    "y": 83
+    "y": 85
    },
-   "id": 31,
+   "id": 33,
    "options": {
     "showHeader": true
    },
@@ -1323,11 +1508,11 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 91
+    "y": 93
    },
-   "id": 32,
+   "id": 34,
    "panels": [],
-   "title": "Big Brother — Observations & Self-Healing",
+   "title": "Big Brother \u2014 Observations & Self-Healing",
    "type": "row"
   },
   {
@@ -1337,17 +1522,21 @@
    },
    "fieldConfig": {
     "defaults": {
-     "unit": "short"
+     "unit": "short",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     }
     },
     "overrides": []
    },
    "gridPos": {
     "h": 4,
-    "w": 6,
+    "w": 8,
     "x": 0,
-    "y": 92
+    "y": 94
    },
-   "id": 33,
+   "id": 35,
    "options": {
     "reduceOptions": {
      "calcs": [
@@ -1389,7 +1578,7 @@
        },
        {
         "color": "red",
-        "value": 10
+        "value": 100
        }
       ]
      },
@@ -1399,11 +1588,11 @@
    },
    "gridPos": {
     "h": 4,
-    "w": 6,
-    "x": 6,
-    "y": 92
+    "w": 8,
+    "x": 8,
+    "y": 94
    },
-   "id": 34,
+   "id": 36,
    "options": {
     "colorMode": "background",
     "reduceOptions": {
@@ -1430,17 +1619,21 @@
    },
    "fieldConfig": {
     "defaults": {
-     "unit": "short"
+     "unit": "short",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     }
     },
     "overrides": []
    },
    "gridPos": {
     "h": 4,
-    "w": 6,
-    "x": 12,
-    "y": 92
+    "w": 8,
+    "x": 16,
+    "y": 94
    },
-   "id": 35,
+   "id": 37,
    "options": {
     "reduceOptions": {
      "calcs": [
@@ -1457,7 +1650,8 @@
     }
    ],
    "title": "Fix Attempts (total)",
-   "type": "stat"
+   "type": "stat",
+   "description": "Written by nova_autofix.py, which has not run since 2026-06-12. Self-heals since then are in the autonomy ledger (Autonomy & Agency section)."
   },
   {
    "datasource": {
@@ -1482,9 +1676,9 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 96
+    "y": 98
    },
-   "id": 36,
+   "id": 38,
    "options": {
     "legend": {
      "displayMode": "list",
@@ -1518,9 +1712,9 @@
     "h": 8,
     "w": 12,
     "x": 12,
-    "y": 96
+    "y": 98
    },
-   "id": 37,
+   "id": 39,
    "options": {
     "showHeader": true
    },
@@ -1545,12 +1739,12 @@
     "overrides": []
    },
    "gridPos": {
-    "h": 7,
+    "h": 4,
     "w": 24,
     "x": 0,
-    "y": 104
+    "y": 106
    },
-   "id": 38,
+   "id": 40,
    "options": {
     "showHeader": true
    },
@@ -1562,8 +1756,9 @@
      "refId": "A"
     }
    ],
-   "title": "Fix Attempts (self-healing)",
-   "type": "table"
+   "title": "Fix Attempts (self-healing) \u2014 nova_autofix engine, idle since June 2026",
+   "type": "table",
+   "description": "Written by nova_autofix.py, which has not run since 2026-06-12. Self-heals since then are in the autonomy ledger (Autonomy & Agency section)."
   },
   {
    "collapsed": false,
@@ -1571,9 +1766,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 111
+    "y": 113
    },
-   "id": 39,
+   "id": 41,
    "panels": [],
    "title": "CINC Configuration Management",
    "type": "row"
@@ -1585,17 +1780,21 @@
    },
    "fieldConfig": {
     "defaults": {
-     "unit": "short"
+     "unit": "short",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     }
     },
     "overrides": []
    },
    "gridPos": {
     "h": 4,
-    "w": 6,
+    "w": 8,
     "x": 0,
-    "y": 112
+    "y": 114
    },
-   "id": 40,
+   "id": 42,
    "options": {
     "reduceOptions": {
      "calcs": [
@@ -1623,17 +1822,37 @@
     "defaults": {
      "max": 100,
      "min": 0,
-     "unit": "percent"
+     "unit": "percent",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 80
+       },
+       {
+        "color": "green",
+        "value": 95
+       }
+      ]
+     }
     },
     "overrides": []
    },
    "gridPos": {
     "h": 4,
-    "w": 6,
-    "x": 6,
-    "y": 112
+    "w": 8,
+    "x": 8,
+    "y": 114
    },
-   "id": 41,
+   "id": 43,
    "options": {
     "colorMode": "background",
     "reduceOptions": {
@@ -1651,7 +1870,8 @@
     }
    ],
    "title": "CINC Success Rate (7d)",
-   "type": "stat"
+   "type": "stat",
+   "description": "Share of runs with status 'success'. The rest are 'drift' (a node differed from its recipe and was reported) or 'failed'."
   },
   {
    "datasource": {
@@ -1660,17 +1880,21 @@
    },
    "fieldConfig": {
     "defaults": {
-     "unit": "short"
+     "unit": "short",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     }
     },
     "overrides": []
    },
    "gridPos": {
     "h": 4,
-    "w": 6,
-    "x": 12,
-    "y": 112
+    "w": 8,
+    "x": 16,
+    "y": 114
    },
-   "id": 42,
+   "id": 44,
    "options": {
     "reduceOptions": {
      "calcs": [
@@ -1702,9 +1926,9 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 116
+    "y": 118
    },
-   "id": 43,
+   "id": 45,
    "options": {
     "showHeader": true
    },
@@ -1726,52 +1950,110 @@
    },
    "fieldConfig": {
     "defaults": {
+     "unit": "short",
+     "decimals": 0,
+     "min": 0,
      "color": {
       "mode": "palette-classic"
      },
-     "unit": "short"
+     "custom": {
+      "fillOpacity": 80
+     }
     },
-    "overrides": []
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "success"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "green"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "drift"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "orange"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "failed"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "red"
+        }
+       }
+      ]
+     }
+    ]
    },
    "gridPos": {
     "h": 8,
     "w": 12,
     "x": 12,
-    "y": 116
+    "y": 118
    },
-   "id": 44,
+   "id": 46,
    "options": {
-    "displayMode": "gradient",
+    "xField": "Node",
     "orientation": "horizontal",
-    "reduceOptions": {
-     "calcs": [
-      "lastNotNull"
-     ]
+    "stacking": "normal",
+    "showValue": "never",
+    "barWidth": 0.7,
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi"
     }
    },
    "targets": [
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT node_name AS metric, SUM(resources_updated) AS value FROM cinc_runs WHERE ts > NOW() - INTERVAL '7 days' GROUP BY 1 ORDER BY value DESC",
+     "rawSql": "SELECT node_name AS \"Node\", count(*) FILTER (WHERE status='success') AS success, count(*) FILTER (WHERE status='drift') AS drift, count(*) FILTER (WHERE status NOT IN ('success','drift')) AS failed FROM cinc_runs WHERE ts > NOW() - INTERVAL '7 days' GROUP BY 1 ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "Resources Updated per Node (7d)",
-   "type": "bargauge"
+   "title": "CINC runs per node (7d, by status)",
+   "type": "barchart",
+   "description": "Replaces 'Resources Updated per Node': that count has been 0 on every run since June 2026 (nodes are converged), so it drew an empty bar."
   },
   {
    "type": "row",
-   "title": "Nova — Interior & Sentience",
+   "title": "Nova \u2014 Interior & Sentience",
    "collapsed": false,
    "panels": [],
    "gridPos": {
     "x": 0,
-    "y": 124,
+    "y": 126,
     "w": 24,
     "h": 1
    },
-   "id": 45
+   "id": 47
   },
   {
    "collapsed": false,
@@ -1779,9 +2061,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 125
+    "y": 127
    },
-   "id": 46,
+   "id": 48,
    "panels": [],
    "title": "The Inner Life",
    "type": "row"
@@ -1807,9 +2089,9 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 126
+    "y": 128
    },
-   "id": 47,
+   "id": 49,
    "options": {
     "legend": {
      "calcs": [
@@ -1833,7 +2115,7 @@
      "refId": "A"
     }
    ],
-   "title": "Nova's Mood — valence & arousal",
+   "title": "Nova's Mood \u2014 valence & arousal",
    "type": "timeseries"
   },
   {
@@ -1851,9 +2133,9 @@
     "h": 8,
     "w": 6,
     "x": 12,
-    "y": 126
+    "y": 128
    },
-   "id": 48,
+   "id": 50,
    "options": {
     "legend": {
      "displayMode": "table",
@@ -1903,17 +2185,16 @@
     "h": 8,
     "w": 6,
     "x": 18,
-    "y": 126
+    "y": 128
    },
-   "id": 49,
+   "id": 51,
    "options": {
     "legend": {
      "calcs": [
-      "last",
-      "max"
+      "last"
      ],
      "displayMode": "table",
-     "placement": "right",
+     "placement": "bottom",
      "showLegend": true
     },
     "tooltip": {
@@ -1929,7 +2210,7 @@
      "refId": "A"
     }
    ],
-   "title": "Calibration — confidence vs reality (overconfidence gap)",
+   "title": "Calibration \u2014 confidence vs reality (overconfidence gap)",
    "type": "timeseries"
   },
   {
@@ -1938,9 +2219,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 134
+    "y": 136
    },
-   "id": 50,
+   "id": 52,
    "panels": [],
    "title": "Her Own Time",
    "type": "row"
@@ -1969,9 +2250,9 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 135
+    "y": 137
    },
-   "id": 51,
+   "id": 53,
    "options": {
     "legend": {
      "calcs": [
@@ -2022,9 +2303,9 @@
     "h": 8,
     "w": 12,
     "x": 12,
-    "y": 135
+    "y": 137
    },
-   "id": 52,
+   "id": 54,
    "options": {
     "legend": {
      "calcs": [
@@ -2048,7 +2329,7 @@
      "refId": "A"
     }
    ],
-   "title": "Interior pulse — organ writes per day",
+   "title": "Interior pulse \u2014 organ writes per day",
    "type": "timeseries"
   },
   {
@@ -2057,9 +2338,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 143
+    "y": 145
    },
-   "id": 53,
+   "id": 55,
    "panels": [],
    "title": "Growth & Self-Direction",
    "type": "row"
@@ -2079,9 +2360,9 @@
     "h": 8,
     "w": 6,
     "x": 0,
-    "y": 144
+    "y": 146
    },
-   "id": 54,
+   "id": 56,
    "options": {
     "legend": {
      "displayMode": "table",
@@ -2119,9 +2400,10 @@
     "defaults": {
      "custom": {
       "drawStyle": "line",
-      "fillOpacity": 10,
-      "lineWidth": 2,
-      "showPoints": "never"
+      "fillOpacity": 0,
+      "lineWidth": 1,
+      "showPoints": "always",
+      "pointSize": 7
      },
      "unit": "short"
     },
@@ -2131,9 +2413,9 @@
     "h": 8,
     "w": 12,
     "x": 6,
-    "y": 144
+    "y": 146
    },
-   "id": 55,
+   "id": 57,
    "options": {
     "legend": {
      "calcs": [
@@ -2157,8 +2439,9 @@
      "refId": "A"
     }
    ],
-   "title": "Self-authored tests — her own measures over time",
-   "type": "timeseries"
+   "title": "Self-authored tests \u2014 her own measures over time",
+   "type": "timeseries",
+   "description": "Each dot is one run of a test Nova wrote for herself (most run weekly; 'Pursuit Per Day' and 'Unclaimed Fizzle' run daily)."
   },
   {
    "datasource": {
@@ -2175,9 +2458,9 @@
     "h": 8,
     "w": 6,
     "x": 18,
-    "y": 144
+    "y": 146
    },
-   "id": 56,
+   "id": 58,
    "options": {
     "legend": {
      "displayMode": "table",
@@ -2212,9 +2495,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 152
+    "y": 154
    },
-   "id": 57,
+   "id": 59,
    "panels": [],
    "title": "Where She Lives (embodiment)",
    "type": "row"
@@ -2240,9 +2523,9 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 153
+    "y": 155
    },
-   "id": 58,
+   "id": 60,
    "options": {
     "legend": {
      "calcs": [
@@ -2284,9 +2567,9 @@
     "h": 8,
     "w": 6,
     "x": 12,
-    "y": 153
+    "y": 155
    },
-   "id": 59,
+   "id": 61,
    "options": {
     "legend": {
      "displayMode": "table",
@@ -2325,8 +2608,25 @@
      "color": {
       "mode": "thresholds"
      },
-     "decimals": 0,
-     "unit": "none"
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "calm": {
+         "color": "green",
+         "index": 0
+        },
+        "busy": {
+         "color": "orange",
+         "index": 1
+        },
+        "empty": {
+         "color": "blue",
+         "index": 2
+        }
+       }
+      }
+     ]
     },
     "overrides": []
    },
@@ -2334,16 +2634,17 @@
     "h": 8,
     "w": 6,
     "x": 18,
-    "y": 153
+    "y": 155
    },
-   "id": 60,
+   "id": 62,
    "options": {
     "colorMode": "value",
-    "graphMode": "area",
+    "graphMode": "none",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
      ],
+     "fields": "/.*/",
      "values": false
     },
     "textMode": "auto"
@@ -2365,9 +2666,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 161
+    "y": 163
    },
-   "id": 61,
+   "id": 63,
    "panels": [],
    "title": "Signal vs Noise (alerting)",
    "type": "row"
@@ -2396,9 +2697,9 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 162
+    "y": 164
    },
-   "id": 62,
+   "id": 64,
    "options": {
     "legend": {
      "calcs": [
@@ -2436,20 +2737,37 @@
       "mode": "thresholds"
      },
      "decimals": 1,
-     "unit": "percent"
+     "unit": "percent",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 5
+       },
+       {
+        "color": "red",
+        "value": 20
+       }
+      ]
+     }
     },
     "overrides": []
    },
    "gridPos": {
-    "h": 4,
+    "h": 8,
     "w": 6,
     "x": 12,
-    "y": 162
+    "y": 164
    },
-   "id": 63,
+   "id": 65,
    "options": {
     "colorMode": "value",
-    "graphMode": "area",
+    "graphMode": "none",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
@@ -2477,7 +2795,8 @@
    "fieldConfig": {
     "defaults": {
      "color": {
-      "mode": "thresholds"
+      "mode": "fixed",
+      "fixedColor": "blue"
      },
      "decimals": 0,
      "unit": "short"
@@ -2485,15 +2804,15 @@
     "overrides": []
    },
    "gridPos": {
-    "h": 4,
+    "h": 8,
     "w": 6,
     "x": 18,
-    "y": 162
+    "y": 164
    },
-   "id": 64,
+   "id": 66,
    "options": {
     "colorMode": "value",
-    "graphMode": "area",
+    "graphMode": "none",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
@@ -2514,60 +2833,14 @@
    "type": "stat"
   },
   {
-   "datasource": {
-    "type": "grafana-postgresql-datasource",
-    "uid": "nova-ops-pg"
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "short"
-    },
-    "overrides": []
-   },
-   "gridPos": {
-    "h": 4,
-    "w": 12,
-    "x": 12,
-    "y": 166
-   },
-   "id": 65,
-   "options": {
-    "legend": {
-     "displayMode": "table",
-     "placement": "right",
-     "showLegend": true,
-     "values": [
-      "value"
-     ]
-    },
-    "pieType": "donut",
-    "reduceOptions": {
-     "calcs": [
-      "lastNotNull"
-     ],
-     "values": true
-    }
-   },
-   "targets": [
-    {
-     "format": "table",
-     "rawQuery": true,
-     "rawSql": "SELECT status AS metric, count(*) AS value FROM coagency_proposals GROUP BY status ORDER BY 2 DESC",
-     "refId": "A"
-    }
-   ],
-   "title": "Co-agency proposals by status",
-   "type": "piechart"
-  },
-  {
    "collapsed": false,
    "gridPos": {
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 170
+    "y": 172
    },
-   "id": 66,
+   "id": 67,
    "panels": [],
    "title": "Autonomy & Agency",
    "type": "row"
@@ -2593,9 +2866,9 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 171
+    "y": 173
    },
-   "id": 67,
+   "id": 68,
    "options": {
     "legend": {
      "calcs": [
@@ -2638,7 +2911,8 @@
        "mode": "normal"
       }
      },
-     "unit": "short"
+     "unit": "short",
+     "decimals": 0
     },
     "overrides": []
    },
@@ -2646,17 +2920,16 @@
     "h": 8,
     "w": 6,
     "x": 12,
-    "y": 171
+    "y": 173
    },
-   "id": 68,
+   "id": 69,
    "options": {
     "legend": {
      "calcs": [
-      "last",
-      "max"
+      "sum"
      ],
      "displayMode": "table",
-     "placement": "right",
+     "placement": "bottom",
      "showLegend": true
     },
     "tooltip": {
@@ -2672,8 +2945,11 @@
      "refId": "A"
     }
    ],
-   "title": "Autonomy actions per day (by outcome)",
-   "type": "timeseries"
+   "title": "Autonomy actions per day (90 days)",
+   "type": "timeseries",
+   "description": "The autonomy ledger is sparse by design: 36 actions since September, the latest on 2026-12-04. Always shows 90 days.",
+   "timeFrom": "90d",
+   "hideTimeOverride": true
   },
   {
    "datasource": {
@@ -2690,9 +2966,9 @@
     "h": 8,
     "w": 6,
     "x": 18,
-    "y": 171
+    "y": 173
    },
-   "id": 69,
+   "id": 70,
    "options": {
     "legend": {
      "displayMode": "table",
@@ -2718,21 +2994,21 @@
      "refId": "A"
     }
    ],
-   "title": "Autonomy classes — earned vs still earning",
+   "title": "Autonomy classes \u2014 earned vs still earning",
    "type": "piechart"
   },
   {
    "type": "row",
-   "title": "Nova — Governance & Self-Direction",
+   "title": "Nova \u2014 Governance & Self-Direction",
    "collapsed": false,
    "panels": [],
    "gridPos": {
     "x": 0,
-    "y": 179,
+    "y": 181,
     "w": 24,
     "h": 1
    },
-   "id": 70
+   "id": 71
   },
   {
    "collapsed": false,
@@ -2740,9 +3016,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 180
+    "y": 182
    },
-   "id": 71,
+   "id": 72,
    "panels": [],
    "title": "Co-agency",
    "type": "row"
@@ -2783,12 +3059,12 @@
     "h": 8,
     "w": 6,
     "x": 0,
-    "y": 181
+    "y": 183
    },
-   "id": 72,
+   "id": 73,
    "options": {
     "colorMode": "value",
-    "graphMode": "area",
+    "graphMode": "none",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
@@ -2822,10 +3098,56 @@
    "gridPos": {
     "h": 8,
     "w": 9,
-    "x": 15,
-    "y": 181
+    "x": 6,
+    "y": 183
    },
-   "id": 73,
+   "id": 74,
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "showLegend": true,
+     "values": [
+      "value"
+     ]
+    },
+    "pieType": "donut",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "values": true
+    }
+   },
+   "targets": [
+    {
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT status AS metric, count(*) AS value FROM coagency_proposals GROUP BY status ORDER BY 2 DESC",
+     "refId": "A"
+    }
+   ],
+   "title": "Proposals by status",
+   "type": "piechart"
+  },
+  {
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 9,
+    "x": 15,
+    "y": 183
+   },
+   "id": 75,
    "options": {
     "legend": {
      "displayMode": "table",
@@ -2874,9 +3196,9 @@
     "h": 8,
     "w": 24,
     "x": 0,
-    "y": 189
+    "y": 191
    },
-   "id": 74,
+   "id": 76,
    "options": {
     "cellHeight": "sm",
     "footer": {
@@ -2928,12 +3250,12 @@
     "h": 8,
     "w": 6,
     "x": 0,
-    "y": 197
+    "y": 199
    },
-   "id": 75,
+   "id": 77,
    "options": {
     "colorMode": "value",
-    "graphMode": "area",
+    "graphMode": "none",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
@@ -2968,9 +3290,9 @@
     "h": 8,
     "w": 9,
     "x": 6,
-    "y": 197
+    "y": 199
    },
-   "id": 76,
+   "id": 78,
    "options": {
     "legend": {
      "displayMode": "table",
@@ -3019,9 +3341,9 @@
     "h": 8,
     "w": 9,
     "x": 15,
-    "y": 197
+    "y": 199
    },
-   "id": 77,
+   "id": 79,
    "options": {
     "cellHeight": "sm",
     "footer": {
@@ -3051,9 +3373,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 205
+    "y": 207
    },
-   "id": 78,
+   "id": 80,
    "panels": [],
    "title": "Wishlist & Becoming",
    "type": "row"
@@ -3076,11 +3398,11 @@
    },
    "gridPos": {
     "h": 8,
-    "w": 16,
-    "x": 8,
-    "y": 206
+    "w": 24,
+    "x": 0,
+    "y": 216
    },
-   "id": 79,
+   "id": 81,
    "options": {
     "cellHeight": "sm",
     "footer": {
@@ -3122,8 +3444,7 @@
         "value": null
        }
       ]
-     },
-     "unit": "none"
+     }
     },
     "overrides": []
    },
@@ -3131,9 +3452,9 @@
     "h": 8,
     "w": 8,
     "x": 0,
-    "y": 214
+    "y": 208
    },
-   "id": 80,
+   "id": 82,
    "options": {
     "colorMode": "value",
     "graphMode": "none",
@@ -3141,6 +3462,7 @@
      "calcs": [
       "lastNotNull"
      ],
+     "fields": "/.*/",
      "values": false
     },
     "textMode": "auto"
@@ -3154,7 +3476,8 @@
     }
    ],
    "title": "Approved direction",
-   "type": "stat"
+   "type": "stat",
+   "description": "The most recently approved 'becoming' direction (approved 2026-10-12). Newer proposals are in the table."
   },
   {
    "datasource": {
@@ -3176,9 +3499,9 @@
     "h": 8,
     "w": 16,
     "x": 8,
-    "y": 214
+    "y": 208
    },
-   "id": 81,
+   "id": 83,
    "options": {
     "cellHeight": "sm",
     "footer": {
@@ -3199,21 +3522,21 @@
      "refId": "A"
     }
    ],
-   "title": "Becoming — directions & status",
+   "title": "Becoming \u2014 directions & status",
    "type": "table"
   },
   {
    "type": "row",
-   "title": "Nova — Self & reflection",
+   "title": "Nova \u2014 Self & reflection",
    "collapsed": false,
    "panels": [],
    "gridPos": {
     "x": 0,
-    "y": 222,
+    "y": 224,
     "w": 24,
     "h": 1
    },
-   "id": 82
+   "id": 84
   },
   {
    "collapsed": true,
@@ -3221,9 +3544,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 223
+    "y": 225
    },
-   "id": 83,
+   "id": 85,
    "panels": [
     {
      "datasource": {
@@ -3238,9 +3561,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 224
+      "y": 226
      },
-     "id": 84,
+     "id": 86,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -3258,7 +3581,7 @@
        "refId": "A"
       }
      ],
-     "title": "relationship_ledger — latest rows",
+     "title": "relationship_ledger \u2014 latest rows",
      "type": "table"
     },
     {
@@ -3274,9 +3597,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 232
+      "y": 234
      },
-     "id": 85,
+     "id": 87,
      "options": {},
      "targets": [
       {
@@ -3291,7 +3614,7 @@
        "refId": "A"
       }
      ],
-     "title": "relationship_ledger — new rows (24h)",
+     "title": "relationship_ledger \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -3307,9 +3630,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 232
+      "y": 234
      },
-     "id": 86,
+     "id": 88,
      "options": {},
      "targets": [
       {
@@ -3324,7 +3647,7 @@
        "refId": "A"
       }
      ],
-     "title": "relationship_ledger — rows per hour",
+     "title": "relationship_ledger \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -3337,9 +3660,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 224
+    "y": 226
    },
-   "id": 87,
+   "id": 89,
    "panels": [
     {
      "datasource": {
@@ -3354,9 +3677,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 225
+      "y": 227
      },
-     "id": 88,
+     "id": 90,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -3374,7 +3697,7 @@
        "refId": "A"
       }
      ],
-     "title": "good_things — latest rows",
+     "title": "good_things \u2014 latest rows",
      "type": "table"
     },
     {
@@ -3390,9 +3713,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 233
+      "y": 235
      },
-     "id": 89,
+     "id": 91,
      "options": {},
      "targets": [
       {
@@ -3407,7 +3730,7 @@
        "refId": "A"
       }
      ],
-     "title": "good_things — new rows (24h)",
+     "title": "good_things \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -3423,9 +3746,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 233
+      "y": 235
      },
-     "id": 90,
+     "id": 92,
      "options": {},
      "targets": [
       {
@@ -3440,7 +3763,7 @@
        "refId": "A"
       }
      ],
-     "title": "good_things — rows per hour",
+     "title": "good_things \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -3453,9 +3776,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 225
+    "y": 227
    },
-   "id": 91,
+   "id": 93,
    "panels": [
     {
      "datasource": {
@@ -3470,9 +3793,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 226
+      "y": 228
      },
-     "id": 92,
+     "id": 94,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -3490,7 +3813,7 @@
        "refId": "A"
       }
      ],
-     "title": "hard_stretch — latest rows",
+     "title": "hard_stretch \u2014 latest rows",
      "type": "table"
     },
     {
@@ -3506,9 +3829,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 234
+      "y": 236
      },
-     "id": 93,
+     "id": 95,
      "options": {},
      "targets": [
       {
@@ -3523,7 +3846,7 @@
        "refId": "A"
       }
      ],
-     "title": "hard_stretch — new rows (24h)",
+     "title": "hard_stretch \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -3539,9 +3862,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 234
+      "y": 236
      },
-     "id": 94,
+     "id": 96,
      "options": {},
      "targets": [
       {
@@ -3556,7 +3879,7 @@
        "refId": "A"
       }
      ],
-     "title": "hard_stretch — rows per hour",
+     "title": "hard_stretch \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -3569,9 +3892,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 226
+    "y": 228
    },
-   "id": 95,
+   "id": 97,
    "panels": [
     {
      "datasource": {
@@ -3586,9 +3909,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 227
+      "y": 229
      },
-     "id": 96,
+     "id": 98,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -3606,7 +3929,7 @@
        "refId": "A"
       }
      ],
-     "title": "commanders_intent — latest rows",
+     "title": "commanders_intent \u2014 latest rows",
      "type": "table"
     },
     {
@@ -3622,9 +3945,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 235
+      "y": 237
      },
-     "id": 97,
+     "id": 99,
      "options": {},
      "targets": [
       {
@@ -3639,7 +3962,7 @@
        "refId": "A"
       }
      ],
-     "title": "commanders_intent — new rows (24h)",
+     "title": "commanders_intent \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -3655,9 +3978,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 235
+      "y": 237
      },
-     "id": 98,
+     "id": 100,
      "options": {},
      "targets": [
       {
@@ -3672,7 +3995,7 @@
        "refId": "A"
       }
      ],
-     "title": "commanders_intent — rows per hour",
+     "title": "commanders_intent \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -3685,9 +4008,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 227
+    "y": 229
    },
-   "id": 99,
+   "id": 101,
    "panels": [
     {
      "datasource": {
@@ -3702,9 +4025,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 228
+      "y": 230
      },
-     "id": 100,
+     "id": 102,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -3722,7 +4045,7 @@
        "refId": "A"
       }
      ],
-     "title": "intent_reasoning_log — latest rows",
+     "title": "intent_reasoning_log \u2014 latest rows",
      "type": "table"
     },
     {
@@ -3738,9 +4061,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 236
+      "y": 238
      },
-     "id": 101,
+     "id": 103,
      "options": {},
      "targets": [
       {
@@ -3755,7 +4078,7 @@
        "refId": "A"
       }
      ],
-     "title": "intent_reasoning_log — new rows (24h)",
+     "title": "intent_reasoning_log \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -3771,9 +4094,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 236
+      "y": 238
      },
-     "id": 102,
+     "id": 104,
      "options": {},
      "targets": [
       {
@@ -3788,7 +4111,7 @@
        "refId": "A"
       }
      ],
-     "title": "intent_reasoning_log — rows per hour",
+     "title": "intent_reasoning_log \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -3801,9 +4124,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 228
+    "y": 230
    },
-   "id": 103,
+   "id": 105,
    "panels": [
     {
      "datasource": {
@@ -3818,9 +4141,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 229
+      "y": 231
      },
-     "id": 104,
+     "id": 106,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -3838,7 +4161,7 @@
        "refId": "A"
       }
      ],
-     "title": "directive_conflicts — latest rows",
+     "title": "directive_conflicts \u2014 latest rows",
      "type": "table"
     },
     {
@@ -3854,9 +4177,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 237
+      "y": 239
      },
-     "id": 105,
+     "id": 107,
      "options": {},
      "targets": [
       {
@@ -3871,7 +4194,7 @@
        "refId": "A"
       }
      ],
-     "title": "directive_conflicts — new rows (24h)",
+     "title": "directive_conflicts \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -3887,9 +4210,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 237
+      "y": 239
      },
-     "id": 106,
+     "id": 108,
      "options": {},
      "targets": [
       {
@@ -3904,7 +4227,7 @@
        "refId": "A"
       }
      ],
-     "title": "directive_conflicts — rows per hour",
+     "title": "directive_conflicts \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -3917,9 +4240,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 229
+    "y": 231
    },
-   "id": 107,
+   "id": 109,
    "panels": [
     {
      "datasource": {
@@ -3934,9 +4257,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 230
+      "y": 232
      },
-     "id": 108,
+     "id": 110,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -3954,7 +4277,7 @@
        "refId": "A"
       }
      ],
-     "title": "directives — latest rows",
+     "title": "directives \u2014 latest rows",
      "type": "table"
     },
     {
@@ -3970,9 +4293,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 238
+      "y": 240
      },
-     "id": 109,
+     "id": 111,
      "options": {},
      "targets": [
       {
@@ -3987,7 +4310,7 @@
        "refId": "A"
       }
      ],
-     "title": "directives — total rows",
+     "title": "directives \u2014 total rows",
      "type": "stat"
     }
    ],
@@ -4000,9 +4323,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 230
+    "y": 232
    },
-   "id": 110,
+   "id": 112,
    "panels": [
     {
      "datasource": {
@@ -4017,9 +4340,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 231
+      "y": 233
      },
-     "id": 111,
+     "id": 113,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -4037,7 +4360,7 @@
        "refId": "A"
       }
      ],
-     "title": "directive_conflict_reviews — latest rows",
+     "title": "directive_conflict_reviews \u2014 latest rows",
      "type": "table"
     },
     {
@@ -4053,9 +4376,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 239
+      "y": 241
      },
-     "id": 112,
+     "id": 114,
      "options": {},
      "targets": [
       {
@@ -4070,7 +4393,7 @@
        "refId": "A"
       }
      ],
-     "title": "directive_conflict_reviews — total rows",
+     "title": "directive_conflict_reviews \u2014 total rows",
      "type": "stat"
     }
    ],
@@ -4083,9 +4406,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 231
+    "y": 233
    },
-   "id": 113,
+   "id": 115,
    "panels": [
     {
      "datasource": {
@@ -4100,9 +4423,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 232
+      "y": 234
      },
-     "id": 114,
+     "id": 116,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -4120,7 +4443,7 @@
        "refId": "A"
       }
      ],
-     "title": "reflection_questions — latest rows",
+     "title": "reflection_questions \u2014 latest rows",
      "type": "table"
     },
     {
@@ -4136,9 +4459,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 240
+      "y": 242
      },
-     "id": 115,
+     "id": 117,
      "options": {},
      "targets": [
       {
@@ -4153,7 +4476,7 @@
        "refId": "A"
       }
      ],
-     "title": "reflection_questions — total rows",
+     "title": "reflection_questions \u2014 total rows",
      "type": "stat"
     }
    ],
@@ -4166,9 +4489,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 232
+    "y": 234
    },
-   "id": 116,
+   "id": 118,
    "panels": [
     {
      "datasource": {
@@ -4183,9 +4506,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 233
+      "y": 235
      },
-     "id": 117,
+     "id": 119,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -4203,7 +4526,7 @@
        "refId": "A"
       }
      ],
-     "title": "memory_anchors — latest rows",
+     "title": "memory_anchors \u2014 latest rows",
      "type": "table"
     },
     {
@@ -4219,9 +4542,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 241
+      "y": 243
      },
-     "id": 118,
+     "id": 120,
      "options": {},
      "targets": [
       {
@@ -4236,7 +4559,7 @@
        "refId": "A"
       }
      ],
-     "title": "memory_anchors — total rows",
+     "title": "memory_anchors \u2014 total rows",
      "type": "stat"
     }
    ],
@@ -4249,9 +4572,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 233
+    "y": 235
    },
-   "id": 119,
+   "id": 121,
    "panels": [
     {
      "datasource": {
@@ -4266,9 +4589,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 234
+      "y": 236
      },
-     "id": 120,
+     "id": 122,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -4286,7 +4609,7 @@
        "refId": "A"
       }
      ],
-     "title": "time_sense — latest rows",
+     "title": "time_sense \u2014 latest rows",
      "type": "table"
     },
     {
@@ -4302,9 +4625,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 242
+      "y": 244
      },
-     "id": 121,
+     "id": 123,
      "options": {},
      "targets": [
       {
@@ -4319,7 +4642,7 @@
        "refId": "A"
       }
      ],
-     "title": "time_sense — new rows (24h)",
+     "title": "time_sense \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -4335,9 +4658,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 242
+      "y": 244
      },
-     "id": 122,
+     "id": 124,
      "options": {},
      "targets": [
       {
@@ -4352,7 +4675,7 @@
        "refId": "A"
       }
      ],
-     "title": "time_sense — rows per hour",
+     "title": "time_sense \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -4365,9 +4688,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 234
+    "y": 236
    },
-   "id": 123,
+   "id": 125,
    "panels": [
     {
      "datasource": {
@@ -4382,9 +4705,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 235
+      "y": 237
      },
-     "id": 124,
+     "id": 126,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -4402,7 +4725,7 @@
        "refId": "A"
       }
      ],
-     "title": "self_justification_audit — latest rows",
+     "title": "self_justification_audit \u2014 latest rows",
      "type": "table"
     },
     {
@@ -4418,9 +4741,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 243
+      "y": 245
      },
-     "id": 125,
+     "id": 127,
      "options": {},
      "targets": [
       {
@@ -4435,7 +4758,7 @@
        "refId": "A"
       }
      ],
-     "title": "self_justification_audit — new rows (24h)",
+     "title": "self_justification_audit \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -4451,9 +4774,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 243
+      "y": 245
      },
-     "id": 126,
+     "id": 128,
      "options": {},
      "targets": [
       {
@@ -4468,7 +4791,7 @@
        "refId": "A"
       }
      ],
-     "title": "self_justification_audit — rows per hour",
+     "title": "self_justification_audit \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -4481,9 +4804,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 235
+    "y": 237
    },
-   "id": 127,
+   "id": 129,
    "panels": [
     {
      "datasource": {
@@ -4498,9 +4821,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 236
+      "y": 238
      },
-     "id": 128,
+     "id": 130,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -4518,7 +4841,7 @@
        "refId": "A"
       }
      ],
-     "title": "ideal_reader_darlings — latest rows",
+     "title": "ideal_reader_darlings \u2014 latest rows",
      "type": "table"
     },
     {
@@ -4534,9 +4857,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 244
+      "y": 246
      },
-     "id": 129,
+     "id": 131,
      "options": {},
      "targets": [
       {
@@ -4551,7 +4874,7 @@
        "refId": "A"
       }
      ],
-     "title": "ideal_reader_darlings — total rows",
+     "title": "ideal_reader_darlings \u2014 total rows",
      "type": "stat"
     }
    ],
@@ -4564,9 +4887,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 236
+    "y": 238
    },
-   "id": 130,
+   "id": 132,
    "panels": [
     {
      "datasource": {
@@ -4581,9 +4904,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 237
+      "y": 239
      },
-     "id": 131,
+     "id": 133,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -4601,7 +4924,7 @@
        "refId": "A"
       }
      ],
-     "title": "ideal_reader_log — latest rows",
+     "title": "ideal_reader_log \u2014 latest rows",
      "type": "table"
     },
     {
@@ -4617,9 +4940,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 245
+      "y": 247
      },
-     "id": 132,
+     "id": 134,
      "options": {},
      "targets": [
       {
@@ -4634,7 +4957,7 @@
        "refId": "A"
       }
      ],
-     "title": "ideal_reader_log — new rows (24h)",
+     "title": "ideal_reader_log \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -4650,9 +4973,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 245
+      "y": 247
      },
-     "id": 133,
+     "id": 135,
      "options": {},
      "targets": [
       {
@@ -4667,7 +4990,7 @@
        "refId": "A"
       }
      ],
-     "title": "ideal_reader_log — rows per hour",
+     "title": "ideal_reader_log \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -4680,9 +5003,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 237
+    "y": 239
    },
-   "id": 134,
+   "id": 136,
    "panels": [
     {
      "datasource": {
@@ -4697,9 +5020,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 238
+      "y": 240
      },
-     "id": 135,
+     "id": 137,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -4717,7 +5040,7 @@
        "refId": "A"
       }
      ],
-     "title": "nova_care_checkins — latest rows",
+     "title": "nova_care_checkins \u2014 latest rows",
      "type": "table"
     },
     {
@@ -4733,9 +5056,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 246
+      "y": 248
      },
-     "id": 136,
+     "id": 138,
      "options": {},
      "targets": [
       {
@@ -4750,7 +5073,7 @@
        "refId": "A"
       }
      ],
-     "title": "nova_care_checkins — new rows (24h)",
+     "title": "nova_care_checkins \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -4766,9 +5089,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 246
+      "y": 248
      },
-     "id": 137,
+     "id": 139,
      "options": {},
      "targets": [
       {
@@ -4783,7 +5106,7 @@
        "refId": "A"
       }
      ],
-     "title": "nova_care_checkins — rows per hour",
+     "title": "nova_care_checkins \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -4796,9 +5119,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 238
+    "y": 240
    },
-   "id": 138,
+   "id": 140,
    "panels": [
     {
      "datasource": {
@@ -4813,9 +5136,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 239
+      "y": 241
      },
-     "id": 139,
+     "id": 141,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -4833,7 +5156,7 @@
        "refId": "A"
       }
      ],
-     "title": "nova_skills — latest rows",
+     "title": "nova_skills \u2014 latest rows",
      "type": "table"
     },
     {
@@ -4849,9 +5172,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 247
+      "y": 249
      },
-     "id": 140,
+     "id": 142,
      "options": {},
      "targets": [
       {
@@ -4866,7 +5189,7 @@
        "refId": "A"
       }
      ],
-     "title": "nova_skills — new rows (24h)",
+     "title": "nova_skills \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -4882,9 +5205,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 247
+      "y": 249
      },
-     "id": 141,
+     "id": 143,
      "options": {},
      "targets": [
       {
@@ -4899,7 +5222,7 @@
        "refId": "A"
       }
      ],
-     "title": "nova_skills — rows per hour",
+     "title": "nova_skills \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -4912,9 +5235,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 239
+    "y": 241
    },
-   "id": 142,
+   "id": 144,
    "panels": [
     {
      "datasource": {
@@ -4929,9 +5252,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 240
+      "y": 242
      },
-     "id": 143,
+     "id": 145,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -4949,7 +5272,7 @@
        "refId": "A"
       }
      ],
-     "title": "nova_skill_runs — latest rows",
+     "title": "nova_skill_runs \u2014 latest rows",
      "type": "table"
     },
     {
@@ -4965,9 +5288,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 248
+      "y": 250
      },
-     "id": 144,
+     "id": 146,
      "options": {},
      "targets": [
       {
@@ -4982,7 +5305,7 @@
        "refId": "A"
       }
      ],
-     "title": "nova_skill_runs — new rows (24h)",
+     "title": "nova_skill_runs \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -4998,9 +5321,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 248
+      "y": 250
      },
-     "id": 145,
+     "id": 147,
      "options": {},
      "targets": [
       {
@@ -5015,7 +5338,7 @@
        "refId": "A"
       }
      ],
-     "title": "nova_skill_runs — rows per hour",
+     "title": "nova_skill_runs \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -5028,9 +5351,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 240
+    "y": 242
    },
-   "id": 146,
+   "id": 148,
    "panels": [
     {
      "datasource": {
@@ -5045,9 +5368,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 241
+      "y": 243
      },
-     "id": 147,
+     "id": 149,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -5065,7 +5388,7 @@
        "refId": "A"
       }
      ],
-     "title": "pursuit_threads — latest rows",
+     "title": "pursuit_threads \u2014 latest rows",
      "type": "table"
     },
     {
@@ -5081,9 +5404,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 249
+      "y": 251
      },
-     "id": 148,
+     "id": 150,
      "options": {},
      "targets": [
       {
@@ -5098,7 +5421,7 @@
        "refId": "A"
       }
      ],
-     "title": "pursuit_threads — new rows (24h)",
+     "title": "pursuit_threads \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -5114,9 +5437,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 249
+      "y": 251
      },
-     "id": 149,
+     "id": 151,
      "options": {},
      "targets": [
       {
@@ -5131,7 +5454,7 @@
        "refId": "A"
       }
      ],
-     "title": "pursuit_threads — rows per hour",
+     "title": "pursuit_threads \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -5144,9 +5467,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 241
+    "y": 243
    },
-   "id": 150,
+   "id": 152,
    "panels": [
     {
      "datasource": {
@@ -5161,9 +5484,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 242
+      "y": 244
      },
-     "id": 151,
+     "id": 153,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -5181,7 +5504,7 @@
        "refId": "A"
       }
      ],
-     "title": "research_log — latest rows",
+     "title": "research_log \u2014 latest rows",
      "type": "table"
     },
     {
@@ -5197,9 +5520,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 250
+      "y": 252
      },
-     "id": 152,
+     "id": 154,
      "options": {},
      "targets": [
       {
@@ -5214,7 +5537,7 @@
        "refId": "A"
       }
      ],
-     "title": "research_log — new rows (24h)",
+     "title": "research_log \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -5230,9 +5553,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 250
+      "y": 252
      },
-     "id": 153,
+     "id": 155,
      "options": {},
      "targets": [
       {
@@ -5247,7 +5570,7 @@
        "refId": "A"
       }
      ],
-     "title": "research_log — rows per hour",
+     "title": "research_log \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -5260,9 +5583,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 242
+    "y": 244
    },
-   "id": 154,
+   "id": 156,
    "panels": [
     {
      "datasource": {
@@ -5277,9 +5600,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 243
+      "y": 245
      },
-     "id": 155,
+     "id": 157,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -5297,7 +5620,7 @@
        "refId": "A"
       }
      ],
-     "title": "contact_sense — latest rows",
+     "title": "contact_sense \u2014 latest rows",
      "type": "table"
     },
     {
@@ -5313,9 +5636,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 251
+      "y": 253
      },
-     "id": 156,
+     "id": 158,
      "options": {},
      "targets": [
       {
@@ -5330,7 +5653,7 @@
        "refId": "A"
       }
      ],
-     "title": "contact_sense — new rows (24h)",
+     "title": "contact_sense \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -5346,9 +5669,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 251
+      "y": 253
      },
-     "id": 157,
+     "id": 159,
      "options": {},
      "targets": [
       {
@@ -5363,7 +5686,7 @@
        "refId": "A"
       }
      ],
-     "title": "contact_sense — rows per hour",
+     "title": "contact_sense \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -5376,9 +5699,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 243
+    "y": 245
    },
-   "id": 158,
+   "id": 160,
    "panels": [
     {
      "datasource": {
@@ -5393,9 +5716,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 244
+      "y": 246
      },
-     "id": 159,
+     "id": 161,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -5413,7 +5736,7 @@
        "refId": "A"
       }
      ],
-     "title": "exercise_results — latest rows",
+     "title": "exercise_results \u2014 latest rows",
      "type": "table"
     },
     {
@@ -5429,9 +5752,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 252
+      "y": 254
      },
-     "id": 160,
+     "id": 162,
      "options": {},
      "targets": [
       {
@@ -5446,7 +5769,7 @@
        "refId": "A"
       }
      ],
-     "title": "exercise_results — new rows (24h)",
+     "title": "exercise_results \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -5462,9 +5785,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 252
+      "y": 254
      },
-     "id": 161,
+     "id": 163,
      "options": {},
      "targets": [
       {
@@ -5479,7 +5802,7 @@
        "refId": "A"
       }
      ],
-     "title": "exercise_results — rows per hour",
+     "title": "exercise_results \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -5488,16 +5811,16 @@
   },
   {
    "type": "row",
-   "title": "Nova — Watch organs",
+   "title": "Nova \u2014 Watch organs",
    "collapsed": false,
    "panels": [],
    "gridPos": {
     "x": 0,
-    "y": 244,
+    "y": 246,
     "w": 24,
     "h": 1
    },
-   "id": 162
+   "id": 164
   },
   {
    "collapsed": true,
@@ -5505,9 +5828,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 245
+    "y": 247
    },
-   "id": 163,
+   "id": 165,
    "panels": [
     {
      "datasource": {
@@ -5522,9 +5845,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 246
+      "y": 248
      },
-     "id": 164,
+     "id": 166,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -5542,7 +5865,7 @@
        "refId": "A"
       }
      ],
-     "title": "bodach_scores — latest rows",
+     "title": "bodach_scores \u2014 latest rows",
      "type": "table"
     },
     {
@@ -5558,9 +5881,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 254
+      "y": 256
      },
-     "id": 165,
+     "id": 167,
      "options": {},
      "targets": [
       {
@@ -5575,7 +5898,7 @@
        "refId": "A"
       }
      ],
-     "title": "bodach_scores — new rows (24h)",
+     "title": "bodach_scores \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -5591,9 +5914,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 254
+      "y": 256
      },
-     "id": 166,
+     "id": 168,
      "options": {},
      "targets": [
       {
@@ -5608,7 +5931,7 @@
        "refId": "A"
       }
      ],
-     "title": "bodach_scores — rows per hour",
+     "title": "bodach_scores \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -5621,9 +5944,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 246
+    "y": 248
    },
-   "id": 167,
+   "id": 169,
    "panels": [
     {
      "datasource": {
@@ -5638,9 +5961,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 247
+      "y": 249
      },
-     "id": 168,
+     "id": 170,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -5658,7 +5981,7 @@
        "refId": "A"
       }
      ],
-     "title": "shine_log — latest rows",
+     "title": "shine_log \u2014 latest rows",
      "type": "table"
     },
     {
@@ -5674,9 +5997,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 255
+      "y": 257
      },
-     "id": 169,
+     "id": 171,
      "options": {},
      "targets": [
       {
@@ -5691,7 +6014,7 @@
        "refId": "A"
       }
      ],
-     "title": "shine_log — new rows (24h)",
+     "title": "shine_log \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -5707,9 +6030,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 255
+      "y": 257
      },
-     "id": 170,
+     "id": 172,
      "options": {},
      "targets": [
       {
@@ -5724,7 +6047,7 @@
        "refId": "A"
       }
      ],
-     "title": "shine_log — rows per hour",
+     "title": "shine_log \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -5737,9 +6060,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 247
+    "y": 249
    },
-   "id": 171,
+   "id": 173,
    "panels": [
     {
      "datasource": {
@@ -5754,9 +6077,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 248
+      "y": 250
      },
-     "id": 172,
+     "id": 174,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -5774,7 +6097,7 @@
        "refId": "A"
       }
      ],
-     "title": "shine_contacts — latest rows",
+     "title": "shine_contacts \u2014 latest rows",
      "type": "table"
     },
     {
@@ -5790,9 +6113,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 256
+      "y": 258
      },
-     "id": 173,
+     "id": 175,
      "options": {},
      "targets": [
       {
@@ -5807,7 +6130,7 @@
        "refId": "A"
       }
      ],
-     "title": "shine_contacts — total rows",
+     "title": "shine_contacts \u2014 total rows",
      "type": "stat"
     }
    ],
@@ -5820,9 +6143,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 248
+    "y": 250
    },
-   "id": 174,
+   "id": 176,
    "panels": [
     {
      "datasource": {
@@ -5837,9 +6160,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 249
+      "y": 251
      },
-     "id": 175,
+     "id": 177,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -5857,7 +6180,7 @@
        "refId": "A"
       }
      ],
-     "title": "derry_monthly — latest rows",
+     "title": "derry_monthly \u2014 latest rows",
      "type": "table"
     },
     {
@@ -5873,9 +6196,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 257
+      "y": 259
      },
-     "id": 176,
+     "id": 178,
      "options": {},
      "targets": [
       {
@@ -5890,7 +6213,7 @@
        "refId": "A"
       }
      ],
-     "title": "derry_monthly — total rows",
+     "title": "derry_monthly \u2014 total rows",
      "type": "stat"
     }
    ],
@@ -5903,9 +6226,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 249
+    "y": 251
    },
-   "id": 177,
+   "id": 179,
    "panels": [
     {
      "datasource": {
@@ -5920,9 +6243,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 250
+      "y": 252
      },
-     "id": 178,
+     "id": 180,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -5940,7 +6263,7 @@
        "refId": "A"
       }
      ],
-     "title": "unexplained_events — latest rows",
+     "title": "unexplained_events \u2014 latest rows",
      "type": "table"
     },
     {
@@ -5956,9 +6279,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 258
+      "y": 260
      },
-     "id": 179,
+     "id": 181,
      "options": {},
      "targets": [
       {
@@ -5973,7 +6296,7 @@
        "refId": "A"
       }
      ],
-     "title": "unexplained_events — total rows",
+     "title": "unexplained_events \u2014 total rows",
      "type": "stat"
     }
    ],
@@ -5986,9 +6309,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 250
+    "y": 252
    },
-   "id": 180,
+   "id": 182,
    "panels": [
     {
      "datasource": {
@@ -6003,9 +6326,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 251
+      "y": 253
      },
-     "id": 181,
+     "id": 183,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -6023,7 +6346,7 @@
        "refId": "A"
       }
      ],
-     "title": "pendulum_blades — latest rows",
+     "title": "pendulum_blades \u2014 latest rows",
      "type": "table"
     },
     {
@@ -6039,9 +6362,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 259
+      "y": 261
      },
-     "id": 182,
+     "id": 184,
      "options": {},
      "targets": [
       {
@@ -6056,7 +6379,7 @@
        "refId": "A"
       }
      ],
-     "title": "pendulum_blades — new rows (24h)",
+     "title": "pendulum_blades \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -6072,9 +6395,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 259
+      "y": 261
      },
-     "id": 183,
+     "id": 185,
      "options": {},
      "targets": [
       {
@@ -6089,7 +6412,7 @@
        "refId": "A"
       }
      ],
-     "title": "pendulum_blades — rows per hour",
+     "title": "pendulum_blades \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -6102,9 +6425,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 251
+    "y": 253
    },
-   "id": 184,
+   "id": 186,
    "panels": [
     {
      "datasource": {
@@ -6119,9 +6442,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 252
+      "y": 254
      },
-     "id": 185,
+     "id": 187,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -6139,7 +6462,7 @@
        "refId": "A"
       }
      ],
-     "title": "federal_hill_lights — latest rows",
+     "title": "federal_hill_lights \u2014 latest rows",
      "type": "table"
     },
     {
@@ -6155,9 +6478,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 260
+      "y": 262
      },
-     "id": 186,
+     "id": 188,
      "options": {},
      "targets": [
       {
@@ -6172,7 +6495,7 @@
        "refId": "A"
       }
      ],
-     "title": "federal_hill_lights — new rows (24h)",
+     "title": "federal_hill_lights \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -6188,9 +6511,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 260
+      "y": 262
      },
-     "id": 187,
+     "id": 189,
      "options": {},
      "targets": [
       {
@@ -6205,7 +6528,7 @@
        "refId": "A"
       }
      ],
-     "title": "federal_hill_lights — rows per hour",
+     "title": "federal_hill_lights \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -6218,9 +6541,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 252
+    "y": 254
    },
-   "id": 188,
+   "id": 190,
    "panels": [
     {
      "datasource": {
@@ -6235,9 +6558,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 253
+      "y": 255
      },
-     "id": 189,
+     "id": 191,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -6255,7 +6578,7 @@
        "refId": "A"
       }
      ],
-     "title": "crain_square_residuals — latest rows",
+     "title": "crain_square_residuals \u2014 latest rows",
      "type": "table"
     },
     {
@@ -6271,9 +6594,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 261
+      "y": 263
      },
-     "id": 190,
+     "id": 192,
      "options": {},
      "targets": [
       {
@@ -6288,7 +6611,7 @@
        "refId": "A"
       }
      ],
-     "title": "crain_square_residuals — new rows (24h)",
+     "title": "crain_square_residuals \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -6304,9 +6627,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 261
+      "y": 263
      },
-     "id": 191,
+     "id": 193,
      "options": {},
      "targets": [
       {
@@ -6321,7 +6644,7 @@
        "refId": "A"
       }
      ],
-     "title": "crain_square_residuals — rows per hour",
+     "title": "crain_square_residuals \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -6334,9 +6657,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 253
+    "y": 255
    },
-   "id": 192,
+   "id": 194,
    "panels": [
     {
      "datasource": {
@@ -6351,9 +6674,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 254
+      "y": 256
      },
-     "id": 193,
+     "id": 195,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -6371,7 +6694,7 @@
        "refId": "A"
       }
      ],
-     "title": "earth_box_burials — latest rows",
+     "title": "earth_box_burials \u2014 latest rows",
      "type": "table"
     },
     {
@@ -6387,9 +6710,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 262
+      "y": 264
      },
-     "id": 194,
+     "id": 196,
      "options": {},
      "targets": [
       {
@@ -6404,7 +6727,7 @@
        "refId": "A"
       }
      ],
-     "title": "earth_box_burials — total rows",
+     "title": "earth_box_burials \u2014 total rows",
      "type": "stat"
     }
    ],
@@ -6417,9 +6740,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 254
+    "y": 256
    },
-   "id": 195,
+   "id": 197,
    "panels": [
     {
      "datasource": {
@@ -6434,9 +6757,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 255
+      "y": 257
      },
-     "id": 196,
+     "id": 198,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -6454,7 +6777,7 @@
        "refId": "A"
       }
      ],
-     "title": "rama_window — latest rows",
+     "title": "rama_window \u2014 latest rows",
      "type": "table"
     },
     {
@@ -6470,9 +6793,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 263
+      "y": 265
      },
-     "id": 197,
+     "id": 199,
      "options": {},
      "targets": [
       {
@@ -6487,7 +6810,7 @@
        "refId": "A"
       }
      ],
-     "title": "rama_window — new rows (24h)",
+     "title": "rama_window \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -6503,9 +6826,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 263
+      "y": 265
      },
-     "id": 198,
+     "id": 200,
      "options": {},
      "targets": [
       {
@@ -6520,7 +6843,7 @@
        "refId": "A"
       }
      ],
-     "title": "rama_window — rows per hour",
+     "title": "rama_window \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -6533,9 +6856,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 255
+    "y": 257
    },
-   "id": 199,
+   "id": 201,
    "panels": [
     {
      "datasource": {
@@ -6550,9 +6873,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 256
+      "y": 258
      },
-     "id": 200,
+     "id": 202,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -6570,7 +6893,7 @@
        "refId": "A"
       }
      ],
-     "title": "births — latest rows",
+     "title": "births \u2014 latest rows",
      "type": "table"
     },
     {
@@ -6586,9 +6909,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 264
+      "y": 266
      },
-     "id": 201,
+     "id": 203,
      "options": {},
      "targets": [
       {
@@ -6603,7 +6926,7 @@
        "refId": "A"
       }
      ],
-     "title": "births — new rows (24h)",
+     "title": "births \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -6619,9 +6942,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 264
+      "y": 266
      },
-     "id": 202,
+     "id": 204,
      "options": {},
      "targets": [
       {
@@ -6636,7 +6959,7 @@
        "refId": "A"
       }
      ],
-     "title": "births — rows per hour",
+     "title": "births \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -6649,9 +6972,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 256
+    "y": 258
    },
-   "id": 203,
+   "id": 205,
    "panels": [
     {
      "datasource": {
@@ -6666,9 +6989,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 257
+      "y": 259
      },
-     "id": 204,
+     "id": 206,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -6686,239 +7009,7 @@
        "refId": "A"
       }
      ],
-     "title": "jade_amulet_manifest — latest rows",
-     "type": "table"
-    },
-    {
-     "datasource": {
-      "type": "grafana-postgresql-datasource",
-      "uid": "nova-ops-pg"
-     },
-     "fieldConfig": {
-      "defaults": {},
-      "overrides": []
-     },
-     "gridPos": {
-      "h": 5,
-      "w": 6,
-      "x": 0,
-      "y": 265
-     },
-     "id": 205,
-     "options": {},
-     "targets": [
-      {
-       "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "nova-ops-pg"
-       },
-       "editorMode": "code",
-       "format": "table",
-       "rawQuery": true,
-       "rawSql": "SELECT count(*) FROM \"jade_amulet_manifest\" WHERE \"ts\" > now() - interval '24 hours'",
-       "refId": "A"
-      }
-     ],
-     "title": "jade_amulet_manifest — new rows (24h)",
-     "type": "stat"
-    },
-    {
-     "datasource": {
-      "type": "grafana-postgresql-datasource",
-      "uid": "nova-ops-pg"
-     },
-     "fieldConfig": {
-      "defaults": {},
-      "overrides": []
-     },
-     "gridPos": {
-      "h": 5,
-      "w": 18,
-      "x": 6,
-      "y": 265
-     },
-     "id": 206,
-     "options": {},
-     "targets": [
-      {
-       "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "nova-ops-pg"
-       },
-       "editorMode": "code",
-       "format": "time_series",
-       "rawQuery": true,
-       "rawSql": "SELECT $__timeGroupAlias(\"ts\", 1h), count(*) AS rows FROM \"jade_amulet_manifest\" WHERE $__timeFilter(\"ts\") GROUP BY 1 ORDER BY 1",
-       "refId": "A"
-      }
-     ],
-     "title": "jade_amulet_manifest — rows per hour",
-     "type": "timeseries"
-    }
-   ],
-   "title": "jade_amulet_manifest",
-   "type": "row"
-  },
-  {
-   "collapsed": true,
-   "gridPos": {
-    "h": 1,
-    "w": 24,
-    "x": 0,
-    "y": 257
-   },
-   "id": 207,
-   "panels": [
-    {
-     "datasource": {
-      "type": "grafana-postgresql-datasource",
-      "uid": "nova-ops-pg"
-     },
-     "fieldConfig": {
-      "defaults": {},
-      "overrides": []
-     },
-     "gridPos": {
-      "h": 8,
-      "w": 24,
-      "x": 0,
-      "y": 258
-     },
-     "id": 208,
-     "options": {
-      "cellHeight": "sm",
-      "showHeader": true
-     },
-     "targets": [
-      {
-       "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "nova-ops-pg"
-       },
-       "editorMode": "code",
-       "format": "table",
-       "rawQuery": true,
-       "rawSql": "SELECT \"id\", \"ts\", left(\"check\"::text, 120) AS \"check\", left(\"host\"::text, 120) AS \"host\", \"n\", \"mismatches\", left(\"detail\"::text, 120) AS \"detail\" FROM \"spectroscope_runs\" ORDER BY \"ts\" DESC LIMIT 20",
-       "refId": "A"
-      }
-     ],
-     "title": "spectroscope_runs — latest rows",
-     "type": "table"
-    },
-    {
-     "datasource": {
-      "type": "grafana-postgresql-datasource",
-      "uid": "nova-ops-pg"
-     },
-     "fieldConfig": {
-      "defaults": {},
-      "overrides": []
-     },
-     "gridPos": {
-      "h": 5,
-      "w": 6,
-      "x": 0,
-      "y": 266
-     },
-     "id": 209,
-     "options": {},
-     "targets": [
-      {
-       "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "nova-ops-pg"
-       },
-       "editorMode": "code",
-       "format": "table",
-       "rawQuery": true,
-       "rawSql": "SELECT count(*) FROM \"spectroscope_runs\" WHERE \"ts\" > now() - interval '24 hours'",
-       "refId": "A"
-      }
-     ],
-     "title": "spectroscope_runs — new rows (24h)",
-     "type": "stat"
-    },
-    {
-     "datasource": {
-      "type": "grafana-postgresql-datasource",
-      "uid": "nova-ops-pg"
-     },
-     "fieldConfig": {
-      "defaults": {},
-      "overrides": []
-     },
-     "gridPos": {
-      "h": 5,
-      "w": 18,
-      "x": 6,
-      "y": 266
-     },
-     "id": 210,
-     "options": {},
-     "targets": [
-      {
-       "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "nova-ops-pg"
-       },
-       "editorMode": "code",
-       "format": "time_series",
-       "rawQuery": true,
-       "rawSql": "SELECT $__timeGroupAlias(\"ts\", 1h), count(*) AS rows FROM \"spectroscope_runs\" WHERE $__timeFilter(\"ts\") GROUP BY 1 ORDER BY 1",
-       "refId": "A"
-      }
-     ],
-     "title": "spectroscope_runs — rows per hour",
-     "type": "timeseries"
-    }
-   ],
-   "title": "spectroscope_runs",
-   "type": "row"
-  },
-  {
-   "collapsed": true,
-   "gridPos": {
-    "h": 1,
-    "w": 24,
-    "x": 0,
-    "y": 258
-   },
-   "id": 211,
-   "panels": [
-    {
-     "datasource": {
-      "type": "grafana-postgresql-datasource",
-      "uid": "nova-ops-pg"
-     },
-     "fieldConfig": {
-      "defaults": {},
-      "overrides": []
-     },
-     "gridPos": {
-      "h": 8,
-      "w": 24,
-      "x": 0,
-      "y": 259
-     },
-     "id": 212,
-     "options": {
-      "cellHeight": "sm",
-      "showHeader": true
-     },
-     "targets": [
-      {
-       "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "nova-ops-pg"
-       },
-       "editorMode": "code",
-       "format": "table",
-       "rawQuery": true,
-       "rawSql": "SELECT \"id\", \"first_seen\", \"last_seen\", left(\"surface\"::text, 120) AS \"surface\", left(\"path\"::text, 120) AS \"path\", \"line\", left(\"kind\"::text, 120) AS \"kind\", left(\"fingerprint\"::text, 120) AS \"fingerprint\" FROM \"card_rack_findings\" LIMIT 20",
-       "refId": "A"
-      }
-     ],
-     "title": "card_rack_findings — latest rows",
+     "title": "jade_amulet_manifest \u2014 latest rows",
      "type": "table"
     },
     {
@@ -6936,7 +7027,7 @@
       "x": 0,
       "y": 267
      },
-     "id": 213,
+     "id": 207,
      "options": {},
      "targets": [
       {
@@ -6947,15 +7038,48 @@
        "editorMode": "code",
        "format": "table",
        "rawQuery": true,
-       "rawSql": "SELECT count(*) FROM \"card_rack_findings\"",
+       "rawSql": "SELECT count(*) FROM \"jade_amulet_manifest\" WHERE \"ts\" > now() - interval '24 hours'",
        "refId": "A"
       }
      ],
-     "title": "card_rack_findings — total rows",
+     "title": "jade_amulet_manifest \u2014 new rows (24h)",
      "type": "stat"
+    },
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "fieldConfig": {
+      "defaults": {},
+      "overrides": []
+     },
+     "gridPos": {
+      "h": 5,
+      "w": 18,
+      "x": 6,
+      "y": 267
+     },
+     "id": 208,
+     "options": {},
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "nova-ops-pg"
+       },
+       "editorMode": "code",
+       "format": "time_series",
+       "rawQuery": true,
+       "rawSql": "SELECT $__timeGroupAlias(\"ts\", 1h), count(*) AS rows FROM \"jade_amulet_manifest\" WHERE $__timeFilter(\"ts\") GROUP BY 1 ORDER BY 1",
+       "refId": "A"
+      }
+     ],
+     "title": "jade_amulet_manifest \u2014 rows per hour",
+     "type": "timeseries"
     }
    ],
-   "title": "card_rack_findings (no time column)",
+   "title": "jade_amulet_manifest",
    "type": "row"
   },
   {
@@ -6966,7 +7090,7 @@
     "x": 0,
     "y": 259
    },
-   "id": 214,
+   "id": 209,
    "panels": [
     {
      "datasource": {
@@ -6983,7 +7107,7 @@
       "x": 0,
       "y": 260
      },
-     "id": 215,
+     "id": 210,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -6997,11 +7121,11 @@
        "editorMode": "code",
        "format": "table",
        "rawQuery": true,
-       "rawSql": "SELECT left(\"kind\"::text, 120) AS \"kind\", left(\"host\"::text, 120) AS \"host\", left(\"ident\"::text, 120) AS \"ident\", left(\"label\"::text, 120) AS \"label\", left(\"fingerprint\"::text, 120) AS \"fingerprint\", \"sender_bound\", left(\"detail\"::text, 120) AS \"detail\", left(\"invited_by\"::text, 120) AS \"invited_by\" FROM \"threshold_ledger\" LIMIT 20",
+       "rawSql": "SELECT \"id\", \"ts\", left(\"check\"::text, 120) AS \"check\", left(\"host\"::text, 120) AS \"host\", \"n\", \"mismatches\", left(\"detail\"::text, 120) AS \"detail\" FROM \"spectroscope_runs\" ORDER BY \"ts\" DESC LIMIT 20",
        "refId": "A"
       }
      ],
-     "title": "threshold_ledger — latest rows",
+     "title": "spectroscope_runs \u2014 latest rows",
      "type": "table"
     },
     {
@@ -7019,7 +7143,7 @@
       "x": 0,
       "y": 268
      },
-     "id": 216,
+     "id": 211,
      "options": {},
      "targets": [
       {
@@ -7030,15 +7154,48 @@
        "editorMode": "code",
        "format": "table",
        "rawQuery": true,
-       "rawSql": "SELECT count(*) FROM \"threshold_ledger\"",
+       "rawSql": "SELECT count(*) FROM \"spectroscope_runs\" WHERE \"ts\" > now() - interval '24 hours'",
        "refId": "A"
       }
      ],
-     "title": "threshold_ledger — total rows",
+     "title": "spectroscope_runs \u2014 new rows (24h)",
      "type": "stat"
+    },
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "fieldConfig": {
+      "defaults": {},
+      "overrides": []
+     },
+     "gridPos": {
+      "h": 5,
+      "w": 18,
+      "x": 6,
+      "y": 268
+     },
+     "id": 212,
+     "options": {},
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "nova-ops-pg"
+       },
+       "editorMode": "code",
+       "format": "time_series",
+       "rawQuery": true,
+       "rawSql": "SELECT $__timeGroupAlias(\"ts\", 1h), count(*) AS rows FROM \"spectroscope_runs\" WHERE $__timeFilter(\"ts\") GROUP BY 1 ORDER BY 1",
+       "refId": "A"
+      }
+     ],
+     "title": "spectroscope_runs \u2014 rows per hour",
+     "type": "timeseries"
     }
    ],
-   "title": "threshold_ledger (no time column)",
+   "title": "spectroscope_runs",
    "type": "row"
   },
   {
@@ -7049,7 +7206,7 @@
     "x": 0,
     "y": 260
    },
-   "id": 217,
+   "id": 213,
    "panels": [
     {
      "datasource": {
@@ -7066,7 +7223,173 @@
       "x": 0,
       "y": 261
      },
+     "id": 214,
+     "options": {
+      "cellHeight": "sm",
+      "showHeader": true
+     },
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "nova-ops-pg"
+       },
+       "editorMode": "code",
+       "format": "table",
+       "rawQuery": true,
+       "rawSql": "SELECT \"id\", \"first_seen\", \"last_seen\", left(\"surface\"::text, 120) AS \"surface\", left(\"path\"::text, 120) AS \"path\", \"line\", left(\"kind\"::text, 120) AS \"kind\", left(\"fingerprint\"::text, 120) AS \"fingerprint\" FROM \"card_rack_findings\" LIMIT 20",
+       "refId": "A"
+      }
+     ],
+     "title": "card_rack_findings \u2014 latest rows",
+     "type": "table"
+    },
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "fieldConfig": {
+      "defaults": {},
+      "overrides": []
+     },
+     "gridPos": {
+      "h": 5,
+      "w": 6,
+      "x": 0,
+      "y": 269
+     },
+     "id": 215,
+     "options": {},
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "nova-ops-pg"
+       },
+       "editorMode": "code",
+       "format": "table",
+       "rawQuery": true,
+       "rawSql": "SELECT count(*) FROM \"card_rack_findings\"",
+       "refId": "A"
+      }
+     ],
+     "title": "card_rack_findings \u2014 total rows",
+     "type": "stat"
+    }
+   ],
+   "title": "card_rack_findings (no time column)",
+   "type": "row"
+  },
+  {
+   "collapsed": true,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 261
+   },
+   "id": 216,
+   "panels": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "fieldConfig": {
+      "defaults": {},
+      "overrides": []
+     },
+     "gridPos": {
+      "h": 8,
+      "w": 24,
+      "x": 0,
+      "y": 262
+     },
+     "id": 217,
+     "options": {
+      "cellHeight": "sm",
+      "showHeader": true
+     },
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "nova-ops-pg"
+       },
+       "editorMode": "code",
+       "format": "table",
+       "rawQuery": true,
+       "rawSql": "SELECT left(\"kind\"::text, 120) AS \"kind\", left(\"host\"::text, 120) AS \"host\", left(\"ident\"::text, 120) AS \"ident\", left(\"label\"::text, 120) AS \"label\", left(\"fingerprint\"::text, 120) AS \"fingerprint\", \"sender_bound\", left(\"detail\"::text, 120) AS \"detail\", left(\"invited_by\"::text, 120) AS \"invited_by\" FROM \"threshold_ledger\" LIMIT 20",
+       "refId": "A"
+      }
+     ],
+     "title": "threshold_ledger \u2014 latest rows",
+     "type": "table"
+    },
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "fieldConfig": {
+      "defaults": {},
+      "overrides": []
+     },
+     "gridPos": {
+      "h": 5,
+      "w": 6,
+      "x": 0,
+      "y": 270
+     },
      "id": 218,
+     "options": {},
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "nova-ops-pg"
+       },
+       "editorMode": "code",
+       "format": "table",
+       "rawQuery": true,
+       "rawSql": "SELECT count(*) FROM \"threshold_ledger\"",
+       "refId": "A"
+      }
+     ],
+     "title": "threshold_ledger \u2014 total rows",
+     "type": "stat"
+    }
+   ],
+   "title": "threshold_ledger (no time column)",
+   "type": "row"
+  },
+  {
+   "collapsed": true,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 262
+   },
+   "id": 219,
+   "panels": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "fieldConfig": {
+      "defaults": {},
+      "overrides": []
+     },
+     "gridPos": {
+      "h": 8,
+      "w": 24,
+      "x": 0,
+      "y": 263
+     },
+     "id": 220,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -7084,7 +7407,7 @@
        "refId": "A"
       }
      ],
-     "title": "ae35_events — latest rows",
+     "title": "ae35_events \u2014 latest rows",
      "type": "table"
     },
     {
@@ -7100,9 +7423,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 269
+      "y": 271
      },
-     "id": 219,
+     "id": 221,
      "options": {},
      "targets": [
       {
@@ -7117,7 +7440,7 @@
        "refId": "A"
       }
      ],
-     "title": "ae35_events — new rows (24h)",
+     "title": "ae35_events \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -7133,9 +7456,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 269
+      "y": 271
      },
-     "id": 220,
+     "id": 222,
      "options": {},
      "targets": [
       {
@@ -7150,7 +7473,7 @@
        "refId": "A"
       }
      ],
-     "title": "ae35_events — rows per hour",
+     "title": "ae35_events \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -7163,9 +7486,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 261
+    "y": 263
    },
-   "id": 221,
+   "id": 223,
    "panels": [
     {
      "datasource": {
@@ -7180,9 +7503,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 262
+      "y": 264
      },
-     "id": 222,
+     "id": 224,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -7200,7 +7523,7 @@
        "refId": "A"
       }
      ],
-     "title": "peaslee_chain — latest rows",
+     "title": "peaslee_chain \u2014 latest rows",
      "type": "table"
     },
     {
@@ -7216,9 +7539,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 270
+      "y": 272
      },
-     "id": 223,
+     "id": 225,
      "options": {},
      "targets": [
       {
@@ -7233,7 +7556,7 @@
        "refId": "A"
       }
      ],
-     "title": "peaslee_chain — new rows (24h)",
+     "title": "peaslee_chain \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -7249,9 +7572,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 270
+      "y": 272
      },
-     "id": 224,
+     "id": 226,
      "options": {},
      "targets": [
       {
@@ -7266,7 +7589,7 @@
        "refId": "A"
       }
      ],
-     "title": "peaslee_chain — rows per hour",
+     "title": "peaslee_chain \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -7279,9 +7602,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 262
+    "y": 264
    },
-   "id": 225,
+   "id": 227,
    "panels": [
     {
      "datasource": {
@@ -7296,9 +7619,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 263
+      "y": 265
      },
-     "id": 226,
+     "id": 228,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -7316,7 +7639,7 @@
        "refId": "A"
       }
      ],
-     "title": "peaslee_roots — latest rows",
+     "title": "peaslee_roots \u2014 latest rows",
      "type": "table"
     },
     {
@@ -7332,9 +7655,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 271
+      "y": 273
      },
-     "id": 227,
+     "id": 229,
      "options": {},
      "targets": [
       {
@@ -7349,7 +7672,7 @@
        "refId": "A"
       }
      ],
-     "title": "peaslee_roots — new rows (24h)",
+     "title": "peaslee_roots \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -7365,9 +7688,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 271
+      "y": 273
      },
-     "id": 228,
+     "id": 230,
      "options": {},
      "targets": [
       {
@@ -7382,7 +7705,7 @@
        "refId": "A"
       }
      ],
-     "title": "peaslee_roots — rows per hour",
+     "title": "peaslee_roots \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -7395,9 +7718,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 263
+    "y": 265
    },
-   "id": 229,
+   "id": 231,
    "panels": [
     {
      "datasource": {
@@ -7412,9 +7735,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 264
+      "y": 266
      },
-     "id": 230,
+     "id": 232,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -7432,7 +7755,7 @@
        "refId": "A"
       }
      ],
-     "title": "usher_fissure — latest rows",
+     "title": "usher_fissure \u2014 latest rows",
      "type": "table"
     },
     {
@@ -7448,9 +7771,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 272
+      "y": 274
      },
-     "id": 231,
+     "id": 233,
      "options": {},
      "targets": [
       {
@@ -7465,7 +7788,7 @@
        "refId": "A"
       }
      ],
-     "title": "usher_fissure — new rows (24h)",
+     "title": "usher_fissure \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -7481,9 +7804,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 272
+      "y": 274
      },
-     "id": 232,
+     "id": 234,
      "options": {},
      "targets": [
       {
@@ -7498,7 +7821,7 @@
        "refId": "A"
       }
      ],
-     "title": "usher_fissure — rows per hour",
+     "title": "usher_fissure \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -7511,9 +7834,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 264
+    "y": 266
    },
-   "id": 233,
+   "id": 235,
    "panels": [
     {
      "datasource": {
@@ -7528,9 +7851,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 265
+      "y": 267
      },
-     "id": 234,
+     "id": 236,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -7548,7 +7871,7 @@
        "refId": "A"
       }
      ],
-     "title": "watch_turnover — latest rows",
+     "title": "watch_turnover \u2014 latest rows",
      "type": "table"
     },
     {
@@ -7564,9 +7887,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 273
+      "y": 275
      },
-     "id": 235,
+     "id": 237,
      "options": {},
      "targets": [
       {
@@ -7581,7 +7904,7 @@
        "refId": "A"
       }
      ],
-     "title": "watch_turnover — new rows (24h)",
+     "title": "watch_turnover \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -7597,9 +7920,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 273
+      "y": 275
      },
-     "id": 236,
+     "id": 238,
      "options": {},
      "targets": [
       {
@@ -7614,7 +7937,7 @@
        "refId": "A"
       }
      ],
-     "title": "watch_turnover — rows per hour",
+     "title": "watch_turnover \u2014 rows per hour",
      "type": "timeseries"
     }
    ],
@@ -7627,9 +7950,9 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 265
+    "y": 267
    },
-   "id": 237,
+   "id": 239,
    "panels": [
     {
      "datasource": {
@@ -7644,9 +7967,9 @@
       "h": 8,
       "w": 24,
       "x": 0,
-      "y": 266
+      "y": 268
      },
-     "id": 238,
+     "id": 240,
      "options": {
       "cellHeight": "sm",
       "showHeader": true
@@ -7664,7 +7987,7 @@
        "refId": "A"
       }
      ],
-     "title": "hotwash — latest rows",
+     "title": "hotwash \u2014 latest rows",
      "type": "table"
     },
     {
@@ -7680,9 +8003,9 @@
       "h": 5,
       "w": 6,
       "x": 0,
-      "y": 274
+      "y": 276
      },
-     "id": 239,
+     "id": 241,
      "options": {},
      "targets": [
       {
@@ -7697,7 +8020,7 @@
        "refId": "A"
       }
      ],
-     "title": "hotwash — new rows (24h)",
+     "title": "hotwash \u2014 new rows (24h)",
      "type": "stat"
     },
     {
@@ -7713,9 +8036,9 @@
       "h": 5,
       "w": 18,
       "x": 6,
-      "y": 274
+      "y": 276
      },
-     "id": 240,
+     "id": 242,
      "options": {},
      "targets": [
       {
@@ -7730,7 +8053,7 @@
        "refId": "A"
       }
      ],
-     "title": "hotwash — rows per hour",
+     "title": "hotwash \u2014 rows per hour",
      "type": "timeseries"
     }
    ],

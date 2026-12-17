@@ -139,11 +139,10 @@
    "options": {
     "legend": {
      "calcs": [
-      "last",
-      "max"
+      "last"
      ],
      "displayMode": "table",
-     "placement": "right",
+     "placement": "bottom",
      "showLegend": true
     },
     "tooltip": {
@@ -349,9 +348,10 @@
     "defaults": {
      "custom": {
       "drawStyle": "line",
-      "fillOpacity": 10,
-      "lineWidth": 2,
-      "showPoints": "never"
+      "fillOpacity": 0,
+      "lineWidth": 1,
+      "showPoints": "always",
+      "pointSize": 7
      },
      "unit": "short"
     },
@@ -388,7 +388,8 @@
     }
    ],
    "title": "Self-authored tests \u2014 her own measures over time",
-   "type": "timeseries"
+   "type": "timeseries",
+   "description": "Each dot is one run of a test Nova wrote for herself (most run weekly; 'Pursuit Per Day' and 'Unclaimed Fizzle' run daily)."
   },
   {
    "datasource": {
@@ -555,8 +556,25 @@
      "color": {
       "mode": "thresholds"
      },
-     "decimals": 0,
-     "unit": "none"
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "calm": {
+         "color": "green",
+         "index": 0
+        },
+        "busy": {
+         "color": "orange",
+         "index": 1
+        },
+        "empty": {
+         "color": "blue",
+         "index": 2
+        }
+       }
+      }
+     ]
     },
     "overrides": []
    },
@@ -569,11 +587,12 @@
    "id": 15,
    "options": {
     "colorMode": "value",
-    "graphMode": "area",
+    "graphMode": "none",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
      ],
+     "fields": "/.*/",
      "values": false
     },
     "textMode": "auto"
@@ -666,12 +685,29 @@
       "mode": "thresholds"
      },
      "decimals": 1,
-     "unit": "percent"
+     "unit": "percent",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 5
+       },
+       {
+        "color": "red",
+        "value": 20
+       }
+      ]
+     }
     },
     "overrides": []
    },
    "gridPos": {
-    "h": 4,
+    "h": 8,
     "w": 6,
     "x": 12,
     "y": 37
@@ -679,7 +715,7 @@
    "id": 18,
    "options": {
     "colorMode": "value",
-    "graphMode": "area",
+    "graphMode": "none",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
@@ -707,7 +743,8 @@
    "fieldConfig": {
     "defaults": {
      "color": {
-      "mode": "thresholds"
+      "mode": "fixed",
+      "fixedColor": "blue"
      },
      "decimals": 0,
      "unit": "short"
@@ -715,7 +752,7 @@
     "overrides": []
    },
    "gridPos": {
-    "h": 4,
+    "h": 8,
     "w": 6,
     "x": 18,
     "y": 37
@@ -723,7 +760,7 @@
    "id": 19,
    "options": {
     "colorMode": "value",
-    "graphMode": "area",
+    "graphMode": "none",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
@@ -742,52 +779,6 @@
    ],
    "title": "Alerts triaged (last 24h)",
    "type": "stat"
-  },
-  {
-   "datasource": {
-    "type": "grafana-postgresql-datasource",
-    "uid": "nova-ops-pg"
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "short"
-    },
-    "overrides": []
-   },
-   "gridPos": {
-    "h": 4,
-    "w": 12,
-    "x": 12,
-    "y": 41
-   },
-   "id": 20,
-   "options": {
-    "legend": {
-     "displayMode": "table",
-     "placement": "right",
-     "showLegend": true,
-     "values": [
-      "value"
-     ]
-    },
-    "pieType": "donut",
-    "reduceOptions": {
-     "calcs": [
-      "lastNotNull"
-     ],
-     "values": true
-    }
-   },
-   "targets": [
-    {
-     "format": "table",
-     "rawQuery": true,
-     "rawSql": "SELECT status AS metric, count(*) AS value FROM coagency_proposals GROUP BY status ORDER BY 2 DESC",
-     "refId": "A"
-    }
-   ],
-   "title": "Co-agency proposals by status",
-   "type": "piechart"
   },
   {
    "collapsed": false,
@@ -868,7 +859,8 @@
        "mode": "normal"
       }
      },
-     "unit": "short"
+     "unit": "short",
+     "decimals": 0
     },
     "overrides": []
    },
@@ -882,11 +874,10 @@
    "options": {
     "legend": {
      "calcs": [
-      "last",
-      "max"
+      "sum"
      ],
      "displayMode": "table",
-     "placement": "right",
+     "placement": "bottom",
      "showLegend": true
     },
     "tooltip": {
@@ -902,8 +893,11 @@
      "refId": "A"
     }
    ],
-   "title": "Autonomy actions per day (by outcome)",
-   "type": "timeseries"
+   "title": "Autonomy actions per day (90 days)",
+   "type": "timeseries",
+   "description": "The autonomy ledger is sparse by design: 36 actions since September, the latest on 2026-12-04. Always shows 90 days.",
+   "timeFrom": "90d",
+   "hideTimeOverride": true
   },
   {
    "datasource": {

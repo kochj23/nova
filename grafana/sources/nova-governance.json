@@ -57,7 +57,7 @@
    "id": 2,
    "options": {
     "colorMode": "value",
-    "graphMode": "area",
+    "graphMode": "none",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
@@ -248,7 +248,7 @@
    "id": 6,
    "options": {
     "colorMode": "value",
-    "graphMode": "area",
+    "graphMode": "none",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
@@ -380,52 +380,6 @@
    },
    "fieldConfig": {
     "defaults": {
-     "unit": "short"
-    },
-    "overrides": []
-   },
-   "gridPos": {
-    "h": 8,
-    "w": 8,
-    "x": 0,
-    "y": 26
-   },
-   "id": 10,
-   "options": {
-    "legend": {
-     "displayMode": "table",
-     "placement": "right",
-     "showLegend": true,
-     "values": [
-      "value"
-     ]
-    },
-    "pieType": "donut",
-    "reduceOptions": {
-     "calcs": [
-      "lastNotNull"
-     ],
-     "values": true
-    }
-   },
-   "targets": [
-    {
-     "format": "table",
-     "rawQuery": true,
-     "rawSql": "SELECT status AS metric, count(*) AS value FROM feature_wishes GROUP BY status ORDER BY 2 DESC",
-     "refId": "A"
-    }
-   ],
-   "title": "Feature wishes by status",
-   "type": "piechart"
-  },
-  {
-   "datasource": {
-    "type": "grafana-postgresql-datasource",
-    "uid": "nova-ops-pg"
-   },
-   "fieldConfig": {
-    "defaults": {
      "custom": {
       "align": "auto",
       "cellOptions": {
@@ -437,9 +391,9 @@
    },
    "gridPos": {
     "h": 8,
-    "w": 16,
-    "x": 8,
-    "y": 26
+    "w": 24,
+    "x": 0,
+    "y": 34
    },
    "id": 11,
    "options": {
@@ -483,8 +437,7 @@
         "value": null
        }
       ]
-     },
-     "unit": "none"
+     }
     },
     "overrides": []
    },
@@ -492,7 +445,7 @@
     "h": 8,
     "w": 8,
     "x": 0,
-    "y": 34
+    "y": 26
    },
    "id": 12,
    "options": {
@@ -502,6 +455,7 @@
      "calcs": [
       "lastNotNull"
      ],
+     "fields": "/.*/",
      "values": false
     },
     "textMode": "auto"
@@ -515,7 +469,8 @@
     }
    ],
    "title": "Approved direction",
-   "type": "stat"
+   "type": "stat",
+   "description": "The most recently approved 'becoming' direction (approved 2026-10-12). Newer proposals are in the table."
   },
   {
    "datasource": {
@@ -537,7 +492,7 @@
     "h": 8,
     "w": 16,
     "x": 8,
-    "y": 34
+    "y": 26
    },
    "id": 13,
    "options": {
