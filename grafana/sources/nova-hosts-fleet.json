@@ -166,7 +166,7 @@
     "showUnfilled": true,
     "valueMode": "color",
     "namePlacement": "left",
-    "minVizHeight": 8,
+    "minVizHeight": 12,
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
@@ -176,7 +176,12 @@
      "limit": 20
     },
     "minVizWidth": 8,
-    "sizing": "auto"
+    "sizing": "manual",
+    "maxVizHeight": 15,
+    "text": {
+     "titleSize": 11,
+     "valueSize": 13
+    }
    },
    "targets": [
     {
@@ -237,7 +242,7 @@
     "showUnfilled": true,
     "valueMode": "color",
     "namePlacement": "left",
-    "minVizHeight": 8,
+    "minVizHeight": 12,
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
@@ -247,7 +252,12 @@
      "limit": 20
     },
     "minVizWidth": 8,
-    "sizing": "auto"
+    "sizing": "manual",
+    "maxVizHeight": 15,
+    "text": {
+     "titleSize": 11,
+     "valueSize": 13
+    }
    },
    "targets": [
     {
