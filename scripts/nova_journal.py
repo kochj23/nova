@@ -529,6 +529,10 @@ def call_openrouter(system: str, user: str, model: str = "anthropic/claude-haiku
         log(f"Claude Code call failed ({cli_model}): {e}")
         _llm_failed(e)
         return None
+    try:
+        from nova_claude_code import CLAUDE_CWD as _claude_cwd
+    except ImportError:
+        _claude_cwd = None
     _attempts = 3
     for _attempt in range(1, _attempts + 1):
         proc = None
@@ -536,7 +540,8 @@ def call_openrouter(system: str, user: str, model: str = "anthropic/claude-haiku
             proc = subprocess.Popen(
                 [claude_bin, "-p", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--model", cli_model, "--system-prompt", system],  # ponytail: text-gen only, no tools (2026-11-12: haiku grepped 28k transcripts)
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                text=True, start_new_session=True, env=_env)
+                text=True, start_new_session=True, env=_env,
+                cwd=_claude_cwd)   # never the NAS cwd: see nova_claude_code.CLAUDE_CWD
             try:
                 out, err = proc.communicate(input=user, timeout=timeout)
             except subprocess.TimeoutExpired:

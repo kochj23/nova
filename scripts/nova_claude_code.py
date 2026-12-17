@@ -15,7 +15,8 @@ CLI/auth hiccup can never silently break a generation.
 DO NOT use for high-volume/agentic workloads (Strix, per-item loops): that risks the
 Max plan's rate limits and is off-label for bulk automation.
 """
-import subprocess, os, sys, shutil
+import subprocess
+import tempfile, os, sys, shutil
 
 # Where `claude` lives across the fleet. launchd / systemd / scheduler children often run with a
 # minimal PATH (the core scheduler: /usr/local/bin:/usr/bin:/bin), so a bare "claude" argv fails
@@ -105,6 +106,12 @@ def claude_oauth_token() -> str | None:
     return None
 
 
+# claude refuses to start when it cannot see its working directory ("The current directory no
+# longer exists"). The scheduler's cwd is the scripts folder on the NAS, which the CLI intermittently
+# cannot see on macOS; that failed ~40 calls on 2026-12-16 alone. Text generation needs no project
+# directory, so always start it somewhere local.
+CLAUDE_CWD = tempfile.gettempdir()
+
 AUTH_FAILURES = ("Failed to authenticate", "OAuth token revoked", "Not logged in",
                  "Invalid API key", "Please run /login")
 
@@ -138,12 +145,12 @@ def claude_generate(user: str, system: str | None = None,
     # launchd-safe HOME + long-lived OAuth token so auth survives the nightly file-cred expiry.
     env = claude_env()
     r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout,
-                       env=env)
+                       env=env, cwd=CLAUDE_CWD)
     if r.returncode != 0 and is_auth_failure(r.stdout, r.stderr) and env.pop("CLAUDE_CODE_OAUTH_TOKEN", None):
         # The long-lived token overrides the file credential, so a revoked one (2026-12-11)
         # blocks a perfectly good synced login. Retry once on the file credential alone.
         r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout,
-                           env=env)
+                           env=env, cwd=CLAUDE_CWD)
     out = (r.stdout or "").strip()
     # claude prints auth errors on STDOUT with a non-zero exit: never hand that back as prose.
     if r.returncode != 0 or not out:

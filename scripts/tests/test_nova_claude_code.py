@@ -291,6 +291,19 @@ class TestAuthFallback(unittest.TestCase):
             self._run([bad, bad])
         self.assertIn("revoked", str(cm.exception))
 
+    def test_claude_never_starts_in_the_callers_cwd(self):
+        seen = {}
+
+        def fake(cmd, **kw):
+            seen.update(kw)
+            return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
+        with patch.object(cc, "resolve_claude_bin", return_value="claude"), \
+                patch.object(cc, "claude_oauth_token", return_value=None), \
+                patch.object(cc.subprocess, "run", side_effect=fake):
+            cc.claude_generate("hi")
+        self.assertEqual(seen["cwd"], cc.CLAUDE_CWD)
+        self.assertTrue(os.path.isdir(cc.CLAUDE_CWD))
+
     def test_non_auth_failure_is_not_retried(self):
         bad = types.SimpleNamespace(returncode=1, stdout="", stderr="ENOENT")
         with self.assertRaises(RuntimeError):
