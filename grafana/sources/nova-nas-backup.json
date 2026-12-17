@@ -81,7 +81,7 @@
      },
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, rc FROM telemetry.backup_runs ORDER BY ts DESC LIMIT 1;",
+     "rawSql": "SELECT ts AS time, rc FROM telemetry.backup_runs WHERE job LIKE 'pg-dump%' ORDER BY ts DESC LIMIT 1",
      "refId": "A"
     }
    ],
@@ -147,7 +147,7 @@
      },
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT EXTRACT(EPOCH FROM (now() - max(ts))) / 3600.0 AS \"Hours\" FROM telemetry.backup_runs WHERE rc = 0;",
+     "rawSql": "SELECT EXTRACT(EPOCH FROM (now() - max(ts))) / 3600.0 AS \"Hours\" FROM telemetry.backup_runs WHERE job LIKE 'pg-dump%' AND rc = 0",
      "refId": "A"
     }
    ],
@@ -209,7 +209,7 @@
      },
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, errors FROM telemetry.backup_runs ORDER BY ts DESC LIMIT 1;",
+     "rawSql": "SELECT ts AS time, errors FROM telemetry.backup_runs WHERE job LIKE 'pg-dump%' ORDER BY ts DESC LIMIT 1",
      "refId": "A"
     }
    ],
@@ -256,7 +256,7 @@
      },
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, files AS \"Files\", job AS metric FROM telemetry.backup_runs WHERE $__timeFilter(ts) ORDER BY ts;",
+     "rawSql": "SELECT ts AS time, files AS \"Files\", job AS metric FROM telemetry.backup_runs WHERE job LIKE 'pg-dump%' AND $__timeFilter(ts) ORDER BY ts",
      "refId": "A"
     }
    ],
@@ -303,7 +303,7 @@
      },
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, bytes AS \"Bytes\", job AS metric FROM telemetry.backup_runs WHERE $__timeFilter(ts) ORDER BY ts;",
+     "rawSql": "SELECT ts AS time, bytes AS \"Bytes\", job AS metric FROM telemetry.backup_runs WHERE job LIKE 'pg-dump%' AND $__timeFilter(ts) ORDER BY ts",
      "refId": "A"
     }
    ],
@@ -350,7 +350,7 @@
      },
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, elapsed_s AS \"Elapsed (s)\", job AS metric FROM telemetry.backup_runs WHERE $__timeFilter(ts) ORDER BY ts;",
+     "rawSql": "SELECT ts AS time, elapsed_s AS \"Elapsed (s)\", job AS metric FROM telemetry.backup_runs WHERE job LIKE 'pg-dump%' AND $__timeFilter(ts) ORDER BY ts",
      "refId": "A"
     }
    ],
@@ -392,7 +392,7 @@
       "lastNotNull"
      ],
      "fields": "",
-     "values": false
+     "values": true
     }
    },
    "targets": [
@@ -403,7 +403,7 @@
      },
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT CASE WHEN rc = 0 THEN 'OK' ELSE 'Failed' END AS metric, count(*) AS value FROM telemetry.backup_runs WHERE $__timeFilter(ts) GROUP BY 1;",
+     "rawSql": "SELECT CASE WHEN rc = 0 THEN 'OK' ELSE 'Failed' END AS metric, count(*) AS value FROM telemetry.backup_runs WHERE job LIKE 'pg-dump%' AND $__timeFilter(ts) GROUP BY 1",
      "refId": "A"
     }
    ],
@@ -462,7 +462,7 @@
      },
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS \"Time\", job AS \"Job\", rc AS \"RC\", ok AS \"OK\", errors AS \"Errors\", files AS \"Files\", bytes AS \"Bytes\", elapsed_s AS \"Elapsed\" FROM telemetry.backup_runs ORDER BY ts DESC LIMIT 20;",
+     "rawSql": "SELECT ts AS \"Time\", job AS \"Job\", rc AS \"RC\", ok AS \"OK\", errors AS \"Errors\", files AS \"Files\", bytes AS \"Bytes\", elapsed_s AS \"Elapsed\" FROM telemetry.backup_runs WHERE job LIKE 'pg-dump%' ORDER BY ts DESC LIMIT 20",
      "refId": "A"
     }
    ],
@@ -487,7 +487,7 @@
   "to": "now"
  },
  "timezone": "browser",
- "title": "Nova / NAS Backup",
+ "title": "Backups \u2014 nightly database dumps to the NAS (pg_dump)",
  "uid": "nova-nas-backup",
  "_folder": "Nova Starter"
 }

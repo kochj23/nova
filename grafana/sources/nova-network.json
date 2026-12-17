@@ -484,14 +484,15 @@
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "values": true
     }
    },
    "targets": [
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT m.metadata->>'device' AS metric, m.value FROM telemetry.unifi_metrics m JOIN (SELECT metadata->>'device' AS device, max(ts) AS mts FROM telemetry.unifi_metrics WHERE metric='unifi_ap_clients' GROUP BY 1) latest ON latest.device = m.metadata->>'device' AND latest.mts = m.ts WHERE m.metric = 'unifi_ap_clients' ORDER BY m.value DESC",
+     "rawSql": "SELECT DISTINCT ON (metadata->>'device') metadata->>'device' AS metric, value FROM telemetry.unifi_metrics WHERE metric = 'unifi_ap_clients' AND ts > now() - interval '15 minutes' ORDER BY metadata->>'device', ts DESC",
      "refId": "A"
     }
    ],
@@ -576,12 +577,13 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH latest AS (SELECT metric, metadata->>'device' AS device, metadata->>'port_name' AS port_name, (metadata->>'port')::int AS port, value, ts, row_number() OVER (PARTITION BY metric, metadata->>'device', metadata->>'port' ORDER BY ts DESC) rn FROM telemetry.unifi_metrics WHERE metric IN ('unifi_port_rx_errors','unifi_port_tx_errors','unifi_port_rx_dropped','unifi_port_tx_dropped')) SELECT device AS \"Device\", port AS \"Port\", port_name AS \"Port Name\", COALESCE(max(value) FILTER (WHERE metric='unifi_port_rx_errors'),0) AS \"RX Err\", COALESCE(max(value) FILTER (WHERE metric='unifi_port_tx_errors'),0) AS \"TX Err\", COALESCE(max(value) FILTER (WHERE metric='unifi_port_rx_dropped'),0) AS \"RX Drop\", COALESCE(max(value) FILTER (WHERE metric='unifi_port_tx_dropped'),0) AS \"TX Drop\", COALESCE(sum(value),0) AS \"Total Errors\" FROM latest WHERE rn=1 GROUP BY device, port, port_name HAVING COALESCE(sum(value),0) > 0 ORDER BY \"Total Errors\" DESC LIMIT 15",
+     "rawSql": "WITH latest AS (SELECT metric, metadata->>'device' AS device, metadata->>'port_name' AS port_name, (metadata->>'port')::int AS port, value, ts, row_number() OVER (PARTITION BY metric, metadata->>'device', metadata->>'port' ORDER BY ts DESC) rn FROM telemetry.unifi_metrics WHERE metric IN ('unifi_port_rx_errors','unifi_port_tx_errors','unifi_port_rx_dropped','unifi_port_tx_dropped') AND ts > now() - interval '15 minutes') SELECT device AS \"Device\", port AS \"Port\", port_name AS \"Port Name\", COALESCE(max(value) FILTER (WHERE metric='unifi_port_rx_errors'),0) AS \"RX Err\", COALESCE(max(value) FILTER (WHERE metric='unifi_port_tx_errors'),0) AS \"TX Err\", COALESCE(max(value) FILTER (WHERE metric='unifi_port_rx_dropped'),0) AS \"RX Drop\", COALESCE(max(value) FILTER (WHERE metric='unifi_port_tx_dropped'),0) AS \"TX Drop\", COALESCE(sum(value),0) AS \"Total Errors\" FROM latest WHERE rn=1 GROUP BY device, port, port_name HAVING COALESCE(sum(value),0) > 0 ORDER BY \"Total Errors\" DESC LIMIT 15",
      "refId": "A"
     }
    ],
    "title": "Switch Port Errors (Top Offenders)",
-   "type": "table"
+   "type": "table",
+   "description": "Cumulative error / drop counters per switch port, latest sample (last 15 minutes)."
   },
   {
    "datasource": {
@@ -637,11 +639,11 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH latest AS (SELECT source, component_id, component_name, used_pct, row_number() OVER (PARTITION BY source, component_id ORDER BY ts DESC) rn FROM telemetry.storage_metrics WHERE used_pct IS NOT NULL AND component_type IN ('volume','system','share')) SELECT source || ' / ' || component_name AS metric, used_pct AS value FROM latest WHERE rn=1 ORDER BY 1",
+     "rawSql": "SELECT DISTINCT ON (source, component_id) 'UNAS Pro / ' || component_id AS metric, used_pct AS value FROM telemetry.storage_metrics WHERE host='192.168.1.69' AND component_type='volume' AND used_pct IS NOT NULL AND ts > now() - interval '1 hour' ORDER BY source, component_id, ts DESC",
      "refId": "A"
     }
    ],
-   "title": "Storage Volume Used %",
+   "title": "Storage Volume Used % (UNAS Pro)",
    "type": "gauge"
   },
   {
@@ -690,18 +692,19 @@
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "values": true
     }
    },
    "targets": [
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH latest AS (SELECT source, component_id, component_name, temp_c, row_number() OVER (PARTITION BY source, component_id ORDER BY ts DESC) rn FROM telemetry.storage_metrics WHERE temp_c IS NOT NULL AND component_type='disk') SELECT component_id || ' (' || component_name || ')' AS metric, temp_c AS value FROM latest WHERE rn=1 ORDER BY temp_c DESC",
+     "rawSql": "SELECT DISTINCT ON (component_id) component_id || ' (' || component_name || ')' AS metric, temp_c AS value FROM telemetry.storage_metrics WHERE host='192.168.1.69' AND component_type='disk' AND temp_c IS NOT NULL AND ts > now() - interval '1 hour' ORDER BY component_id, ts DESC",
      "refId": "A"
     }
    ],
-   "title": "Disk Temperatures (Synology)",
+   "title": "Disk Temperatures (UNAS Pro, latest)",
    "type": "bargauge"
   },
   {
@@ -764,11 +767,11 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH latest AS (SELECT source, component_id, component_name, smart_status, temp_c, row_number() OVER (PARTITION BY source, component_id ORDER BY ts DESC) rn FROM telemetry.storage_metrics WHERE component_type='disk') SELECT component_id AS \"Disk\", component_name AS \"Model\", smart_status AS \"SMART\", temp_c AS \"Temp C\" FROM latest WHERE rn=1 ORDER BY (smart_status='normal'), component_id",
+     "rawSql": "SELECT DISTINCT ON (component_id) component_id AS \"Disk\", component_name AS \"Model\", smart_status AS \"SMART\", temp_c AS \"Temp C\" FROM telemetry.storage_metrics WHERE host='192.168.1.69' AND component_type='disk' AND ts > now() - interval '1 hour' ORDER BY component_id, ts DESC",
      "refId": "A"
     }
    ],
-   "title": "Disk SMART Status",
+   "title": "Disk SMART Status (UNAS Pro)",
    "type": "table"
   }
  ],

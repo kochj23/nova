@@ -204,12 +204,13 @@
      },
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT timestamp AS time, device_name || ' system' AS metric, metric_value AS value FROM snmp_metrics WHERE metric_name = 'sys_temp' AND $__timeFilter(timestamp) ORDER BY timestamp",
+     "rawSql": "SELECT ts AS time, (metadata->>'device') || ' ' || (metadata->>'sensor') AS metric, value FROM telemetry.unifi_metrics WHERE metric = 'unifi_device_temp_c' AND $__timeFilter(ts) ORDER BY ts",
      "refId": "A"
     }
    ],
-   "title": "Temperatures (Synology system + UDM)",
-   "type": "timeseries"
+   "title": "Temperatures (UDM Pro + switches)",
+   "type": "timeseries",
+   "description": "Board / CPU temperatures the UniFi controller reports for the gateway and the switches that have a sensor. Collected since 2026-12-17."
   },
   {
    "datasource": {

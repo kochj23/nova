@@ -197,7 +197,9 @@
     }
    ],
    "title": "Reclaim over time (GB per run)",
-   "type": "timeseries"
+   "type": "timeseries",
+   "timeFrom": "90d",
+   "description": "One point per weekly propose run (Monday). The run was missed 2026-12-07 and 12-14."
   },
   {
    "datasource": {

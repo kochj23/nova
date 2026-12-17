@@ -189,7 +189,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT count(DISTINCT client_mac) AS active_clients FROM telemetry.network WHERE ts >= now() - interval '5 minutes'",
+     "rawSql": "SELECT count(DISTINCT client_mac) AS active_clients FROM telemetry.network WHERE ts >= now() - interval '10 minutes'",
      "refId": "A"
     }
    ],
@@ -284,8 +284,9 @@
      "refId": "B"
     }
    ],
-   "title": "WAN throughput (Mbps)",
-   "type": "timeseries"
+   "title": "WAN throughput (Mbps, hourly timed transfer)",
+   "type": "timeseries",
+   "description": "Hourly timed 10 MB download and upload against a public speed endpoint. A short transfer under-reads a fast line; the gateway's own speedtest is in 'Latest Speedtest' above. Upload has been measured since 2026-12-17."
   },
   {
    "datasource": {
@@ -347,12 +348,13 @@
       "uid": "nova-ops-pg"
      },
      "format": "time_series",
-     "rawSql": "SELECT ts AS time, signal_dbm AS value, client_name AS metric FROM telemetry.network WHERE is_wired = false AND signal_dbm IS NOT NULL AND $__timeFilter(ts) ORDER BY ts",
+     "rawSql": "SELECT $__timeGroup(ts, $__interval) AS time, ap_name AS metric, avg(signal_dbm) AS value FROM telemetry.network WHERE is_wired = false AND signal_dbm IS NOT NULL AND ap_name IS NOT NULL AND $__timeFilter(ts) GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "WiFi signal (dBm) by client",
-   "type": "timeseries"
+   "title": "WiFi signal (dBm) \u2014 average per access point",
+   "type": "timeseries",
+   "description": "Average client signal strength per access point (closer to 0 is stronger)."
   },
   {
    "datasource": {
@@ -377,7 +379,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT ap_name, count(DISTINCT client_mac) AS clients FROM telemetry.network WHERE ts >= now() - interval '5 minutes' GROUP BY ap_name ORDER BY clients DESC",
+     "rawSql": "SELECT ap_name, count(DISTINCT client_mac) AS clients FROM telemetry.network WHERE ts >= now() - interval '10 minutes' GROUP BY ap_name ORDER BY clients DESC",
      "refId": "A"
     }
    ],

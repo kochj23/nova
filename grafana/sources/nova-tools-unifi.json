@@ -74,7 +74,12 @@
     "uid": "nova-ops-pg"
    },
    "fieldConfig": {
-    "defaults": {},
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     }
+    },
     "overrides": []
    },
    "gridPos": {
@@ -107,7 +112,12 @@
     "uid": "nova-ops-pg"
    },
    "fieldConfig": {
-    "defaults": {},
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     }
+    },
     "overrides": []
    },
    "gridPos": {
@@ -206,7 +216,16 @@
     "uid": "nova-ops-pg"
    },
    "fieldConfig": {
-    "defaults": {},
+    "defaults": {
+     "custom": {
+      "drawStyle": "bars",
+      "fillOpacity": 70,
+      "stacking": {
+       "mode": "normal",
+       "group": "A"
+      }
+     }
+    },
     "overrides": []
    },
    "gridPos": {
@@ -403,12 +422,13 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT t.label, t.mac, s.online, s.ap, s.essid, s.signal, s.ip, s.last_seen FROM unifi_tracked_devices t LEFT JOIN unifi_client_state s USING (mac) ORDER BY t.label",
+     "rawSql": "SELECT t.label, t.mac, s.online, s.ap, s.essid, s.signal, s.ip, s.last_seen FROM unifi_tracked_devices t LEFT JOIN unifi_client_state s USING (mac) UNION ALL SELECT '(none)', NULL, NULL, NULL, NULL, NULL, NULL, NULL WHERE NOT EXISTS (SELECT 1 FROM unifi_tracked_devices) ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "Wi-Fi Stalker \u2014 tracked devices",
-   "type": "table"
+   "title": "Wi-Fi Stalker \u2014 watch list (opt-in, currently empty)",
+   "type": "table",
+   "description": "Devices on the Stalker watch list (nova_unifi_toolkit.py track add). The list is opt-in and currently empty; every client's movement is still recorded in the panel to the right."
   },
   {
    "datasource": {

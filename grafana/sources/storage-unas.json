@@ -304,7 +304,7 @@
      "format": "time_series",
      "rawQuery": true,
      "rawSql": "SELECT t.timestamp AS time, 'RAM used' AS metric, CASE WHEN tot.metric_value>0 THEN 100.0*(tot.metric_value-t.metric_value)/tot.metric_value ELSE 0 END AS value FROM snmp_metrics t JOIN snmp_metrics tot ON tot.timestamp=t.timestamp AND tot.device_name=t.device_name AND tot.metric_name='mem_total_real' WHERE t.device_name='unas-pro' AND t.metric_name='mem_avail_real' AND $__timeFilter(t.timestamp) ORDER BY t.timestamp",
-     "refId": "A"
+     "refId": "B"
     }
    ],
    "title": "CPU & Memory %",

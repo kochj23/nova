@@ -28,7 +28,7 @@
     "includeAll": true,
     "multi": true,
     "name": "device",
-    "query": "SELECT DISTINCT device_name FROM snmp_metrics WHERE metric_name LIKE 'if_hc_in_octets.%' ORDER BY 1",
+    "query": "SELECT DISTINCT device_name FROM snmp_metrics WHERE metric_name LIKE 'if_hc_in_octets.%' AND timestamp > now() - interval '1 hour' ORDER BY 1",
     "refresh": 2,
     "type": "query"
    }
@@ -529,14 +529,15 @@
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "values": true
     }
    },
    "targets": [
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT m.metadata->>'device' AS metric, m.value FROM telemetry.unifi_metrics m JOIN (SELECT metadata->>'device' AS device, max(ts) AS mts FROM telemetry.unifi_metrics WHERE metric='unifi_ap_clients' GROUP BY 1) latest ON latest.device = m.metadata->>'device' AND latest.mts = m.ts WHERE m.metric = 'unifi_ap_clients' ORDER BY m.value DESC",
+     "rawSql": "SELECT DISTINCT ON (metadata->>'device') metadata->>'device' AS metric, value FROM telemetry.unifi_metrics WHERE metric = 'unifi_ap_clients' AND ts > now() - interval '15 minutes' ORDER BY metadata->>'device', ts DESC",
      "refId": "A"
     }
    ],
@@ -621,12 +622,13 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH latest AS (SELECT metric, metadata->>'device' AS device, metadata->>'port_name' AS port_name, (metadata->>'port')::int AS port, value, ts, row_number() OVER (PARTITION BY metric, metadata->>'device', metadata->>'port' ORDER BY ts DESC) rn FROM telemetry.unifi_metrics WHERE metric IN ('unifi_port_rx_errors','unifi_port_tx_errors','unifi_port_rx_dropped','unifi_port_tx_dropped')) SELECT device AS \"Device\", port AS \"Port\", port_name AS \"Port Name\", COALESCE(max(value) FILTER (WHERE metric='unifi_port_rx_errors'),0) AS \"RX Err\", COALESCE(max(value) FILTER (WHERE metric='unifi_port_tx_errors'),0) AS \"TX Err\", COALESCE(max(value) FILTER (WHERE metric='unifi_port_rx_dropped'),0) AS \"RX Drop\", COALESCE(max(value) FILTER (WHERE metric='unifi_port_tx_dropped'),0) AS \"TX Drop\", COALESCE(sum(value),0) AS \"Total Errors\" FROM latest WHERE rn=1 GROUP BY device, port, port_name HAVING COALESCE(sum(value),0) > 0 ORDER BY \"Total Errors\" DESC LIMIT 15",
+     "rawSql": "WITH latest AS (SELECT metric, metadata->>'device' AS device, metadata->>'port_name' AS port_name, (metadata->>'port')::int AS port, value, ts, row_number() OVER (PARTITION BY metric, metadata->>'device', metadata->>'port' ORDER BY ts DESC) rn FROM telemetry.unifi_metrics WHERE metric IN ('unifi_port_rx_errors','unifi_port_tx_errors','unifi_port_rx_dropped','unifi_port_tx_dropped') AND ts > now() - interval '15 minutes') SELECT device AS \"Device\", port AS \"Port\", port_name AS \"Port Name\", COALESCE(max(value) FILTER (WHERE metric='unifi_port_rx_errors'),0) AS \"RX Err\", COALESCE(max(value) FILTER (WHERE metric='unifi_port_tx_errors'),0) AS \"TX Err\", COALESCE(max(value) FILTER (WHERE metric='unifi_port_rx_dropped'),0) AS \"RX Drop\", COALESCE(max(value) FILTER (WHERE metric='unifi_port_tx_dropped'),0) AS \"TX Drop\", COALESCE(sum(value),0) AS \"Total Errors\" FROM latest WHERE rn=1 GROUP BY device, port, port_name HAVING COALESCE(sum(value),0) > 0 ORDER BY \"Total Errors\" DESC LIMIT 15",
      "refId": "A"
     }
    ],
    "title": "Switch Port Errors (Top Offenders)",
-   "type": "table"
+   "type": "table",
+   "description": "Cumulative error / drop counters per switch port, latest sample (last 15 minutes)."
   },
   {
    "datasource": {
@@ -682,11 +684,11 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH latest AS (SELECT source, component_id, component_name, used_pct, row_number() OVER (PARTITION BY source, component_id ORDER BY ts DESC) rn FROM telemetry.storage_metrics WHERE used_pct IS NOT NULL AND component_type IN ('volume','system','share')) SELECT source || ' / ' || component_name AS metric, used_pct AS value FROM latest WHERE rn=1 ORDER BY 1",
+     "rawSql": "SELECT DISTINCT ON (source, component_id) 'UNAS Pro / ' || component_id AS metric, used_pct AS value FROM telemetry.storage_metrics WHERE host='192.168.1.69' AND component_type='volume' AND used_pct IS NOT NULL AND ts > now() - interval '1 hour' ORDER BY source, component_id, ts DESC",
      "refId": "A"
     }
    ],
-   "title": "Storage Volume Used %",
+   "title": "Storage Volume Used % (UNAS Pro)",
    "type": "gauge"
   },
   {
@@ -735,18 +737,19 @@
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "values": true
     }
    },
    "targets": [
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH latest AS (SELECT source, component_id, component_name, temp_c, row_number() OVER (PARTITION BY source, component_id ORDER BY ts DESC) rn FROM telemetry.storage_metrics WHERE temp_c IS NOT NULL AND component_type='disk') SELECT component_id || ' (' || component_name || ')' AS metric, temp_c AS value FROM latest WHERE rn=1 ORDER BY temp_c DESC",
+     "rawSql": "SELECT DISTINCT ON (component_id) component_id || ' (' || component_name || ')' AS metric, temp_c AS value FROM telemetry.storage_metrics WHERE host='192.168.1.69' AND component_type='disk' AND temp_c IS NOT NULL AND ts > now() - interval '1 hour' ORDER BY component_id, ts DESC",
      "refId": "A"
     }
    ],
-   "title": "Disk Temperatures (Synology)",
+   "title": "Disk Temperatures (UNAS Pro, latest)",
    "type": "bargauge"
   },
   {
@@ -809,11 +812,11 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH latest AS (SELECT source, component_id, component_name, smart_status, temp_c, row_number() OVER (PARTITION BY source, component_id ORDER BY ts DESC) rn FROM telemetry.storage_metrics WHERE component_type='disk') SELECT component_id AS \"Disk\", component_name AS \"Model\", smart_status AS \"SMART\", temp_c AS \"Temp C\" FROM latest WHERE rn=1 ORDER BY (smart_status='normal'), component_id",
+     "rawSql": "SELECT DISTINCT ON (component_id) component_id AS \"Disk\", component_name AS \"Model\", smart_status AS \"SMART\", temp_c AS \"Temp C\" FROM telemetry.storage_metrics WHERE host='192.168.1.69' AND component_type='disk' AND ts > now() - interval '1 hour' ORDER BY component_id, ts DESC",
      "refId": "A"
     }
    ],
-   "title": "Disk SMART Status",
+   "title": "Disk SMART Status (UNAS Pro)",
    "type": "table"
   },
   {
@@ -1018,7 +1021,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT count(DISTINCT client_mac) AS active_clients FROM telemetry.network WHERE ts >= now() - interval '5 minutes'",
+     "rawSql": "SELECT count(DISTINCT client_mac) AS active_clients FROM telemetry.network WHERE ts >= now() - interval '10 minutes'",
      "refId": "A"
     }
    ],
@@ -1113,8 +1116,9 @@
      "refId": "B"
     }
    ],
-   "title": "WAN throughput (Mbps)",
-   "type": "timeseries"
+   "title": "WAN throughput (Mbps, hourly timed transfer)",
+   "type": "timeseries",
+   "description": "Hourly timed 10 MB download and upload against a public speed endpoint. A short transfer under-reads a fast line; the gateway's own speedtest is in 'Latest Speedtest' above. Upload has been measured since 2026-12-17."
   },
   {
    "datasource": {
@@ -1176,12 +1180,13 @@
       "uid": "nova-ops-pg"
      },
      "format": "time_series",
-     "rawSql": "SELECT ts AS time, signal_dbm AS value, client_name AS metric FROM telemetry.network WHERE is_wired = false AND signal_dbm IS NOT NULL AND $__timeFilter(ts) ORDER BY ts",
+     "rawSql": "SELECT $__timeGroup(ts, $__interval) AS time, ap_name AS metric, avg(signal_dbm) AS value FROM telemetry.network WHERE is_wired = false AND signal_dbm IS NOT NULL AND ap_name IS NOT NULL AND $__timeFilter(ts) GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "WiFi signal (dBm) by client",
-   "type": "timeseries"
+   "title": "WiFi signal (dBm) \u2014 average per access point",
+   "type": "timeseries",
+   "description": "Average client signal strength per access point (closer to 0 is stronger)."
   },
   {
    "datasource": {
@@ -1206,7 +1211,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT ap_name, count(DISTINCT client_mac) AS clients FROM telemetry.network WHERE ts >= now() - interval '5 minutes' GROUP BY ap_name ORDER BY clients DESC",
+     "rawSql": "SELECT ap_name, count(DISTINCT client_mac) AS clients FROM telemetry.network WHERE ts >= now() - interval '10 minutes' GROUP BY ap_name ORDER BY clients DESC",
      "refId": "A"
     }
    ],
@@ -1427,12 +1432,13 @@
      },
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT timestamp AS time, device_name || ' system' AS metric, metric_value AS value FROM snmp_metrics WHERE metric_name = 'sys_temp' AND $__timeFilter(timestamp) ORDER BY timestamp",
+     "rawSql": "SELECT ts AS time, (metadata->>'device') || ' ' || (metadata->>'sensor') AS metric, value FROM telemetry.unifi_metrics WHERE metric = 'unifi_device_temp_c' AND $__timeFilter(ts) ORDER BY ts",
      "refId": "A"
     }
    ],
-   "title": "Temperatures (Synology system + UDM)",
-   "type": "timeseries"
+   "title": "Temperatures (UDM Pro + switches)",
+   "type": "timeseries",
+   "description": "Board / CPU temperatures the UniFi controller reports for the gateway and the switches that have a sensor. Collected since 2026-12-17."
   },
   {
    "datasource": {
@@ -1563,12 +1569,13 @@
      },
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT m.timestamp AS time, m.device_name || ' ' || COALESCE(n.unit, 'if' || split_part(m.metric_name, '.', 2)) AS metric, m.metric_value AS value FROM snmp_metrics m LEFT JOIN LATERAL (SELECT unit FROM snmp_metrics WHERE device_name = m.device_name AND metric_name = 'if_name.' || split_part(m.metric_name, '.', 2) ORDER BY timestamp DESC LIMIT 1) n ON true WHERE m.metric_name LIKE 'if_in_bps.%' AND m.device_name IN ($device) AND $__timeFilter(m.timestamp) ORDER BY m.timestamp",
+     "rawSql": "WITH agg AS (SELECT $__timeGroup(timestamp, $__interval) AS time, device_name, metric_name, avg(metric_value) AS v FROM snmp_metrics WHERE metric_name LIKE 'if_in_bps.%' AND metric_value <= 1e10 AND device_name IN ($device) AND $__timeFilter(timestamp) GROUP BY 1, 2, 3), top AS (SELECT device_name, metric_name FROM agg GROUP BY 1, 2 ORDER BY avg(v) DESC LIMIT 12), names AS (SELECT DISTINCT ON (device_name, metric_name) device_name, split_part(metric_name, '.', 2) AS idx, unit FROM snmp_metrics WHERE metric_name LIKE 'if_name.%' AND timestamp > now() - interval '1 hour' ORDER BY device_name, metric_name, timestamp DESC) SELECT a.time, a.device_name || ' ' || COALESCE(n.unit, 'if' || split_part(a.metric_name, '.', 2)) AS metric, a.v AS value FROM agg a JOIN top t USING (device_name, metric_name) LEFT JOIN names n ON n.device_name = a.device_name AND n.idx = split_part(a.metric_name, '.', 2) ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "Port RX (download) bps",
-   "type": "timeseries"
+   "title": "Port RX (download) bps \u2014 12 busiest ports",
+   "type": "timeseries",
+   "description": "The 12 ports with the highest average rate in the window. Samples above 10 Gb/s (counter resets) are dropped."
   },
   {
    "datasource": {
@@ -1614,12 +1621,13 @@
      },
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT m.timestamp AS time, m.device_name || ' ' || COALESCE(n.unit, 'if' || split_part(m.metric_name, '.', 2)) AS metric, m.metric_value AS value FROM snmp_metrics m LEFT JOIN LATERAL (SELECT unit FROM snmp_metrics WHERE device_name = m.device_name AND metric_name = 'if_name.' || split_part(m.metric_name, '.', 2) ORDER BY timestamp DESC LIMIT 1) n ON true WHERE m.metric_name LIKE 'if_out_bps.%' AND m.device_name IN ($device) AND $__timeFilter(m.timestamp) ORDER BY m.timestamp",
+     "rawSql": "WITH agg AS (SELECT $__timeGroup(timestamp, $__interval) AS time, device_name, metric_name, avg(metric_value) AS v FROM snmp_metrics WHERE metric_name LIKE 'if_out_bps.%' AND metric_value <= 1e10 AND device_name IN ($device) AND $__timeFilter(timestamp) GROUP BY 1, 2, 3), top AS (SELECT device_name, metric_name FROM agg GROUP BY 1, 2 ORDER BY avg(v) DESC LIMIT 12), names AS (SELECT DISTINCT ON (device_name, metric_name) device_name, split_part(metric_name, '.', 2) AS idx, unit FROM snmp_metrics WHERE metric_name LIKE 'if_name.%' AND timestamp > now() - interval '1 hour' ORDER BY device_name, metric_name, timestamp DESC) SELECT a.time, a.device_name || ' ' || COALESCE(n.unit, 'if' || split_part(a.metric_name, '.', 2)) AS metric, a.v AS value FROM agg a JOIN top t USING (device_name, metric_name) LEFT JOIN names n ON n.device_name = a.device_name AND n.idx = split_part(a.metric_name, '.', 2) ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "Port TX (upload) bps",
-   "type": "timeseries"
+   "title": "Port TX (upload) bps \u2014 12 busiest ports",
+   "type": "timeseries",
+   "description": "The 12 ports with the highest average rate in the window. Samples above 10 Gb/s (counter resets) are dropped."
   },
   {
    "datasource": {
@@ -1919,7 +1927,9 @@
     }
    ],
    "title": "New devices discovered (per day)",
-   "type": "timeseries"
+   "type": "timeseries",
+   "timeFrom": "90d",
+   "description": "First time Nova-DNS saw a device (dns_records.first_seen). Always shows the last 90 days: new devices are rare, the newest was 2026-12-05."
   },
   {
    "datasource": {
@@ -2036,7 +2046,12 @@
     "uid": "nova-ops-pg"
    },
    "fieldConfig": {
-    "defaults": {},
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     }
+    },
     "overrides": []
    },
    "gridPos": {
@@ -2069,7 +2084,12 @@
     "uid": "nova-ops-pg"
    },
    "fieldConfig": {
-    "defaults": {},
+    "defaults": {
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     }
+    },
     "overrides": []
    },
    "gridPos": {
@@ -2168,7 +2188,16 @@
     "uid": "nova-ops-pg"
    },
    "fieldConfig": {
-    "defaults": {},
+    "defaults": {
+     "custom": {
+      "drawStyle": "bars",
+      "fillOpacity": 70,
+      "stacking": {
+       "mode": "normal",
+       "group": "A"
+      }
+     }
+    },
     "overrides": []
    },
    "gridPos": {
@@ -2365,12 +2394,13 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT t.label, t.mac, s.online, s.ap, s.essid, s.signal, s.ip, s.last_seen FROM unifi_tracked_devices t LEFT JOIN unifi_client_state s USING (mac) ORDER BY t.label",
+     "rawSql": "SELECT t.label, t.mac, s.online, s.ap, s.essid, s.signal, s.ip, s.last_seen FROM unifi_tracked_devices t LEFT JOIN unifi_client_state s USING (mac) UNION ALL SELECT '(none)', NULL, NULL, NULL, NULL, NULL, NULL, NULL WHERE NOT EXISTS (SELECT 1 FROM unifi_tracked_devices) ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "Wi-Fi Stalker \u2014 tracked devices",
-   "type": "table"
+   "title": "Wi-Fi Stalker \u2014 watch list (opt-in, currently empty)",
+   "type": "table",
+   "description": "Devices on the Stalker watch list (nova_unifi_toolkit.py track add). The list is opt-in and currently empty; every client's movement is still recorded in the panel to the right."
   },
   {
    "datasource": {

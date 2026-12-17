@@ -47,12 +47,13 @@
      },
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT m.timestamp AS time, m.device_name || ' ' || COALESCE(n.unit, 'if' || split_part(m.metric_name, '.', 2)) AS metric, m.metric_value AS value FROM snmp_metrics m LEFT JOIN LATERAL (SELECT unit FROM snmp_metrics WHERE device_name = m.device_name AND metric_name = 'if_name.' || split_part(m.metric_name, '.', 2) ORDER BY timestamp DESC LIMIT 1) n ON true WHERE m.metric_name LIKE 'if_in_bps.%' AND m.device_name IN ($device) AND $__timeFilter(m.timestamp) ORDER BY m.timestamp",
+     "rawSql": "WITH agg AS (SELECT $__timeGroup(timestamp, $__interval) AS time, device_name, metric_name, avg(metric_value) AS v FROM snmp_metrics WHERE metric_name LIKE 'if_in_bps.%' AND metric_value <= 1e10 AND device_name IN ($device) AND $__timeFilter(timestamp) GROUP BY 1, 2, 3), top AS (SELECT device_name, metric_name FROM agg GROUP BY 1, 2 ORDER BY avg(v) DESC LIMIT 12), names AS (SELECT DISTINCT ON (device_name, metric_name) device_name, split_part(metric_name, '.', 2) AS idx, unit FROM snmp_metrics WHERE metric_name LIKE 'if_name.%' AND timestamp > now() - interval '1 hour' ORDER BY device_name, metric_name, timestamp DESC) SELECT a.time, a.device_name || ' ' || COALESCE(n.unit, 'if' || split_part(a.metric_name, '.', 2)) AS metric, a.v AS value FROM agg a JOIN top t USING (device_name, metric_name) LEFT JOIN names n ON n.device_name = a.device_name AND n.idx = split_part(a.metric_name, '.', 2) ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "Port RX (download) bps",
-   "type": "timeseries"
+   "title": "Port RX (download) bps \u2014 12 busiest ports",
+   "type": "timeseries",
+   "description": "The 12 ports with the highest average rate in the window. Samples above 10 Gb/s (counter resets) are dropped."
   },
   {
    "datasource": {
@@ -98,12 +99,13 @@
      },
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT m.timestamp AS time, m.device_name || ' ' || COALESCE(n.unit, 'if' || split_part(m.metric_name, '.', 2)) AS metric, m.metric_value AS value FROM snmp_metrics m LEFT JOIN LATERAL (SELECT unit FROM snmp_metrics WHERE device_name = m.device_name AND metric_name = 'if_name.' || split_part(m.metric_name, '.', 2) ORDER BY timestamp DESC LIMIT 1) n ON true WHERE m.metric_name LIKE 'if_out_bps.%' AND m.device_name IN ($device) AND $__timeFilter(m.timestamp) ORDER BY m.timestamp",
+     "rawSql": "WITH agg AS (SELECT $__timeGroup(timestamp, $__interval) AS time, device_name, metric_name, avg(metric_value) AS v FROM snmp_metrics WHERE metric_name LIKE 'if_out_bps.%' AND metric_value <= 1e10 AND device_name IN ($device) AND $__timeFilter(timestamp) GROUP BY 1, 2, 3), top AS (SELECT device_name, metric_name FROM agg GROUP BY 1, 2 ORDER BY avg(v) DESC LIMIT 12), names AS (SELECT DISTINCT ON (device_name, metric_name) device_name, split_part(metric_name, '.', 2) AS idx, unit FROM snmp_metrics WHERE metric_name LIKE 'if_name.%' AND timestamp > now() - interval '1 hour' ORDER BY device_name, metric_name, timestamp DESC) SELECT a.time, a.device_name || ' ' || COALESCE(n.unit, 'if' || split_part(a.metric_name, '.', 2)) AS metric, a.v AS value FROM agg a JOIN top t USING (device_name, metric_name) LEFT JOIN names n ON n.device_name = a.device_name AND n.idx = split_part(a.metric_name, '.', 2) ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "Port TX (upload) bps",
-   "type": "timeseries"
+   "title": "Port TX (upload) bps \u2014 12 busiest ports",
+   "type": "timeseries",
+   "description": "The 12 ports with the highest average rate in the window. Samples above 10 Gb/s (counter resets) are dropped."
   },
   {
    "datasource": {
@@ -228,7 +230,7 @@
     "includeAll": true,
     "multi": true,
     "name": "device",
-    "query": "SELECT DISTINCT device_name FROM snmp_metrics WHERE metric_name LIKE 'if_hc_in_octets.%' ORDER BY 1",
+    "query": "SELECT DISTINCT device_name FROM snmp_metrics WHERE metric_name LIKE 'if_hc_in_octets.%' AND timestamp > now() - interval '1 hour' ORDER BY 1",
     "refresh": 2,
     "type": "query"
    }

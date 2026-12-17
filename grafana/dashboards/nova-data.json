@@ -88,7 +88,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT MAX(replay_lag_ms) AS value FROM telemetry.replication_health WHERE ts >= (SELECT MAX(ts) - INTERVAL '5 minutes' FROM telemetry.replication_health)",
+     "rawSql": "SELECT MAX(replay_lag_ms) AS value FROM telemetry.replication_health WHERE ts = (SELECT MAX(ts) FROM telemetry.replication_health)",
      "refId": "A"
     }
    ],
@@ -134,7 +134,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT COUNT(*) AS value FROM telemetry.replication_health WHERE state='streaming' AND ts >= (SELECT MAX(ts) - INTERVAL '5 minutes' FROM telemetry.replication_health)",
+     "rawSql": "SELECT COUNT(DISTINCT client_addr) AS value FROM telemetry.replication_health WHERE state='streaming' AND ts = (SELECT MAX(ts) FROM telemetry.replication_health)",
      "refId": "A"
     }
    ],
@@ -167,7 +167,8 @@
        }
       ]
      },
-     "unit": "d"
+     "unit": "none",
+     "decimals": 0
     },
     "overrides": []
    },
@@ -218,7 +219,8 @@
        }
       ]
      },
-     "unit": "d"
+     "unit": "none",
+     "decimals": 0
     },
     "overrides": []
    },
@@ -303,7 +305,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT application_name, client_addr, state, sync_state, replay_lag_ms FROM telemetry.replication_health WHERE ts >= (SELECT MAX(ts) - INTERVAL '5 minutes' FROM telemetry.replication_health) ORDER BY replay_lag_ms DESC",
+     "rawSql": "SELECT application_name, client_addr, state, sync_state, replay_lag_ms FROM telemetry.replication_health WHERE ts = (SELECT MAX(ts) FROM telemetry.replication_health) ORDER BY client_addr",
      "refId": "A"
     }
    ],
@@ -338,7 +340,8 @@
     }
    ],
    "title": "Disk fill forecast",
-   "type": "table"
+   "type": "table",
+   "description": "Linear forecast to 95% full per real mount point (SNMP hrStorage, node status, UNAS pool)."
   },
   {
    "datasource": {
@@ -632,7 +635,7 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${datasource}"
    },
-   "description": "Number of replicas in 'streaming' state (expect 3: .2/.7/.10).",
+   "description": "Number of replicas in 'streaming' state (expect 2: .7 and .10; the primary is .2).",
    "fieldConfig": {
     "defaults": {
      "color": {
@@ -651,7 +654,7 @@
        },
        {
         "color": "green",
-        "value": 3
+        "value": 2
        }
       ]
      },
@@ -926,7 +929,7 @@
       "lastNotNull"
      ],
      "fields": "/^bytes$/",
-     "values": false
+     "values": true
     },
     "showUnfilled": true
    },
@@ -1597,7 +1600,7 @@
       "lastNotNull"
      ],
      "fields": "/^bytes$/",
-     "values": false
+     "values": true
     },
     "showUnfilled": true
    },
@@ -1835,7 +1838,7 @@
       "lastNotNull"
      ],
      "fields": "/^locks$/",
-     "values": false
+     "values": true
     },
     "showUnfilled": true
    },
@@ -2004,7 +2007,7 @@
       "lastNotNull"
      ],
      "fields": "/^bytes$/",
-     "values": false
+     "values": true
     },
     "showUnfilled": true
    },
@@ -2444,7 +2447,7 @@
      "format": "time_series",
      "rawQuery": true,
      "rawSql": "SELECT t.timestamp AS time, 'RAM used' AS metric, CASE WHEN tot.metric_value>0 THEN 100.0*(tot.metric_value-t.metric_value)/tot.metric_value ELSE 0 END AS value FROM snmp_metrics t JOIN snmp_metrics tot ON tot.timestamp=t.timestamp AND tot.device_name=t.device_name AND tot.metric_name='mem_total_real' WHERE t.device_name='unas-pro' AND t.metric_name='mem_avail_real' AND $__timeFilter(t.timestamp) ORDER BY t.timestamp",
-     "refId": "A"
+     "refId": "B"
     }
    ],
    "title": "CPU & Memory %",
@@ -2453,7 +2456,7 @@
   },
   {
    "type": "row",
-   "title": "Storage SNMP (Synology)",
+   "title": "Synology cold replica (powered off on purpose) + SNMP storage",
    "collapsed": false,
    "panels": [],
    "gridPos": {
@@ -2469,36 +2472,50 @@
     "type": "grafana-postgresql-datasource",
     "uid": "nova-ops-pg"
    },
-   "fieldConfig": {
-    "defaults": {
-     "custom": {
-      "drawStyle": "line",
-      "fillOpacity": 5
-     },
-     "unit": "celsius"
-    },
-    "overrides": []
-   },
+   "type": "stat",
+   "title": "Synology cold replica \u2014 last online",
+   "description": "The Synology RS1221+ is a cold replica of the UNAS Pro: it is powered on only for a replication cycle and is off the rest of the time. Values are from its last time online.",
    "gridPos": {
     "h": 9,
     "w": 12,
     "x": 0,
     "y": 127
    },
-   "id": 47,
-   "options": {
-    "legend": {
-     "calcs": [
-      "last",
-      "max"
-     ],
-     "displayMode": "table",
-     "placement": "right"
+   "fieldConfig": {
+    "defaults": {
+     "unit": "dateTimeFromNow",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     }
     },
-    "tooltip": {
-     "mode": "multi",
-     "sort": "desc"
-    }
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Last sample"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "dateTimeAsLocal"
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "/.*/",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value_and_name",
+    "orientation": "horizontal"
    },
    "targets": [
     {
@@ -2506,14 +2523,13 @@
       "type": "grafana-postgresql-datasource",
       "uid": "nova-ops-pg"
      },
-     "format": "time_series",
+     "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT timestamp AS time, split_part(unit, '|', 2) AS metric, metric_value AS value FROM snmp_metrics WHERE metric_name LIKE 'syno_disk_temp.%' AND $__timeFilter(timestamp) ORDER BY timestamp",
-     "refId": "A"
+     "refId": "A",
+     "rawSql": "SELECT max(ts) AS \"Powered off since\", max(ts) AS \"Last sample\" FROM telemetry.storage_metrics WHERE source='synology'"
     }
    ],
-   "title": "Disk Temperatures",
-   "type": "timeseries"
+   "id": 47
   },
   {
    "datasource": {
@@ -2523,50 +2539,6 @@
    "fieldConfig": {
     "defaults": {},
     "overrides": [
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "Status"
-      },
-      "properties": [
-       {
-        "id": "mappings",
-        "value": [
-         {
-          "options": {
-           "1": {
-            "color": "green",
-            "text": "Normal"
-           },
-           "2": {
-            "color": "blue",
-            "text": "Initialized"
-           },
-           "3": {
-            "color": "yellow",
-            "text": "NotInit"
-           },
-           "4": {
-            "color": "red",
-            "text": "SystemPartFailed"
-           },
-           "5": {
-            "color": "red",
-            "text": "Crashed"
-           }
-          },
-          "type": "value"
-         }
-        ]
-       },
-       {
-        "id": "custom.cellOptions",
-        "value": {
-         "type": "color-text"
-        }
-       }
-      ]
-     },
      {
       "matcher": {
        "id": "byName",
@@ -2599,12 +2571,13 @@
      },
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH latest AS (SELECT metric_name, metric_value, unit, split_part(metric_name, '.', 2) AS idx, row_number() OVER (PARTITION BY metric_name ORDER BY timestamp DESC) rn FROM snmp_metrics WHERE metric_name ~ '^syno_disk_(status|temp)\\.' AND timestamp > now() - interval '20 min') SELECT split_part(MAX(unit) FILTER (WHERE metric_name LIKE 'syno_disk_status%'), '|', 2) AS \"Disk\", MAX(metric_value) FILTER (WHERE metric_name LIKE 'syno_disk_status%') AS \"Status\", MAX(metric_value) FILTER (WHERE metric_name LIKE 'syno_disk_temp%') AS \"Temp C\" FROM latest WHERE rn = 1 GROUP BY idx ORDER BY 1",
+     "rawSql": "SELECT component_id AS \"Disk\", component_name AS \"Model\", smart_status AS \"SMART\", temp_c AS \"Temp C\", remain_life_pct AS \"SSD life %\", ts AS \"Sampled\" FROM telemetry.storage_metrics WHERE source='synology' AND component_type='disk' AND ts = (SELECT max(ts) FROM telemetry.storage_metrics WHERE source='synology' AND component_type='disk') ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "Disk Status (latest)",
-   "type": "table"
+   "title": "Synology cold replica \u2014 disks when last online",
+   "type": "table",
+   "description": "The Synology RS1221+ is a cold replica of the UNAS Pro: it is powered on only for a replication cycle and is off the rest of the time. Values are from its last time online."
   },
   {
    "datasource": {
@@ -2656,12 +2629,13 @@
      },
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH latest AS (SELECT metric_name, metric_value, unit, split_part(metric_name, '.', 2) AS idx, row_number() OVER (PARTITION BY metric_name ORDER BY timestamp DESC) rn FROM snmp_metrics WHERE metric_name ~ '^syno_raid_(total|free)_bytes\\.' AND timestamp > now() - interval '20 min') SELECT split_part(MAX(unit), '|', 2) AS metric, CASE WHEN MAX(metric_value) FILTER (WHERE metric_name LIKE '%total%') > 0 THEN 100.0 * (MAX(metric_value) FILTER (WHERE metric_name LIKE '%total%') - MAX(metric_value) FILTER (WHERE metric_name LIKE '%free%')) / MAX(metric_value) FILTER (WHERE metric_name LIKE '%total%') ELSE 0 END AS value FROM latest WHERE rn = 1 GROUP BY idx ORDER BY 1",
+     "rawSql": "SELECT component_id AS metric, used_pct AS value FROM telemetry.storage_metrics WHERE source='synology' AND component_type='volume' AND used_pct IS NOT NULL AND ts = (SELECT max(ts) FROM telemetry.storage_metrics WHERE source='synology' AND component_type='volume') ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "Volume / Pool Used %",
-   "type": "bargauge"
+   "title": "Synology cold replica \u2014 volume used % when last online",
+   "type": "bargauge",
+   "description": "The Synology RS1221+ is a cold replica of the UNAS Pro: it is powered on only for a replication cycle and is off the rest of the time. Values are from its last time online."
   },
   {
    "datasource": {
@@ -2673,69 +2647,13 @@
     "overrides": [
      {
       "matcher": {
-       "id": "byName",
-       "options": "Status"
+       "id": "byRegexp",
+       "options": "/TB$/"
       },
       "properties": [
        {
-        "id": "mappings",
-        "value": [
-         {
-          "options": {
-           "1": {
-            "color": "green",
-            "text": "Normal"
-           },
-           "11": {
-            "color": "red",
-            "text": "Degraded"
-           },
-           "12": {
-            "color": "red",
-            "text": "Crashed"
-           },
-           "2": {
-            "color": "yellow",
-            "text": "Repairing"
-           },
-           "3": {
-            "color": "yellow",
-            "text": "Migrating"
-           }
-          },
-          "type": "value"
-         }
-        ]
-       },
-       {
-        "id": "custom.cellOptions",
-        "value": {
-         "type": "color-text"
-        }
-       }
-      ]
-     },
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "Total"
-      },
-      "properties": [
-       {
-        "id": "unit",
-        "value": "bytes"
-       }
-      ]
-     },
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "Free"
-      },
-      "properties": [
-       {
-        "id": "unit",
-        "value": "bytes"
+        "id": "decimals",
+        "value": 1
        }
       ]
      }
@@ -2759,12 +2677,13 @@
      },
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH latest AS (SELECT metric_name, metric_value, unit, split_part(metric_name, '.', 2) AS idx, row_number() OVER (PARTITION BY metric_name ORDER BY timestamp DESC) rn FROM snmp_metrics WHERE metric_name ~ '^syno_raid_(status|total_bytes|free_bytes)\\.' AND timestamp > now() - interval '20 min') SELECT split_part(MAX(unit) FILTER (WHERE metric_name LIKE 'syno_raid_status%'), '|', 2) AS \"Volume\", MAX(metric_value) FILTER (WHERE metric_name LIKE 'syno_raid_status%') AS \"Status\", MAX(metric_value) FILTER (WHERE metric_name LIKE '%total%') AS \"Total\", MAX(metric_value) FILTER (WHERE metric_name LIKE '%free%') AS \"Free\" FROM latest WHERE rn = 1 GROUP BY idx ORDER BY 1",
+     "rawSql": "SELECT component_type AS \"Kind\", component_id AS \"Name\", COALESCE(extra->>'device_type', component_name) AS \"Layout\", status AS \"Status\", round(total_bytes / 1e12, 1) AS \"Total TB\", round(used_bytes / 1e12, 1) AS \"Used TB\", round(free_bytes / 1e12, 1) AS \"Free TB\", ts AS \"Sampled\" FROM telemetry.storage_metrics WHERE source='synology' AND component_type IN ('pool','volume') AND ts = (SELECT max(ts) FROM telemetry.storage_metrics WHERE source='synology' AND component_type='disk') ORDER BY 1, 2",
      "refId": "A"
     }
    ],
-   "title": "RAID / Volume Status (latest)",
-   "type": "table"
+   "title": "Synology cold replica \u2014 pool / volume status when last online",
+   "type": "table",
+   "description": "The Synology RS1221+ is a cold replica of the UNAS Pro: it is powered on only for a replication cycle and is off the rest of the time. Values are from its last time online."
   },
   {
    "datasource": {
@@ -2775,7 +2694,9 @@
     "defaults": {
      "custom": {
       "drawStyle": "line",
-      "fillOpacity": 5
+      "fillOpacity": 5,
+      "showPoints": "never",
+      "lineWidth": 2
      },
      "max": 100,
      "min": 0,
@@ -2812,16 +2733,17 @@
      },
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT u.timestamp AS time, u.device_name || ' ' || COALESCE(d.unit, u.metric_name) AS metric, CASE WHEN s.metric_value > 0 THEN 100.0 * u.metric_value / s.metric_value ELSE 0 END AS value FROM snmp_metrics u JOIN snmp_metrics s ON s.device_name = u.device_name AND s.timestamp = u.timestamp AND s.metric_name = 'disk_storage_size.' || split_part(u.metric_name, '.', 2) LEFT JOIN snmp_metrics d ON d.device_name = u.device_name AND d.metric_name = 'disk_storage_descr.' || split_part(u.metric_name, '.', 2) AND d.timestamp = u.timestamp WHERE u.metric_name LIKE 'disk_storage_used.%' AND s.metric_value > 0 AND $__timeFilter(u.timestamp) ORDER BY u.timestamp",
+     "rawSql": "SELECT $__timeGroup(u.timestamp, $__interval) AS time, u.device_name AS metric, avg(100.0 * u.metric_value / s.metric_value) AS value FROM snmp_metrics u JOIN snmp_metrics d ON d.device_name = u.device_name AND d.timestamp = u.timestamp AND d.metric_name = 'disk_storage_descr.' || split_part(u.metric_name, '.', 2) AND d.unit = '\"/\"' JOIN snmp_metrics s ON s.device_name = u.device_name AND s.timestamp = u.timestamp AND s.metric_name = 'disk_storage_size.' || split_part(u.metric_name, '.', 2) WHERE u.metric_name LIKE 'disk_storage_used.%' AND s.metric_value > 0 AND $__timeFilter(u.timestamp) GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "hrStorage Used % (HOST-RESOURCES, all SNMP hosts)",
-   "type": "timeseries"
+   "title": "Root filesystem used % (SNMP hosts)",
+   "type": "timeseries",
+   "description": "hrStorage used / size for the root filesystem of each host polled over SNMP."
   },
   {
    "type": "row",
-   "title": "Nova / NAS Backup",
+   "title": "Backups \u2014 nightly database dumps to the NAS (pg_dump)",
    "collapsed": false,
    "panels": [],
    "gridPos": {
@@ -2910,7 +2832,7 @@
      },
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, rc FROM telemetry.backup_runs ORDER BY ts DESC LIMIT 1;",
+     "rawSql": "SELECT ts AS time, rc FROM telemetry.backup_runs WHERE job LIKE 'pg-dump%' ORDER BY ts DESC LIMIT 1",
      "refId": "A"
     }
    ],
@@ -2976,7 +2898,7 @@
      },
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT EXTRACT(EPOCH FROM (now() - max(ts))) / 3600.0 AS \"Hours\" FROM telemetry.backup_runs WHERE rc = 0;",
+     "rawSql": "SELECT EXTRACT(EPOCH FROM (now() - max(ts))) / 3600.0 AS \"Hours\" FROM telemetry.backup_runs WHERE job LIKE 'pg-dump%' AND rc = 0",
      "refId": "A"
     }
    ],
@@ -3038,7 +2960,7 @@
      },
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, errors FROM telemetry.backup_runs ORDER BY ts DESC LIMIT 1;",
+     "rawSql": "SELECT ts AS time, errors FROM telemetry.backup_runs WHERE job LIKE 'pg-dump%' ORDER BY ts DESC LIMIT 1",
      "refId": "A"
     }
    ],
@@ -3085,7 +3007,7 @@
      },
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, files AS \"Files\", job AS metric FROM telemetry.backup_runs WHERE $__timeFilter(ts) ORDER BY ts;",
+     "rawSql": "SELECT ts AS time, files AS \"Files\", job AS metric FROM telemetry.backup_runs WHERE job LIKE 'pg-dump%' AND $__timeFilter(ts) ORDER BY ts",
      "refId": "A"
     }
    ],
@@ -3132,7 +3054,7 @@
      },
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, bytes AS \"Bytes\", job AS metric FROM telemetry.backup_runs WHERE $__timeFilter(ts) ORDER BY ts;",
+     "rawSql": "SELECT ts AS time, bytes AS \"Bytes\", job AS metric FROM telemetry.backup_runs WHERE job LIKE 'pg-dump%' AND $__timeFilter(ts) ORDER BY ts",
      "refId": "A"
     }
    ],
@@ -3179,7 +3101,7 @@
      },
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, elapsed_s AS \"Elapsed (s)\", job AS metric FROM telemetry.backup_runs WHERE $__timeFilter(ts) ORDER BY ts;",
+     "rawSql": "SELECT ts AS time, elapsed_s AS \"Elapsed (s)\", job AS metric FROM telemetry.backup_runs WHERE job LIKE 'pg-dump%' AND $__timeFilter(ts) ORDER BY ts",
      "refId": "A"
     }
    ],
@@ -3221,7 +3143,7 @@
       "lastNotNull"
      ],
      "fields": "",
-     "values": false
+     "values": true
     }
    },
    "targets": [
@@ -3232,7 +3154,7 @@
      },
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT CASE WHEN rc = 0 THEN 'OK' ELSE 'Failed' END AS metric, count(*) AS value FROM telemetry.backup_runs WHERE $__timeFilter(ts) GROUP BY 1;",
+     "rawSql": "SELECT CASE WHEN rc = 0 THEN 'OK' ELSE 'Failed' END AS metric, count(*) AS value FROM telemetry.backup_runs WHERE job LIKE 'pg-dump%' AND $__timeFilter(ts) GROUP BY 1",
      "refId": "A"
     }
    ],
@@ -3291,7 +3213,7 @@
      },
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS \"Time\", job AS \"Job\", rc AS \"RC\", ok AS \"OK\", errors AS \"Errors\", files AS \"Files\", bytes AS \"Bytes\", elapsed_s AS \"Elapsed\" FROM telemetry.backup_runs ORDER BY ts DESC LIMIT 20;",
+     "rawSql": "SELECT ts AS \"Time\", job AS \"Job\", rc AS \"RC\", ok AS \"OK\", errors AS \"Errors\", files AS \"Files\", bytes AS \"Bytes\", elapsed_s AS \"Elapsed\" FROM telemetry.backup_runs WHERE job LIKE 'pg-dump%' ORDER BY ts DESC LIMIT 20",
      "refId": "A"
     }
    ],
@@ -3300,7 +3222,7 @@
   },
   {
    "type": "row",
-   "title": "Nova Backup \u2014 diff-sync service",
+   "title": "UNAS \u2192 Synology replica sync (Synology is a cold replica, powered off on purpose)",
    "collapsed": false,
    "panels": [],
    "gridPos": {
@@ -3319,7 +3241,8 @@
    "fieldConfig": {
     "defaults": {
      "color": {
-      "mode": "thresholds"
+      "mode": "fixed",
+      "fixedColor": "blue"
      },
      "decimals": 1,
      "thresholds": {
@@ -3360,8 +3283,9 @@
      "refId": "A"
     }
    ],
-   "title": "Hours since last successful backup",
-   "type": "stat"
+   "title": "Time since last successful replica sync",
+   "type": "stat",
+   "description": "Replication from the UNAS Pro to the Synology cold replica. The Synology is powered on about monthly; sync attempts in between fail and that is expected."
   },
   {
    "datasource": {
@@ -3371,7 +3295,8 @@
    "fieldConfig": {
     "defaults": {
      "color": {
-      "mode": "thresholds"
+      "mode": "fixed",
+      "fixedColor": "blue"
      },
      "thresholds": {
       "steps": [
@@ -3406,8 +3331,9 @@
      "refId": "A"
     }
    ],
-   "title": "Successful runs (7d)",
-   "type": "stat"
+   "title": "Successful replica syncs (7d)",
+   "type": "stat",
+   "description": "Replication from the UNAS Pro to the Synology cold replica. The Synology is powered on about monthly; sync attempts in between fail and that is expected."
   },
   {
    "datasource": {
@@ -3437,12 +3363,13 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT COALESCE(sum(files),0) AS \"files\" FROM telemetry.backup_runs WHERE job LIKE 'nova-backup%' AND ts > now()-interval '24 hours'",
+     "rawSql": "SELECT COALESCE(sum(files),0) AS \"files\" FROM telemetry.backup_runs WHERE job LIKE 'nova-backup%' AND ok AND ts > now()-interval '24 hours'",
      "refId": "A"
     }
    ],
    "title": "Files synced (24h)",
-   "type": "stat"
+   "type": "stat",
+   "description": "Replication from the UNAS Pro to the Synology cold replica. The Synology is powered on about monthly; sync attempts in between fail and that is expected."
   },
   {
    "datasource": {
@@ -3477,8 +3404,9 @@
      "refId": "A"
     }
    ],
-   "title": "Run duration (s) by job",
-   "type": "timeseries"
+   "title": "Sync attempt duration (s) by job",
+   "type": "timeseries",
+   "description": "Replication from the UNAS Pro to the Synology cold replica. The Synology is powered on about monthly; sync attempts in between fail and that is expected."
   },
   {
    "datasource": {
@@ -3512,8 +3440,9 @@
      "refId": "A"
     }
    ],
-   "title": "Files transferred per run",
-   "type": "timeseries"
+   "title": "Files pending per sync attempt",
+   "type": "timeseries",
+   "description": "Replication from the UNAS Pro to the Synology cold replica. The Synology is powered on about monthly; sync attempts in between fail and that is expected. While the replica is off this is the backlog each attempt found, not files copied."
   },
   {
    "datasource": {
@@ -3542,8 +3471,9 @@
      "refId": "A"
     }
    ],
-   "title": "Recent backup runs",
-   "type": "table"
+   "title": "Recent replica sync attempts",
+   "type": "table",
+   "description": "Replication from the UNAS Pro to the Synology cold replica. The Synology is powered on about monthly; sync attempts in between fail and that is expected."
   },
   {
    "type": "row",
@@ -3780,7 +3710,9 @@
     }
    ],
    "title": "Reclaimable GB per scan",
-   "type": "timeseries"
+   "type": "timeseries",
+   "timeFrom": "90d",
+   "description": "One point per weekly scan (Sunday). The scan did not run 2026-12-06 and 12-13."
   },
   {
    "datasource": {
@@ -4022,7 +3954,9 @@
     }
    ],
    "title": "Reclaim over time (GB per run)",
-   "type": "timeseries"
+   "type": "timeseries",
+   "timeFrom": "90d",
+   "description": "One point per weekly propose run (Monday). The run was missed 2026-12-07 and 12-14."
   },
   {
    "datasource": {

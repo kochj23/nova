@@ -222,7 +222,9 @@
     }
    ],
    "title": "Reclaimable GB per scan",
-   "type": "timeseries"
+   "type": "timeseries",
+   "timeFrom": "90d",
+   "description": "One point per weekly scan (Sunday). The scan did not run 2026-12-06 and 12-13."
   },
   {
    "datasource": {

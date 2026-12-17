@@ -213,7 +213,7 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${datasource}"
    },
-   "description": "Number of replicas in 'streaming' state (expect 3: .2/.7/.10).",
+   "description": "Number of replicas in 'streaming' state (expect 2: .7 and .10; the primary is .2).",
    "fieldConfig": {
     "defaults": {
      "color": {
@@ -232,7 +232,7 @@
        },
        {
         "color": "green",
-        "value": 3
+        "value": 2
        }
       ]
      },
@@ -507,7 +507,7 @@
       "lastNotNull"
      ],
      "fields": "/^bytes$/",
-     "values": false
+     "values": true
     },
     "showUnfilled": true
    },
@@ -1178,7 +1178,7 @@
       "lastNotNull"
      ],
      "fields": "/^bytes$/",
-     "values": false
+     "values": true
     },
     "showUnfilled": true
    },
@@ -1416,7 +1416,7 @@
       "lastNotNull"
      ],
      "fields": "/^locks$/",
-     "values": false
+     "values": true
     },
     "showUnfilled": true
    },
@@ -1585,7 +1585,7 @@
       "lastNotNull"
      ],
      "fields": "/^bytes$/",
-     "values": false
+     "values": true
     },
     "showUnfilled": true
    },

@@ -44,7 +44,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT MAX(replay_lag_ms) AS value FROM telemetry.replication_health WHERE ts >= (SELECT MAX(ts) - INTERVAL '5 minutes' FROM telemetry.replication_health)",
+     "rawSql": "SELECT MAX(replay_lag_ms) AS value FROM telemetry.replication_health WHERE ts = (SELECT MAX(ts) FROM telemetry.replication_health)",
      "refId": "A"
     }
    ],
@@ -90,7 +90,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT COUNT(*) AS value FROM telemetry.replication_health WHERE state='streaming' AND ts >= (SELECT MAX(ts) - INTERVAL '5 minutes' FROM telemetry.replication_health)",
+     "rawSql": "SELECT COUNT(DISTINCT client_addr) AS value FROM telemetry.replication_health WHERE state='streaming' AND ts = (SELECT MAX(ts) FROM telemetry.replication_health)",
      "refId": "A"
     }
    ],
@@ -123,7 +123,8 @@
        }
       ]
      },
-     "unit": "d"
+     "unit": "none",
+     "decimals": 0
     },
     "overrides": []
    },
@@ -174,7 +175,8 @@
        }
       ]
      },
-     "unit": "d"
+     "unit": "none",
+     "decimals": 0
     },
     "overrides": []
    },
@@ -259,7 +261,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT application_name, client_addr, state, sync_state, replay_lag_ms FROM telemetry.replication_health WHERE ts >= (SELECT MAX(ts) - INTERVAL '5 minutes' FROM telemetry.replication_health) ORDER BY replay_lag_ms DESC",
+     "rawSql": "SELECT application_name, client_addr, state, sync_state, replay_lag_ms FROM telemetry.replication_health WHERE ts = (SELECT MAX(ts) FROM telemetry.replication_health) ORDER BY client_addr",
      "refId": "A"
     }
    ],
@@ -294,7 +296,8 @@
     }
    ],
    "title": "Disk fill forecast",
-   "type": "table"
+   "type": "table",
+   "description": "Linear forecast to 95% full per real mount point (SNMP hrStorage, node status, UNAS pool)."
   },
   {
    "datasource": {

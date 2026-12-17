@@ -184,7 +184,9 @@
     }
    ],
    "title": "New devices discovered (per day)",
-   "type": "timeseries"
+   "type": "timeseries",
+   "timeFrom": "90d",
+   "description": "First time Nova-DNS saw a device (dns_records.first_seen). Always shows the last 90 days: new devices are rare, the newest was 2026-12-05."
   },
   {
    "datasource": {

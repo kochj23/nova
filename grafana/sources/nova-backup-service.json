@@ -8,7 +8,8 @@
    "fieldConfig": {
     "defaults": {
      "color": {
-      "mode": "thresholds"
+      "mode": "fixed",
+      "fixedColor": "blue"
      },
      "decimals": 1,
      "thresholds": {
@@ -49,8 +50,9 @@
      "refId": "A"
     }
    ],
-   "title": "Hours since last successful backup",
-   "type": "stat"
+   "title": "Time since last successful replica sync",
+   "type": "stat",
+   "description": "Replication from the UNAS Pro to the Synology cold replica. The Synology is powered on about monthly; sync attempts in between fail and that is expected."
   },
   {
    "datasource": {
@@ -60,7 +62,8 @@
    "fieldConfig": {
     "defaults": {
      "color": {
-      "mode": "thresholds"
+      "mode": "fixed",
+      "fixedColor": "blue"
      },
      "thresholds": {
       "steps": [
@@ -95,8 +98,9 @@
      "refId": "A"
     }
    ],
-   "title": "Successful runs (7d)",
-   "type": "stat"
+   "title": "Successful replica syncs (7d)",
+   "type": "stat",
+   "description": "Replication from the UNAS Pro to the Synology cold replica. The Synology is powered on about monthly; sync attempts in between fail and that is expected."
   },
   {
    "datasource": {
@@ -126,12 +130,13 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT COALESCE(sum(files),0) AS \"files\" FROM telemetry.backup_runs WHERE job LIKE 'nova-backup%' AND ts > now()-interval '24 hours'",
+     "rawSql": "SELECT COALESCE(sum(files),0) AS \"files\" FROM telemetry.backup_runs WHERE job LIKE 'nova-backup%' AND ok AND ts > now()-interval '24 hours'",
      "refId": "A"
     }
    ],
    "title": "Files synced (24h)",
-   "type": "stat"
+   "type": "stat",
+   "description": "Replication from the UNAS Pro to the Synology cold replica. The Synology is powered on about monthly; sync attempts in between fail and that is expected."
   },
   {
    "datasource": {
@@ -166,8 +171,9 @@
      "refId": "A"
     }
    ],
-   "title": "Run duration (s) by job",
-   "type": "timeseries"
+   "title": "Sync attempt duration (s) by job",
+   "type": "timeseries",
+   "description": "Replication from the UNAS Pro to the Synology cold replica. The Synology is powered on about monthly; sync attempts in between fail and that is expected."
   },
   {
    "datasource": {
@@ -201,8 +207,9 @@
      "refId": "A"
     }
    ],
-   "title": "Files transferred per run",
-   "type": "timeseries"
+   "title": "Files pending per sync attempt",
+   "type": "timeseries",
+   "description": "Replication from the UNAS Pro to the Synology cold replica. The Synology is powered on about monthly; sync attempts in between fail and that is expected. While the replica is off this is the backlog each attempt found, not files copied."
   },
   {
    "datasource": {
@@ -231,8 +238,9 @@
      "refId": "A"
     }
    ],
-   "title": "Recent backup runs",
-   "type": "table"
+   "title": "Recent replica sync attempts",
+   "type": "table",
+   "description": "Replication from the UNAS Pro to the Synology cold replica. The Synology is powered on about monthly; sync attempts in between fail and that is expected."
   }
  ],
  "refresh": "1m",
@@ -246,7 +254,7 @@
   "to": "now"
  },
  "timezone": "browser",
- "title": "Nova Backup \u2014 diff-sync service",
+ "title": "UNAS \u2192 Synology replica sync (Synology is a cold replica, powered off on purpose)",
  "uid": "nova-backup-service",
  "_folder": "Nova Starter"
 }
