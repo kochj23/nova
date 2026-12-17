@@ -949,7 +949,7 @@
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT date_trunc('hour', received_at) AS time, 'SSH' AS metric, COUNT(*) AS value FROM syslog_events WHERE app_name = 'sshd' AND $__timeFilter(received_at) GROUP BY 1 ORDER BY 1",
+     "rawSql": "SELECT date_trunc('hour', received_at) AS time, 'SSH' AS metric, COUNT(*) AS value FROM syslog_events WHERE app_name IN ('sshd', 'sshd-session') AND $__timeFilter(received_at) GROUP BY 1 ORDER BY 1",
      "refId": "A"
     },
     {
@@ -1424,7 +1424,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT host_name AS metric, count(*) AS value FROM public.software_inventory s WHERE ts=(SELECT max(ts) FROM public.software_inventory s2 WHERE s2.host_name=s.host_name) GROUP BY host_name ORDER BY value DESC",
+     "rawSql": "SELECT s.host_name AS metric, count(*) AS value FROM public.software_inventory s JOIN (SELECT host_name, max(ts) AS mts FROM public.software_inventory WHERE ts > now() - interval '8 days' GROUP BY 1) l ON l.host_name = s.host_name AND s.ts = l.mts GROUP BY 1 ORDER BY value DESC",
      "refId": "A"
     }
    ],
@@ -1466,7 +1466,7 @@
      "rawSql": "SELECT observed_at AS time, metadata->>'mac' AS mac, metadata->>'rssi' AS rssi, metadata->>'confidence' AS confidence FROM shared_observations WHERE observer='nova' AND category='security' AND metadata ? 'confidence' AND observed_at > now() - interval '30 days' ORDER BY observed_at DESC"
     }
    ],
-   "title": "Possible vulnerable-BLE-device (KARR/SWDS) detections \u2014 last 30 days",
+   "title": "Possible vulnerable-BLE-device (KARR/SWDS) detections — last 30 days",
    "type": "table",
    "id": 39
   },
@@ -1491,7 +1491,7 @@
      "rawSql": "SELECT observed_at AS time, subject, observation FROM shared_observations WHERE observer='nova_ble_churn_report' AND observed_at > now() - interval '30 days' ORDER BY observed_at DESC LIMIT 30"
     }
    ],
-   "title": "Bluetooth device churn \u2014 last 30 days",
+   "title": "Bluetooth device churn — last 30 days",
    "type": "table",
    "id": 40
   },
@@ -1543,7 +1543,7 @@
      "rawSql": "SELECT coalesce(metadata->>'mfr_category', 'unknown') AS metric, count(DISTINCT device_mac) AS value FROM telemetry.bluetooth WHERE ts > now() - interval '1 day' GROUP BY 1 ORDER BY 2 DESC"
     }
    ],
-   "title": "BLE devices by manufacturer category \u2014 last 24h",
+   "title": "BLE devices by manufacturer category — last 24h",
    "type": "piechart",
    "id": 42
   }
