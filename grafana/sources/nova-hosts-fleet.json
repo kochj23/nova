@@ -166,7 +166,7 @@
     "showUnfilled": true,
     "valueMode": "color",
     "namePlacement": "left",
-    "minVizHeight": 16,
+    "minVizHeight": 8,
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
@@ -174,7 +174,9 @@
      "fields": "",
      "values": true,
      "limit": 20
-    }
+    },
+    "minVizWidth": 8,
+    "sizing": "auto"
    },
    "targets": [
     {
@@ -235,7 +237,7 @@
     "showUnfilled": true,
     "valueMode": "color",
     "namePlacement": "left",
-    "minVizHeight": 16,
+    "minVizHeight": 8,
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
@@ -243,7 +245,9 @@
      "fields": "",
      "values": true,
      "limit": 20
-    }
+    },
+    "minVizWidth": 8,
+    "sizing": "auto"
    },
    "targets": [
     {

@@ -1052,7 +1052,7 @@
     ]
    },
    "gridPos": {
-    "h": 11,
+    "h": 12,
     "w": 11,
     "x": 0,
     "y": 7
@@ -1079,7 +1079,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT node_name AS \"node\", host(node_ip) AS \"ip\", os_family AS \"os\", cpu_cores AS \"cores\", ram_gb AS \"ram\",\n       status, round(extract(epoch FROM now()-last_heartbeat))::int AS \"heartbeat\",\n       round(load_avg_1m::numeric,1) AS \"load1\", round((load_avg_1m / greatest(cpu_cores,1) * 100)::numeric)::int AS \"load\",\n       round(memory_percent::numeric)::int AS \"memory\", round(disk_percent::numeric)::int AS \"disk\"\nFROM node_status ORDER BY node_name",
+     "rawSql": "SELECT node_name AS \"node\", host(node_ip) AS \"ip\", os_family AS \"os\", cpu_cores AS \"cores\", ram_gb AS \"ram\",\n       status, round(extract(epoch FROM now()-last_heartbeat))::int AS \"heartbeat\",\n       round(load_avg_1m::numeric,1) AS \"load1\", round((load_avg_1m / NULLIF(cpu_cores,0) * 100)::numeric)::int AS \"load\",\n       round(memory_percent::numeric)::int AS \"memory\", round(disk_percent::numeric)::int AS \"disk\"\nFROM node_status ORDER BY node_name",
      "refId": "A"
     }
    ],
@@ -1182,7 +1182,7 @@
     ]
    },
    "gridPos": {
-    "h": 11,
+    "h": 12,
     "w": 4,
     "x": 11,
     "y": 7
@@ -1263,7 +1263,7 @@
     "overrides": []
    },
    "gridPos": {
-    "h": 11,
+    "h": 12,
     "w": 9,
     "x": 15,
     "y": 7
@@ -1444,7 +1444,7 @@
     "h": 4,
     "w": 8,
     "x": 0,
-    "y": 18
+    "y": 19
    },
    "id": 13,
    "options": {
@@ -1525,7 +1525,7 @@
     "h": 7,
     "w": 8,
     "x": 0,
-    "y": 22
+    "y": 23
    },
    "id": 14,
    "options": {
@@ -1634,7 +1634,7 @@
     "h": 4,
     "w": 8,
     "x": 8,
-    "y": 18
+    "y": 19
    },
    "id": 15,
    "options": {
@@ -1814,7 +1814,7 @@
     "h": 7,
     "w": 8,
     "x": 8,
-    "y": 22
+    "y": 23
    },
    "id": 16,
    "options": {
@@ -1886,7 +1886,7 @@
     "h": 4,
     "w": 8,
     "x": 16,
-    "y": 18
+    "y": 19
    },
    "id": 17,
    "options": {
@@ -1956,7 +1956,7 @@
     "h": 4,
     "w": 8,
     "x": 16,
-    "y": 22
+    "y": 23
    },
    "id": 18,
    "options": {
@@ -2056,7 +2056,7 @@
     "h": 3,
     "w": 8,
     "x": 16,
-    "y": 26
+    "y": 27
    },
    "id": 19,
    "options": {

@@ -22,7 +22,8 @@
     }
    ],
    "title": "Possible vulnerable-BLE-device (KARR/SWDS) detections \u2014 last 30 days",
-   "type": "table"
+   "type": "table",
+   "description": "Rows appear when the Bluetooth monitor sees a device whose advertised name contains KARR or SWDS. Empty means no such name was seen; the detector has never matched."
   },
   {
    "datasource": {
