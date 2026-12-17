@@ -28,12 +28,13 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT count(*) FROM telemetry.zigbee_link WHERE ts=(SELECT max(ts) FROM telemetry.zigbee_link)",
+     "rawSql": "SELECT count(*) FROM (SELECT DISTINCT ON (device) device, type, lqi FROM telemetry.zigbee_link WHERE ts > now() - interval '1 hour' ORDER BY device, ts DESC) l",
      "refId": "A"
     }
    ],
    "title": "Devices (latest)",
-   "type": "stat"
+   "type": "stat",
+   "description": "Each device's most recent link-quality report in the last hour (a single poll only hears part of the mesh)."
   },
   {
    "datasource": {
@@ -63,12 +64,13 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT count(*) FROM telemetry.zigbee_link WHERE type='Router' AND ts=(SELECT max(ts) FROM telemetry.zigbee_link)",
+     "rawSql": "SELECT count(*) FROM (SELECT DISTINCT ON (device) device, type, lqi FROM telemetry.zigbee_link WHERE ts > now() - interval '1 hour' ORDER BY device, ts DESC) l WHERE type='Router'",
      "refId": "A"
     }
    ],
    "title": "Routers (latest)",
-   "type": "stat"
+   "type": "stat",
+   "description": "Each device's most recent link-quality report in the last hour (a single poll only hears part of the mesh)."
   },
   {
    "datasource": {
@@ -115,12 +117,13 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT round(avg(lqi)) FROM telemetry.zigbee_link WHERE ts=(SELECT max(ts) FROM telemetry.zigbee_link)",
+     "rawSql": "SELECT round(avg(lqi)) FROM (SELECT DISTINCT ON (device) device, type, lqi FROM telemetry.zigbee_link WHERE ts > now() - interval '1 hour' ORDER BY device, ts DESC) l",
      "refId": "A"
     }
    ],
    "title": "Avg LQI (latest)",
-   "type": "stat"
+   "type": "stat",
+   "description": "Each device's most recent link-quality report in the last hour (a single poll only hears part of the mesh)."
   },
   {
    "datasource": {
@@ -165,12 +168,13 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT count(*) FROM telemetry.zigbee_link WHERE lqi < 50 AND ts=(SELECT max(ts) FROM telemetry.zigbee_link)",
+     "rawSql": "SELECT count(*) FROM (SELECT DISTINCT ON (device) device, type, lqi FROM telemetry.zigbee_link WHERE ts > now() - interval '1 hour' ORDER BY device, ts DESC) l WHERE lqi < 50",
      "refId": "A"
     }
    ],
    "title": "Weak links (LQI < 50)",
-   "type": "stat"
+   "type": "stat",
+   "description": "Each device's most recent link-quality report in the last hour (a single poll only hears part of the mesh)."
   },
   {
    "datasource": {
@@ -208,7 +212,17 @@
     }
    ],
    "title": "Link quality per device (watch it climb as the mesh settles)",
-   "type": "timeseries"
+   "type": "timeseries",
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "calcs": [
+      "lastNotNull"
+     ],
+     "width": 300
+    }
+   }
   },
   {
    "datasource": {
@@ -306,12 +320,13 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT device AS \"Device\", type AS \"Type\", lqi AS \"LQI\" FROM telemetry.zigbee_link WHERE ts=(SELECT max(ts) FROM telemetry.zigbee_link) ORDER BY lqi",
+     "rawSql": "SELECT device AS \"Device\", type AS \"Type\", lqi AS \"LQI\" FROM (SELECT DISTINCT ON (device) device, type, lqi FROM telemetry.zigbee_link WHERE ts > now() - interval '1 hour' ORDER BY device, ts DESC) l ORDER BY lqi",
      "refId": "A"
     }
    ],
    "title": "Current link quality (per device)",
-   "type": "table"
+   "type": "table",
+   "description": "Each device's most recent link-quality report in the last hour (a single poll only hears part of the mesh)."
   }
  ],
  "refresh": "1m",

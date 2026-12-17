@@ -101,12 +101,13 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT moisture_pct FROM telemetry.soil WHERE sensor='soil2' ORDER BY ts DESC LIMIT 1",
+     "rawSql": "SELECT moisture_pct FROM telemetry.soil WHERE sensor='soil2' AND ts > now() - interval '24 hours' ORDER BY ts DESC LIMIT 1",
      "refId": "A"
     }
    ],
    "title": "Soil 2 \u00b7 Second raised bed",
-   "type": "stat"
+   "type": "stat",
+   "description": "Soil moisture, last 24 hours. This sensor has sent nothing since 2026-08-13."
   },
   {
    "datasource": {

@@ -47,12 +47,13 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT count(*) FILTER (WHERE power_state) AS value FROM (SELECT DISTINCT ON (uid) room,accessory,outlet,power_state,in_use,ts FROM telemetry.homekit_outlets WHERE ts>now()-interval '15 min' ORDER BY uid, ts DESC) s",
+     "rawSql": "SELECT count(*) FILTER (WHERE power_state) AS value FROM (SELECT DISTINCT ON (uid) room,accessory,outlet,power_state,in_use,ts FROM telemetry.homekit_outlets WHERE ts>now()-interval '15 min' ORDER BY uid, ts DESC) s HAVING count(power_state) > 0",
      "refId": "A"
     }
    ],
    "title": "Outlets ON now",
-   "type": "stat"
+   "type": "stat",
+   "description": "Fed by the HomeKit bridge on the Mac Studio, which has returned no values since 2026-11-11. Outlets are still listed, but their power and in-use state is unknown, so this shows no data rather than a false zero."
   },
   {
    "datasource": {
@@ -101,12 +102,13 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT count(*) FILTER (WHERE in_use) AS value FROM (SELECT DISTINCT ON (uid) room,accessory,outlet,power_state,in_use,ts FROM telemetry.homekit_outlets WHERE ts>now()-interval '15 min' ORDER BY uid, ts DESC) s",
+     "rawSql": "SELECT count(*) FILTER (WHERE in_use) AS value FROM (SELECT DISTINCT ON (uid) room,accessory,outlet,power_state,in_use,ts FROM telemetry.homekit_outlets WHERE ts>now()-interval '15 min' ORDER BY uid, ts DESC) s HAVING count(in_use) > 0",
      "refId": "A"
     }
    ],
    "title": "Outlets in use now",
-   "type": "stat"
+   "type": "stat",
+   "description": "Fed by the HomeKit bridge on the Mac Studio, which has returned no values since 2026-11-11. Outlets are still listed, but their power and in-use state is unknown, so this shows no data rather than a false zero."
   },
   {
    "datasource": {
@@ -160,7 +162,8 @@
     }
    ],
    "title": "Outlets tracked",
-   "type": "stat"
+   "type": "stat",
+   "description": "Outlets the HomeKit bridge lists. Fed by the HomeKit bridge on the Mac Studio, which has returned no state for them since 2026-11-11. "
   },
   {
    "datasource": {
@@ -214,7 +217,8 @@
     }
    ],
    "title": "Rooms",
-   "type": "stat"
+   "type": "stat",
+   "description": "Outlets the HomeKit bridge lists. Fed by the HomeKit bridge on the Mac Studio, which has returned no state for them since 2026-11-11. "
   },
   {
    "datasource": {
@@ -262,12 +266,13 @@
      "editorMode": "code",
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT $__timeGroup(ts,'5m') AS time, count(*) FILTER (WHERE in_use) AS \"In use\", count(*) FILTER (WHERE power_state) AS \"Powered\" FROM telemetry.homekit_outlets WHERE $__timeFilter(ts) GROUP BY 1 ORDER BY 1",
+     "rawSql": "SELECT $__timeGroup(ts,'5m') AS time, count(*) FILTER (WHERE in_use) AS \"In use\", count(*) FILTER (WHERE power_state) AS \"Powered\" FROM telemetry.homekit_outlets WHERE $__timeFilter(ts) GROUP BY 1 HAVING count(in_use) > 0 OR count(power_state) > 0 ORDER BY 1",
      "refId": "A"
     }
    ],
    "title": "Outlets in use over time",
-   "type": "timeseries"
+   "type": "timeseries",
+   "description": "Fed by the HomeKit bridge on the Mac Studio, which has returned no values since 2026-11-11. Outlets are still listed, but their power and in-use state is unknown, so this shows no data rather than a false zero."
   },
   {
    "datasource": {
@@ -314,7 +319,8 @@
     }
    ],
    "title": "In-use by room",
-   "type": "piechart"
+   "type": "piechart",
+   "description": "Fed by the HomeKit bridge on the Mac Studio, which has returned no values since 2026-11-11. Outlets are still listed, but their power and in-use state is unknown, so this shows no data rather than a false zero."
   },
   {
    "datasource": {
@@ -341,12 +347,13 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT room AS \"Room\", accessory AS \"Accessory\", outlet AS \"Outlet\", CASE WHEN power_state THEN '\ud83d\udfe2 on' ELSE '\u26ab off' END AS \"Power\", CASE WHEN in_use THEN 'yes' ELSE '\u2014' END AS \"In use\" FROM (SELECT DISTINCT ON (uid) room,accessory,outlet,power_state,in_use,ts FROM telemetry.homekit_outlets WHERE ts>now()-interval '15 min' ORDER BY uid, ts DESC) s ORDER BY power_state DESC, room",
+     "rawSql": "SELECT room AS \"Room\", accessory AS \"Accessory\", outlet AS \"Outlet\", CASE WHEN power_state IS NULL THEN 'unknown' WHEN power_state THEN '\ud83d\udfe2 on' ELSE '\u26ab off' END AS \"Power\", CASE WHEN in_use IS NULL THEN 'unknown' WHEN in_use THEN 'yes' ELSE '\u2014' END AS \"In use\" FROM (SELECT DISTINCT ON (uid) room,accessory,outlet,power_state,in_use,ts FROM telemetry.homekit_outlets WHERE ts>now()-interval '15 min' ORDER BY uid, ts DESC) s ORDER BY power_state DESC, room",
      "refId": "A"
     }
    ],
    "title": "Current outlet state",
-   "type": "table"
+   "type": "table",
+   "description": "Fed by the HomeKit bridge on the Mac Studio, which has returned no values since 2026-11-11. Power and in-use read 'unknown' until it does."
   },
   {
    "datasource": {

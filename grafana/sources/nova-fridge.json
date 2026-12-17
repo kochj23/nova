@@ -129,7 +129,20 @@
        }
       ]
      },
-     "unit": "none"
+     "unit": "none",
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "1": {
+         "text": "OK"
+        },
+        "0": {
+         "text": "LOW"
+        }
+       }
+      }
+     ]
     }
    },
    "gridPos": {
@@ -155,7 +168,8 @@
     }
    ],
    "title": "Sensor Battery",
-   "type": "stat"
+   "type": "stat",
+   "description": "The sensor reports a battery-OK flag, not a percentage."
   },
   {
    "datasource": {

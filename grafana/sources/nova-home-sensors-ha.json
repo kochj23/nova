@@ -49,7 +49,7 @@
       "lastNotNull"
      ],
      "fields": "",
-     "values": false
+     "values": true
     },
     "textMode": "value_and_name"
    },
@@ -502,7 +502,7 @@
          {
           "options": {
            "off": {
-            "color": "dark-gray"
+            "color": "text"
            },
            "on": {
             "color": "green"
@@ -605,7 +605,7 @@
    "fieldConfig": {
     "defaults": {
      "color": {
-      "fixedColor": "dark-gray",
+      "fixedColor": "blue",
       "mode": "fixed"
      },
      "unit": "short"
@@ -721,14 +721,15 @@
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "values": true
     }
    },
    "targets": [
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT room AS metric, COUNT(*) AS value FROM hue_light_state GROUP BY room ORDER BY value DESC",
+     "rawSql": "SELECT coalesce(room,'(unassigned)') AS metric, COUNT(*) AS value FROM hue_light_state GROUP BY 1 ORDER BY value DESC",
      "refId": "A"
     }
    ],

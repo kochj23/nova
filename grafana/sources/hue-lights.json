@@ -407,7 +407,8 @@
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "values": true
     }
    },
    "targets": [
@@ -451,7 +452,13 @@
    "options": {
     "displayMode": "gradient",
     "orientation": "horizontal",
-    "valueMode": "text"
+    "valueMode": "text",
+    "reduceOptions": {
+     "values": true,
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
    },
    "targets": [
     {

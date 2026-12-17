@@ -47,12 +47,13 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT DISTINCT ON (device) device AS \"Device\", level FROM telemetry.battery WHERE level IS NOT NULL ORDER BY device, ts DESC",
+     "rawSql": "SELECT DISTINCT ON (device) device AS \"Device\", level FROM telemetry.battery WHERE level IS NOT NULL AND ts > now() - interval '24 hours' ORDER BY device, ts DESC",
      "refId": "A"
     }
    ],
    "title": "Battery levels (latest)",
-   "type": "bargauge"
+   "type": "bargauge",
+   "description": "Battery level of HomeKit accessories, last 24 hours. No readings since 2026-11-11 (HomeKit bridge returns no values)."
   },
   {
    "datasource": {
@@ -98,12 +99,13 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT voc AS \"VOC (ug/m3)\" FROM telemetry.air_quality WHERE voc IS NOT NULL AND $__timeFilter(ts) ORDER BY ts DESC LIMIT 1",
+     "rawSql": "SELECT voc AS \"VOC (ug/m3)\" FROM telemetry.air_quality WHERE voc IS NOT NULL AND ts > now() - interval '24 hours' ORDER BY ts DESC LIMIT 1",
      "refId": "A"
     }
    ],
    "title": "Air Quality \u2014 Eve Room (rack)",
-   "type": "stat"
+   "type": "stat",
+   "description": "Fed by the HomeKit bridge on the Mac Studio, which has returned no values since 2026-11-11. Shows the Eve Room's VOC reading from the last 24 hours only."
   },
   {
    "datasource": {
@@ -149,12 +151,13 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT temp_f FROM telemetry.climate WHERE source='homekit' AND room='server_rack' AND temp_f IS NOT NULL AND $__timeFilter(ts) ORDER BY ts DESC LIMIT 1",
+     "rawSql": "SELECT temp_f FROM telemetry.climate WHERE source='homekit' AND room='server_rack' AND temp_f IS NOT NULL AND ts > now() - interval '24 hours' ORDER BY ts DESC LIMIT 1",
      "refId": "A"
     }
    ],
    "title": "Rack temp (Eve Room)",
-   "type": "stat"
+   "type": "stat",
+   "description": "Fed by the HomeKit bridge on the Mac Studio, which has returned no values since 2026-11-11. Shows the Eve Room's temperature from the last 24 hours only."
   },
   {
    "datasource": {
@@ -298,7 +301,8 @@
     }
    ],
    "title": "VOC density (air quality)",
-   "type": "timeseries"
+   "type": "timeseries",
+   "description": "Fed by the HomeKit bridge on the Mac Studio, which has returned no values since 2026-11-11. Last VOC reading: 2026-11-04."
   }
  ],
  "refresh": "1m",
