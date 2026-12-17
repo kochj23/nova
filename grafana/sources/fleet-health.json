@@ -31,7 +31,7 @@
    },
    "options": {
     "colorMode": "value",
-    "graphMode": "area",
+    "graphMode": "none",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
@@ -89,7 +89,7 @@
    },
    "options": {
     "colorMode": "value",
-    "graphMode": "area",
+    "graphMode": "none",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
@@ -151,7 +151,7 @@
    },
    "options": {
     "colorMode": "value",
-    "graphMode": "area",
+    "graphMode": "none",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
@@ -167,12 +167,13 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT round(100.0*avg(CASE WHEN up THEN 1 ELSE 0 END),2) AS value FROM public.sla_snapshots WHERE $__timeFilter(ts)",
+     "rawSql": "SELECT round(100.0*avg((status IN ('up','ok'))::int),2) AS value FROM public.health_checks WHERE $__timeFilter(checked_at) AND checked_by <> 'nova_llm_ping'",
      "refId": "A"
     }
    ],
    "title": "Overall availability (range)",
-   "type": "stat"
+   "type": "stat",
+   "description": "Share of health checks in the range that came back up, all services (health_checks). The old source, sla_snapshots, is written by NovaControl Web with pre-migration addresses for four services and read 60 %."
   },
   {
    "datasource": {
@@ -205,7 +206,7 @@
    },
    "options": {
     "colorMode": "value",
-    "graphMode": "area",
+    "graphMode": "none",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
@@ -221,12 +222,13 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT round(avg(latency_ms)) AS value FROM (SELECT DISTINCT ON (service_name) service_name,status,latency_ms,checked_at FROM public.health_checks WHERE checked_at>now()-interval '15 min' ORDER BY service_name, checked_at DESC) s WHERE status='up'",
+     "rawSql": "SELECT round(percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms)) AS value FROM (SELECT DISTINCT ON (service_name) service_name,status,latency_ms,checked_at FROM public.health_checks WHERE checked_at>now()-interval '15 min' ORDER BY service_name, checked_at DESC) s WHERE status='up' AND latency_ms IS NOT NULL",
      "refId": "A"
     }
    ],
-   "title": "Avg check latency now (ms)",
-   "type": "stat"
+   "title": "Median check latency now (ms)",
+   "type": "stat",
+   "description": "Median latency of the newest check per service. A median, because one check that stores a non-latency number in the column dragged the average to minutes."
   },
   {
    "datasource": {
@@ -237,10 +239,11 @@
     "defaults": {
      "custom": {
       "drawStyle": "line",
-      "fillOpacity": 12,
-      "lineInterpolation": "smooth",
+      "lineWidth": 2,
+      "fillOpacity": 0,
       "showPoints": "never",
-      "spanNulls": true
+      "spanNulls": 3600000,
+      "lineInterpolation": "linear"
      },
      "unit": "ms"
     },
@@ -255,14 +258,17 @@
    "options": {
     "legend": {
      "calcs": [
-      "last",
+      "lastNotNull",
       "max"
      ],
      "displayMode": "table",
-     "placement": "bottom"
+     "placement": "bottom",
+     "sortBy": "Last",
+     "sortDesc": true
     },
     "tooltip": {
-     "mode": "multi"
+     "mode": "multi",
+     "sort": "desc"
     }
    },
    "targets": [
@@ -274,12 +280,13 @@
      "editorMode": "code",
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT checked_at AS time, service_name AS metric, latency_ms AS value FROM public.health_checks WHERE $__timeFilter(checked_at) AND latency_ms IS NOT NULL AND service_name IN (SELECT service_name FROM public.health_checks WHERE checked_at>now()-interval '1h' GROUP BY 1 ORDER BY avg(latency_ms) DESC NULLS LAST LIMIT 8) ORDER BY checked_at",
+     "rawSql": "SELECT $__timeGroup(checked_at, $__interval) AS time, service_name AS metric, avg(latency_ms) AS value FROM public.health_checks WHERE $__timeFilter(checked_at) AND latency_ms BETWEEN 0 AND 600000 AND service_name IN (SELECT service_name FROM public.health_checks WHERE checked_at>now()-interval '1h' AND latency_ms BETWEEN 0 AND 600000 GROUP BY 1 ORDER BY avg(latency_ms) DESC NULLS LAST LIMIT 8) GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "Service check latency (ms) \u2014 top services",
-   "type": "timeseries"
+   "title": "Service check latency (ms) \u2014 slowest 8 services",
+   "type": "timeseries",
+   "interval": "10m"
   },
   {
    "datasource": {
@@ -290,12 +297,16 @@
     "defaults": {
      "custom": {
       "drawStyle": "line",
-      "fillOpacity": 12,
-      "lineInterpolation": "smooth",
+      "lineWidth": 2,
+      "fillOpacity": 0,
       "showPoints": "never",
-      "spanNulls": true
+      "spanNulls": 3600000,
+      "lineInterpolation": "stepAfter"
      },
-     "unit": "percent"
+     "unit": "percent",
+     "min": 0,
+     "max": 100,
+     "decimals": 0
     },
     "overrides": []
    },
@@ -308,14 +319,17 @@
    "options": {
     "legend": {
      "calcs": [
-      "last",
-      "max"
+      "lastNotNull",
+      "min"
      ],
      "displayMode": "table",
-     "placement": "bottom"
+     "placement": "right",
+     "sortBy": "Last",
+     "sortDesc": true
     },
     "tooltip": {
-     "mode": "multi"
+     "mode": "multi",
+     "sort": "desc"
     }
    },
    "targets": [
@@ -327,12 +341,14 @@
      "editorMode": "code",
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT $__timeGroup(ts,'15m') AS time, service AS metric, 100.0*avg(CASE WHEN up THEN 1 ELSE 0 END) AS value FROM public.sla_snapshots WHERE $__timeFilter(ts) GROUP BY 1, service ORDER BY 1",
+     "rawSql": "SELECT time, metric, value FROM (SELECT $__timeGroup(checked_at, $__interval) AS time, service_name AS metric, 100.0*avg((status IN ('up','ok'))::int) AS value, min(avg((status IN ('up','ok'))::int)) OVER (PARTITION BY service_name) AS worst FROM public.health_checks WHERE $__timeFilter(checked_at) AND checked_by <> 'nova_llm_ping' GROUP BY 1, 2) x WHERE worst < 1 ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "SLA uptime % over time (by service)",
-   "type": "timeseries"
+   "title": "Uptime % over time \u2014 services with a failed check in the range",
+   "type": "timeseries",
+   "description": "Share of checks that were up, per interval, from health_checks. Services at 100 % for the whole range are left out.",
+   "interval": "30m"
   },
   {
    "datasource": {
@@ -374,9 +390,29 @@
    "fieldConfig": {
     "defaults": {
      "color": {
-      "mode": "continuous-GrYlRd"
+      "mode": "thresholds"
      },
-     "unit": "percent"
+     "unit": "percent",
+     "min": 0,
+     "max": 100,
+     "decimals": 1,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 95
+       },
+       {
+        "color": "green",
+        "value": 99
+       }
+      ]
+     }
     },
     "overrides": []
    },
@@ -387,9 +423,20 @@
     "y": 13
    },
    "options": {
-    "displayMode": "gradient",
+    "displayMode": "basic",
     "orientation": "horizontal",
-    "valueMode": "text"
+    "valueMode": "color",
+    "showUnfilled": true,
+    "namePlacement": "left",
+    "minVizHeight": 14,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": true,
+     "limit": 12
+    }
    },
    "targets": [
     {
@@ -400,11 +447,11 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT service AS metric, round(100.0*avg(CASE WHEN up THEN 1 ELSE 0 END),1) AS value FROM public.sla_snapshots WHERE $__timeFilter(ts) GROUP BY service ORDER BY value ASC",
+     "rawSql": "SELECT service_name, round(100.0*avg((status IN ('up','ok'))::int),1) AS uptime FROM public.health_checks WHERE $__timeFilter(checked_at) AND checked_by <> 'nova_llm_ping' GROUP BY 1 ORDER BY 2 ASC, 1 LIMIT 12",
      "refId": "A"
     }
    ],
-   "title": "Uptime % per service (range)",
+   "title": "Uptime % per service (range) \u2014 lowest 12",
    "type": "bargauge"
   }
  ],

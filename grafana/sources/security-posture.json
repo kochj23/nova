@@ -167,8 +167,9 @@
      "refId": "A"
     }
    ],
-   "title": "Packages updated (range)",
-   "type": "stat"
+   "title": "Nightly upgrade runs (range)",
+   "type": "stat",
+   "description": "Rows in package_updates: one per host and package manager per nightly run, not one per package."
   },
   {
    "datasource": {
@@ -306,7 +307,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS \"Time\", hostname AS \"Host\", severity AS \"Sev\", event_type AS \"Type\", left(path,50) AS \"Path\" FROM telemetry.endpoint_events WHERE resolved=false AND $__timeFilter(ts) ORDER BY ts DESC LIMIT 25",
+     "rawSql": "SELECT ts AS \"Time\", hostname AS \"Host\", severity AS \"Sev\", event_type AS \"Type\", left(regexp_replace(path, '^/(Users|home)/[^/]+', '~'),60) AS \"Path\" FROM telemetry.endpoint_events WHERE resolved=false AND $__timeFilter(ts) ORDER BY ts DESC LIMIT 25",
      "refId": "A"
     }
    ],
@@ -338,12 +339,13 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS \"Time\", host_name AS \"Host\", package_name AS \"Package\", old_version AS \"From\", new_version AS \"To\" FROM public.package_updates WHERE $__timeFilter(ts) ORDER BY ts DESC LIMIT 20",
+     "rawSql": "SELECT ts AS \"Time\", host_name AS \"Host\", package_name AS \"Run\", left(regexp_replace(new_version, '\\s+', ' ', 'g'), 120) AS \"Tool output (start)\" FROM public.package_updates WHERE $__timeFilter(ts) ORDER BY ts DESC LIMIT 20",
      "refId": "A"
     }
    ],
-   "title": "Recent package updates",
-   "type": "table"
+   "title": "Nightly package upgrade runs",
+   "type": "table",
+   "description": "One row per host and package manager from the 03:00 upgrade job. The job records the run and the first lines of the tool output, not per-package old and new versions."
   },
   {
    "datasource": {
@@ -370,11 +372,11 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT created_at AS \"Time\", watcher_id AS \"Watcher\", event_type AS \"Event\", action_taken AS \"Action\" FROM public.watcher_events WHERE $__timeFilter(created_at) ORDER BY created_at DESC LIMIT 20",
+     "rawSql": "SELECT e.created_at AS \"Time\", coalesce(w.name, e.watcher_id::text) AS \"Watcher\", e.event_type AS \"Event\", e.action_taken AS \"Action\" FROM public.watcher_events e LEFT JOIN public.watchers w ON w.watcher_id = e.watcher_id WHERE $__timeFilter(e.created_at) ORDER BY e.created_at DESC LIMIT 20",
      "refId": "A"
     }
    ],
-   "title": "Config-watcher events",
+   "title": "Watcher events (RSS and page watchers)",
    "type": "table"
   },
   {
@@ -385,7 +387,8 @@
    "fieldConfig": {
     "defaults": {
      "color": {
-      "mode": "continuous-GrYlRd"
+      "mode": "fixed",
+      "fixedColor": "blue"
      },
      "unit": "short"
     },
@@ -400,7 +403,18 @@
    "options": {
     "displayMode": "gradient",
     "orientation": "horizontal",
-    "valueMode": "text"
+    "valueMode": "color",
+    "showUnfilled": true,
+    "namePlacement": "left",
+    "minVizHeight": 12,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": true,
+     "limit": 30
+    }
    },
    "targets": [
     {
@@ -411,7 +425,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT host_name AS metric, count(*) AS value FROM public.software_inventory s WHERE ts=(SELECT max(ts) FROM public.software_inventory s2 WHERE s2.host_name=s.host_name) GROUP BY host_name ORDER BY value DESC",
+     "rawSql": "SELECT s.host_name AS metric, count(*) AS value FROM public.software_inventory s JOIN (SELECT host_name, max(ts) AS mts FROM public.software_inventory WHERE ts > now() - interval '8 days' GROUP BY 1) l ON l.host_name = s.host_name AND s.ts = l.mts GROUP BY 1 ORDER BY value DESC",
      "refId": "A"
     }
    ],

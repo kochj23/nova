@@ -127,11 +127,24 @@ CONTROL_PLANE = ("Office-M4-2", "office-m4-2", "nova-core8")   # Studio renamed 
 STABLE_PY = f"/opt/homebrew/opt/{WANT_FORMULA}/bin/python{WANT_PREFIX}"   # not the floating python3
 
 
+def scheduled_off(node: str, ip: str) -> str | None:
+    """The node when it is powered off ON PURPOSE right now (service_config node_power_schedule; nova-core6 is off
+    22:00-10:00), else None. Skipped, not counted broken: the nightly "ssh: No route to host" was 10 consecutive
+    failures, so the scheduler quarantined this guard until its next restart. Fail-open."""
+    try:
+        import nova_power_schedule
+        return nova_power_schedule.mentioned_off_node(f"{node} {ip}")
+    except Exception:
+        return None
+
+
 def sweep_fleet(flags: set[str]) -> int:
     """Run this guard on every FLEET_MACS host over ssh; returns how many are still broken."""
     broken = 0
     passthru = [f for f in ("--repair", "--quiet") if f in flags]
     for node, ip in FLEET_MACS.items():
+        if scheduled_off(node, ip):
+            continue
         cmd = ["ssh", "-o", "ConnectTimeout=10", "-o", "BatchMode=yes", ip, STABLE_PY,
                "/Volumes/nas/nova-fs/scripts/nova_python_guard.py", "--local", *passthru]
         try:

@@ -173,6 +173,31 @@ def get_remote_memory(ip):
     return None, None, None
 
 
+def _parse_loadavg(output):
+    """'{ 8.41 7.92 7.50 }' (sysctl -n vm.loadavg) -> (8.41, 7.92, 7.5); None when unreadable."""
+    try:
+        vals = [float(x) for x in output.replace("{", " ").replace("}", " ").split()[:3]]
+        return tuple(vals) if len(vals) == 3 else None
+    except ValueError:
+        return None
+
+
+def get_mac_load(ip, local):
+    """Load averages for a macOS host: this host directly, another one over SSH. None = unknown."""
+    try:
+        if local:
+            return os.getloadavg()
+        r = subprocess.run(
+            ["ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", ip, "sysctl", "-n", "vm.loadavg"],
+            capture_output=True, text=True, timeout=10,
+        )
+        if r.returncode == 0:
+            return _parse_loadavg(r.stdout)
+    except Exception as e:
+        log(f"Load average for {ip} failed: {e}", "WARN")
+    return None
+
+
 def get_local_disk():
     """Get disk usage for local mounts."""
     disks = []
@@ -279,23 +304,29 @@ async def build_snapshot(device_name, device_ip):
     async with pool.acquire() as conn:
         cpu_row = await conn.fetchrow("""
             SELECT
-                (SELECT metric_value FROM snmp_metrics WHERE device_name=$1 AND metric_name='cpu_load_1min' ORDER BY timestamp DESC LIMIT 1) as load1,
-                (SELECT metric_value FROM snmp_metrics WHERE device_name=$1 AND metric_name='cpu_load_5min' ORDER BY timestamp DESC LIMIT 1) as load5,
-                (SELECT metric_value FROM snmp_metrics WHERE device_name=$1 AND metric_name='cpu_load_15min' ORDER BY timestamp DESC LIMIT 1) as load15
+                (SELECT metric_value FROM snmp_metrics WHERE device_name=$1 AND metric_name='cpu_load_1min' AND timestamp > now() - interval '15 minutes' ORDER BY timestamp DESC LIMIT 1) as load1,
+                (SELECT metric_value FROM snmp_metrics WHERE device_name=$1 AND metric_name='cpu_load_5min' AND timestamp > now() - interval '15 minutes' ORDER BY timestamp DESC LIMIT 1) as load5,
+                (SELECT metric_value FROM snmp_metrics WHERE device_name=$1 AND metric_name='cpu_load_15min' AND timestamp > now() - interval '15 minutes' ORDER BY timestamp DESC LIMIT 1) as load15
         """, device_name)
 
     cores = HOST_CORES.get(device_name, 4)
-    load1 = cpu_row["load1"] if cpu_row and cpu_row["load1"] else 0
-    load5 = cpu_row["load5"] if cpu_row and cpu_row["load5"] else 0
-    load15 = cpu_row["load15"] if cpu_row and cpu_row["load15"] else 0
-    cpu_headroom = max(0, 100.0 * (1.0 - load5 / cores))
+    # Load is None when nobody measured it in the last 15 minutes (host off, no snmpd). It used
+    # to fall back to 0, which wrote "load 0, CPU headroom 100%" for every host from 2026-10-03
+    # (the poller stopped storing load) until 2026-12-17. Unknown is stored as NULL, not as idle.
+    loads = None
+    if device_name in MACOS_HOSTS:      # the Macs answer for themselves, as they do for memory
+        loads = get_mac_load(MACOS_HOSTS[device_name]["ip"], MACOS_HOSTS[device_name]["local"])
+    if loads is None and cpu_row and cpu_row["load5"] is not None:
+        loads = (cpu_row["load1"], cpu_row["load5"], cpu_row["load15"])
+    load1, load5, load15 = loads if loads else (None, None, None)
+    cpu_headroom = max(0, 100.0 * (1.0 - load5 / cores)) if load5 is not None else None
     # cpu_headroom SATURATES at 0 the instant load reaches core count, so it can't tell a
     # healthy 1x box from a genuinely-drowning 3x box — both read 0, and the old status gated
     # 'crit' at headroom<10 (load 0.9x cores), paging on well-utilized hardware. The honest
     # signal is load-per-core (run-queue depth normalized by cores), the classic *nix rule:
     # under 1x is fine, 1-2x is 'busy, watch it', past ~2x sustained is real pressure. Status
     # is gated on THIS, not the saturating headroom. (Jordan's Solaris-admin heuristic, 2026-08-11)
-    cpu_load_ratio = (load5 / cores) if cores else 0.0
+    cpu_load_ratio = (load5 / cores) if cores and load5 is not None else 0.0
 
     mem_total, mem_used, mem_free = None, None, None
     swap_headroom = None   # % of swap still free; None = unknown/macOS (don't gate on it)
@@ -388,7 +419,7 @@ async def build_snapshot(device_name, device_ip):
         "cpu_load_5m": load5,
         "cpu_load_15m": load15,
         "cpu_cores": cores,
-        "cpu_headroom_pct": round(cpu_headroom, 1),
+        "cpu_headroom_pct": round(cpu_headroom, 1) if cpu_headroom is not None else None,
         "mem_total_mb": round(mem_total, 1) if mem_total else None,
         "mem_used_mb": round(mem_used, 1) if mem_used else None,
         "mem_free_mb": round(mem_free, 1) if mem_free else None,
@@ -406,7 +437,7 @@ async def build_snapshot(device_name, device_ip):
              disks, disk_worst_pct, overall_status)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
         """, device_ip, device_name, load1, load5, load15, cores,
-            round(cpu_headroom, 1),
+            round(cpu_headroom, 1) if cpu_headroom is not None else None,
             round(mem_total, 1) if mem_total else None,
             round(mem_used, 1) if mem_used else None,
             round(mem_free, 1) if mem_free else None,
@@ -482,7 +513,7 @@ async def evaluate_alerts(snapshot):
 # ── Main Loop ────────────────────────────────────────────────────────────────
 
 MONITORED_HOSTS = [
-    {"name": "mac-studio", "ip": "127.0.0.1"},
+    {"name": "mac-studio", "ip": "192.168.1.6"},   # recorded address; collection is local (MACOS_HOSTS)
     {"name": "mac-mini", "ip": "192.168.1.77"},
     {"name": "tv-movies-mini", "ip": "192.168.1.7"},
     {"name": "udm-pro", "ip": "192.168.1.1"},

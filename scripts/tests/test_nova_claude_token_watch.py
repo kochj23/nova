@@ -106,9 +106,10 @@ class TestUnit(unittest.TestCase):
         cur = conn.cursor.return_value.__enter__.return_value
         with patch.object(psycopg2, "connect", return_value=conn):
             tw._record(-3.0)
-        params = cur.execute.call_args[0][1]
-        self.assertEqual(params[:2], ("down", 0))
-        self.assertIn("-3.0h", params[2])
+        sql, params = cur.execute.call_args[0]
+        self.assertEqual(params[0], "down")
+        self.assertIn("-3.0h", params[1])
+        self.assertNotIn("latency_ms", sql)   # seconds-until-expiry must never land in the latency column
 
 
 class TestIntegration(unittest.TestCase):
@@ -120,7 +121,7 @@ class TestIntegration(unittest.TestCase):
 
     def test_health_row_goes_to_health_checks(self):
         self.assertIn("INSERT INTO health_checks", SRC)
-        self.assertIn("%s,%s,%s", SRC)
+        self.assertIn("%s,%s)", SRC)
         self.assertIn("dbname=nova_ops", tw.DSN)
 
 

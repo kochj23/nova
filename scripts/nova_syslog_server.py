@@ -193,7 +193,7 @@ SENSITIVE_PATHS_RE = re.compile(
 # read), fired ~1x/day, and drove a chronic sensitive_access escalation storm.
 # Added below. A hostile keychain dump is not inputanalyticsd/GenerativeModels.
 SENSITIVE_BENIGN_RE = re.compile(
-    r"keychainsharingmessagingd|Sandbox:\s*(deny|allow)|"
+    r"keychainsharingmessagingd|Sandbox:\s*(\S+\s+)?(deny|allow)|"   # "Sandbox: oahd(123) deny(1) ..."
     r"\b(secd|securityd|trustd|apsd|cloudd|akd|CommCenter|inputanalyticsd)\b|"
     r"ExternalPartnerCredentialStorage|"
     r"com\.apple\.(security|keychain|logind|defaults|cfprefs|"

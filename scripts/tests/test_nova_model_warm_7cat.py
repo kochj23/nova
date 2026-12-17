@@ -34,9 +34,10 @@ class _Cur:
     def fetchone(self): return (self.place,) if self.place else None
 
 
-def _run_main(place, get, post, argv=("x",)):
+def _run_main(place, get, post, argv=("x",), off=None):
     cur = _Cur(place); conn = MagicMock(); conn.cursor.return_value = cur
     with patch.object(mw.psycopg2, "connect", return_value=conn), patch.object(mw, "_get", get), \
+            patch.object(mw, "scheduled_off", side_effect=off or (lambda url: None)), \
             patch.object(mw, "_post", post), patch.object(sys, "argv", list(argv)), redirect_stdout(io.StringIO()) as out:
         rc = mw.main()
     return rc, out.getvalue(), cur
@@ -102,6 +103,7 @@ class TestRetry(unittest.TestCase):
         conn = MagicMock(); conn.cursor.return_value = _Cur({})
         loaded = {"models": [{"name": m} for ms in mw.DEFAULT_PLACEMENT.values() for m in ms]}
         with patch.object(mw.psycopg2, "connect", side_effect=[OSError("x"), conn]) as c, patch.object(mw.time, "sleep"), \
+                patch.object(mw, "scheduled_off", return_value=None), \
                 patch.object(mw, "_get", MagicMock(return_value=loaded)), patch.object(mw, "_post", MagicMock()), \
                 patch.object(sys, "argv", ["x"]), redirect_stdout(io.StringIO()):   # never warm the live fleet
             self.assertEqual(mw.main(), 0)
@@ -115,6 +117,25 @@ class TestRetry(unittest.TestCase):
 
 
 class TestUnit(unittest.TestCase):
+    def test_scheduled_off_node_is_skipped_not_failed(self):
+        place = {"http://192.168.1.252:11434": ["qwen3.5:9b"], "http://192.168.1.6:11434": ["qwen3.5:9b"]}
+        def get(url, timeout=5):
+            if "1.252" in url: raise OSError("Host is down")
+            return {"models": [{"name": "qwen3.5:9b", "expires_at": "2319-01-01T00:00:00"}]}
+        rc, out, _ = _run_main(place, get, MagicMock(return_value={}),
+                               off=lambda url: "nova-core6" if "1.252" in url else None)
+        self.assertEqual(rc, 0); self.assertIn("scheduled power-off", out); self.assertNotIn("FAILED to pin", out)
+        rc, out, _ = _run_main(place, get, MagicMock(return_value={}))   # outside the window the same outage still fails
+        self.assertEqual(rc, 1); self.assertIn("FAILED to pin", out)
+
+    def test_scheduled_off_reads_the_power_schedule_and_fails_open(self):
+        import nova_power_schedule as ps
+        with patch.object(ps, "mentioned_off_node", return_value="nova-core7") as m:
+            self.assertEqual(mw.scheduled_off("http://nova-core7.digitalnoise.net:11434"), "nova-core7")
+        m.assert_called_once_with("http://nova-core7.digitalnoise.net:11434")
+        with patch.object(ps, "mentioned_off_node", side_effect=RuntimeError("pg")):
+            self.assertIsNone(mw.scheduled_off("http://x:11434"))
+
     def test_embed_model_is_first_wherever_it_is_placed_with_big_models(self):
         for url, models in mw.DEFAULT_PLACEMENT.items():
             if "nomic-embed-text:latest" in models and any("qwen3:30b" in m or "nova:" in m for m in models):

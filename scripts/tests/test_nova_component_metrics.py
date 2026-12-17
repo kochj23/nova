@@ -165,6 +165,38 @@ class TestIntegration(unittest.TestCase):
         self.assertEqual(rows[0][8], 1)
 
 
+class TestRemoteHosts(unittest.TestCase):
+    """The task runs on nova-core; most components live on the Studio."""
+
+    def test_no_component_probes_loopback(self):
+        self.assertFalse([c["name"] for c in cm.COMPONENTS if c.get("host") in ("127.0.0.1", "localhost")])
+        self.assertTrue(all(c.get("host") or c.get("node") for c in cm.COMPONENTS))
+
+    def test_retired_llama_server_is_not_a_component(self):
+        self.assertNotIn("llama_server", [c["name"] for c in cm.COMPONENTS])   # retired 2026-12-04; was a permanent "down"
+        self.assertFalse([c["name"] for c in cm.COMPONENTS if c.get("port") == 11435])
+
+    def test_remote_process_only_component_judged_by_fresh_data(self):
+        comps = [{"name": "poller", "node": "192.168.1.250", "proc": "p.py", "write_sql": "SELECT 1", "stale_sla_s": 60}]
+        with patch.object(cm, "COMPONENTS", comps), patch.object(cm, "snapshot_processes", return_value=[]), \
+             patch.object(cm, "find_process", return_value=(None, None, None)) as fp:
+            fresh = cm.collect(_Conn(age=10.0))
+            stale = cm.collect(_Conn(age=999.0))
+        fp.assert_not_called()                                  # another host's process table is not ours
+        self.assertEqual((fresh[0][3], fresh[0][8]), (1, 1))
+        self.assertIn("data freshness", fresh[0][9])
+        self.assertEqual((stale[0][3], stale[0][8]), (0, 0))
+
+    def test_loopback_only_component_falls_back_to_registry(self):
+        comps = [{"name": "hk", "host": "192.168.1.250", "port": 9, "health_path": None, "registry": ("n", "hk")}]
+        with patch.object(cm, "COMPONENTS", comps), patch.object(cm, "snapshot_processes", return_value=[]), \
+             patch.object(cm, "tcp_probe", return_value=0):
+            with patch.object(cm, "registry_up", return_value=True):
+                self.assertEqual(cm.collect(_Conn())[0][3], 1)
+            with patch.object(cm, "registry_up", return_value=False):
+                self.assertEqual(cm.collect(_Conn())[0][3], 0)
+
+
 class TestFunctional(unittest.TestCase):
     def test_stale_and_empty_tables_flagged(self):
         comps = [{"name": "stale", "proc": "a", "write_sql": "SELECT 1", "stale_sla_s": 60},

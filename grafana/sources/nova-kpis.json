@@ -68,7 +68,8 @@
         "value": null
        }
       ]
-     }
+     },
+     "unit": "locale"
     },
     "overrides": []
    },
@@ -175,7 +176,7 @@
      "refId": "A"
     }
    ],
-   "title": "Ollama VRAM (GB)",
+   "title": "Ollama model memory loaded on the Studio (GB)",
    "type": "stat"
   },
   {
@@ -261,8 +262,9 @@
      "refId": "A"
     }
    ],
-   "title": "API cost today ($)",
-   "type": "stat"
+   "title": "API cost today ($) \u2014 not recorded",
+   "type": "stat",
+   "description": "nova_meta_poller reads this from a state file (api_costs.json) that does not exist on the Studio, so the metric has been 0 for at least 120 days. Nothing writes the file."
   },
   {
    "datasource": {
@@ -394,12 +396,28 @@
     "defaults": {
      "custom": {
       "drawStyle": "line",
-      "fillOpacity": 10,
-      "spanNulls": true
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": 3600000,
+      "lineInterpolation": "linear"
      },
      "unit": "decgbytes"
     },
-    "overrides": []
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Studio volumes used"
+      },
+      "properties": [
+       {
+        "id": "custom.axisPlacement",
+        "value": "right"
+       }
+      ]
+     }
+    ]
    },
    "gridPos": {
     "h": 9,
@@ -415,7 +433,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "time_series",
-     "rawSql": "SELECT ts AS time, value AS value, 'pg_size_gb' AS metric FROM telemetry.nova_meta WHERE metric='pg_size_gb' AND $__timeFilter(ts) ORDER BY ts",
+     "rawSql": "SELECT ts AS time, value AS \"Postgres size\" FROM telemetry.nova_meta WHERE metric='pg_size_gb' AND $__timeFilter(ts) ORDER BY ts",
      "refId": "A"
     },
     {
@@ -424,12 +442,27 @@
       "uid": "nova-ops-pg"
      },
      "format": "time_series",
-     "rawSql": "SELECT ts AS time, value AS value, 'disk_used_gb' AS metric FROM telemetry.nova_meta WHERE metric='disk_used_gb' AND $__timeFilter(ts) ORDER BY ts",
+     "rawSql": "SELECT ts AS time, value AS \"Studio volumes used\" FROM telemetry.nova_meta WHERE metric='disk_used_gb' AND $__timeFilter(ts) ORDER BY ts",
      "refId": "B"
     }
    ],
-   "title": "PG size + disk used (GB)",
-   "type": "timeseries"
+   "title": "Postgres size, and space used on the Studio's / and /Volumes/Data",
+   "type": "timeseries",
+   "options": {
+    "legend": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "sortBy": "Last",
+     "sortDesc": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
   }
  ],
  "refresh": "1m",

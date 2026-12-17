@@ -55,7 +55,8 @@ ENDPOINTS = [
     ("nova-core8/.6",   "mlx",      "http://192.168.1.6:5050"),
     ("nova-core10/.77", "mlx",      "http://192.168.1.77:5050"),
     ("nova-core9/.7",   "mlx",      "http://192.168.1.7:5050"),    # 2026-10-05: Qwen3-8B-4bit, LaunchAgent net.digitalnoise.mlx-server
-    ("nova-core8/.6",   "llamacpp", "http://192.168.1.6:11435"),
+    # llama.cpp (.6:11435) retired 2026-12-04 (inference-router front door; launchd job stopped on purpose) — not
+    # pinged, or the board shows a server nobody runs as "LLM DOWN". Re-add this row if llama-server is ever started again.
 ]
 
 
@@ -176,6 +177,14 @@ def placed_for(url: str):
     return PLACEMENT.get(url)
 
 
+def embed_only(url: str) -> bool:
+    """True when the node's placement pins embedding models only (nova-core5, and nova-core7 since 2026-12-04).
+    Such a node is not a chat node: a generation ping has nothing to ask, and used to report it "down: no models"
+    for ever. Embedding nodes are covered by the memory prober, so they are not pinged here."""
+    placed = placed_for(url)
+    return bool(placed) and all("embed" in (m or "").lower() for m in placed)
+
+
 def smallest_model(available: list) -> str | None:
     gen = [m for m in available if "embed" not in (m.get("name") or "").lower()]
     return sorted(gen, key=lambda m: m.get("size", 10**15))[0].get("name") if gen else None
@@ -260,8 +269,9 @@ def main():
     global CHAT_MODEL
     CHAT_MODEL = load_chat_model()
     PLACEMENT.clear(); PLACEMENT.update(load_placement())
-    with ThreadPoolExecutor(max_workers=len(ENDPOINTS)) as ex:
-        results = list(ex.map(probe, ENDPOINTS))
+    endpoints = [ep for ep in ENDPOINTS if not (ep and embed_only(ep[2]))]
+    with ThreadPoolExecutor(max_workers=max(1, len(endpoints))) as ex:
+        results = list(ex.map(probe, endpoints))
     for r in results:
         log(f"{r['kind']:8} {r['node']:16} {r['status']:5} {str(r['latency_ms'])+'ms' if r['latency_ms'] is not None else '-':>8}  model={r['model']}  loaded={len(r['loaded'])}  {r['error']}")
     prev, cur = {}, None

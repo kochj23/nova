@@ -773,12 +773,19 @@ def gather_evidence(cur, cluster: dict, task_hosts: dict, do_syslog: bool = True
                 "AND event ~* '(outage|battery|power_?loss|unplug|brownout)'", (lead, e))
     ev["power_events"] = int((cur.fetchone() or (0,))[0])
 
+    sl = None
     if do_syslog:
-        sl = syslog_evidence(cur, lead - span, lead, e)
+        try:
+            sl = syslog_evidence(cur, lead - span, lead, e)
+        except Exception as ex:   # noqa: BLE001
+            # The regex scan of up to SYSLOG_MAX_ROWS lines runs right at the statement timeout (~150k syslog
+            # lines/hour, 2026-12): optional evidence must not fail the whole detection (13 failed runs in a day).
+            log(f"syslog evidence skipped: {type(ex).__name__}: {str(ex).strip()[:120]}")
+    if sl is None:
+        ev["syslog_skipped"] = True
+    else:
         ev["boots"] = {h: f"{n} line(s)" for h, n in sl.pop("_boots", {}).items() if h}
         ev["syslog"] = sl
-    else:
-        ev["syslog_skipped"] = True
     return ev
 
 
@@ -820,7 +827,7 @@ def evaluate(cur, lookback_min: int, window_min: int, now: datetime | None = Non
         cands = build_candidates(c["members"], ev)
         named, verdict = pick_verdict(cands)
         if ev.get("syslog_skipped"):
-            verdict += " [syslog not checked: time budget]"
+            verdict += " [syslog not checked: time budget]"   # the run's deadline, or the syslog query's own timeout
         out.append({"cluster": c, "candidates": cands, "named": named, "verdict": verdict,
                     "duration": expected_duration(named), "incidents": related_incidents(cur, c)})
     return out

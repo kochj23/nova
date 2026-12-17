@@ -509,6 +509,12 @@ def _parse_snmp_value(val):
     """Parse SNMP value string to float, handling various output formats."""
     if not val or val.startswith("No Such"):
         return None
+    # net-snmp on Linux prints DisplayString values quoted under -Oqv ('"1.81"'); the UCD load
+    # averages (laLoad) are such strings, so unquoted parsing dropped every cpu_load_* sample
+    # after the poller moved from macOS to nova-core (2026-10-03).
+    val = val.strip().strip('"')
+    if not val:
+        return None
     # Timeticks: (12345) 0:02:03.45
     if "Timeticks:" in val or val.startswith("("):
         m = val.split("(")[-1].split(")")[0]

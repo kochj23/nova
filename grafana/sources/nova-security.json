@@ -246,14 +246,17 @@
      "displayMode": "table",
      "placement": "right",
      "values": [
-      "value"
+      "value",
+      "percent"
      ]
     },
     "pieType": "donut",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "fields": "",
+     "values": true
     }
    },
    "targets": [
@@ -320,7 +323,7 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT src_ip::text AS \"Source\", COUNT(*) AS \"Events\", MAX(rule_level) AS \"Max Level\" FROM security_events WHERE src_ip IS NOT NULL AND ts > NOW() - INTERVAL '7 days' GROUP BY 1 ORDER BY 2 DESC LIMIT 10",
+     "rawSql": "SELECT host(src_ip) AS \"Source\", COUNT(*) AS \"Events\", MAX(rule_level) AS \"Max Level\" FROM security_events WHERE src_ip IS NOT NULL AND ts > NOW() - INTERVAL '7 days' GROUP BY 1 ORDER BY 2 DESC LIMIT 10",
      "refId": "A"
     }
    ],
@@ -347,7 +350,11 @@
    },
    "fieldConfig": {
     "defaults": {
-     "unit": "short"
+     "unit": "short",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     }
     },
     "overrides": []
    },
@@ -467,7 +474,7 @@
      "refId": "A"
     }
    ],
-   "title": "Warnings (30d)",
+   "title": "Scan warnings (30d)",
    "type": "stat"
   },
   {
@@ -509,19 +516,23 @@
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
-    }
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value_and_name"
    },
    "targets": [
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT COUNT(*) AS \"Critical\" FROM security_scan_results WHERE status = 'critical' AND scan_time > NOW() - INTERVAL '30 days'",
+     "rawSql": "SELECT COUNT(*) FILTER (WHERE status = 'critical') AS \"Critical\", COUNT(*) FILTER (WHERE status = 'error') AS \"Errored\" FROM security_scan_results WHERE scan_time > NOW() - INTERVAL '30 days'",
      "refId": "A"
     }
    ],
-   "title": "Critical Scans (30d)",
-   "type": "stat"
+   "title": "Scans critical / errored (30d)",
+   "type": "stat",
+   "description": "critical = the scanner found something; error = the scan itself did not produce a usable result (every AIDE run since 2026-10-02)."
   },
   {
    "datasource": {
@@ -530,7 +541,48 @@
    },
    "fieldConfig": {
     "defaults": {},
-    "overrides": []
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Status"
+      },
+      "properties": [
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       },
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "clean": {
+            "color": "green",
+            "index": 0
+           },
+           "warning": {
+            "color": "orange",
+            "index": 1
+           },
+           "error": {
+            "color": "orange",
+            "index": 2
+           },
+           "critical": {
+            "color": "red",
+            "index": 3
+           }
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
    },
    "gridPos": {
     "h": 8,
@@ -546,7 +598,7 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT scan_time AS \"Time\", host_name AS \"Host\", host_ip AS \"IP\", scan_type AS \"Type\", status AS \"Status\", duration_ms AS \"Duration ms\" FROM security_scan_results ORDER BY scan_time DESC LIMIT 20",
+     "rawSql": "SELECT scan_time AS \"Time\", host_name AS \"Host\", scan_type AS \"Type\", status AS \"Status\", round(duration_ms/1000.0) AS \"Duration s\" FROM security_scan_results ORDER BY scan_time DESC LIMIT 20",
      "refId": "A"
     }
    ],
@@ -576,12 +628,13 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT host_name AS \"Host\", ROUND(score::numeric, 2) AS \"Threat Score\", ts AS \"Last Updated\" FROM host_threat_scores ORDER BY score DESC LIMIT 15",
+     "rawSql": "SELECT \"Host\", \"Threat Score\", \"Last Updated\" FROM (SELECT DISTINCT ON (host_name) host_name AS \"Host\", round(score::numeric, 0) AS \"Threat Score\", ts AS \"Last Updated\" FROM host_threat_scores WHERE ts > now() - interval '1 day' ORDER BY host_name, ts DESC) s ORDER BY 2 DESC",
      "refId": "A"
     }
    ],
-   "title": "Host Threat Scores",
-   "type": "table"
+   "title": "Host threat scores (latest, last 24 h)",
+   "type": "table",
+   "description": "Newest score per host from the Wazuh bridge (recomputed every 2 minutes from the last hour of events). The old query sorted all history by score and showed September peaks."
   },
   {
    "collapsed": false,
@@ -826,14 +879,17 @@
      "displayMode": "table",
      "placement": "right",
      "values": [
-      "value"
+      "value",
+      "percent"
      ]
     },
     "pieType": "donut",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "fields": "",
+     "values": true
     }
    },
    "targets": [
@@ -844,7 +900,7 @@
      "refId": "A"
     }
    ],
-   "title": "Events by Host",
+   "title": "Syslog events by host (top 10)",
    "type": "piechart"
   },
   {
@@ -882,7 +938,7 @@
      "refId": "A"
     }
    ],
-   "title": "Threat Types",
+   "title": "Syslog threat types (range)",
    "type": "barchart"
   },
   {
@@ -907,7 +963,6 @@
     "x": 0,
     "y": 48
    },
-   "id": 25,
    "options": {
     "legend": {
      "displayMode": "list",
@@ -921,7 +976,7 @@
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT date_trunc('hour', received_at) AS time, 'SSH' AS metric, COUNT(*) AS value FROM syslog_events WHERE app_name = 'sshd' AND $__timeFilter(received_at) GROUP BY 1 ORDER BY 1",
+     "rawSql": "SELECT date_trunc('hour', received_at) AS time, 'SSH' AS metric, COUNT(*) AS value FROM syslog_events WHERE app_name IN ('sshd', 'sshd-session') AND $__timeFilter(received_at) GROUP BY 1 ORDER BY 1",
      "refId": "A"
     },
     {

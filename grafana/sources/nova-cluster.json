@@ -1052,7 +1052,7 @@
     ]
    },
    "gridPos": {
-    "h": 9,
+    "h": 11,
     "w": 11,
     "x": 0,
     "y": 7
@@ -1182,7 +1182,7 @@
     ]
    },
    "gridPos": {
-    "h": 9,
+    "h": 11,
     "w": 4,
     "x": 11,
     "y": 7
@@ -1263,7 +1263,7 @@
     "overrides": []
    },
    "gridPos": {
-    "h": 9,
+    "h": 11,
     "w": 9,
     "x": 15,
     "y": 7
@@ -1444,7 +1444,7 @@
     "h": 4,
     "w": 8,
     "x": 0,
-    "y": 16
+    "y": 18
    },
    "id": 13,
    "options": {
@@ -1525,7 +1525,7 @@
     "h": 7,
     "w": 8,
     "x": 0,
-    "y": 20
+    "y": 22
    },
    "id": 14,
    "options": {
@@ -1556,7 +1556,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT DISTINCT ON (node_name, service_name) node_name || '  \u00b7  ' || replace(service_name,'llm:','') AS name,\n       CASE WHEN status='up' THEN latency_ms ELSE -1 END AS latency\nFROM health_checks WHERE checked_by='nova_llm_ping' AND checked_at > now()-interval '6 hours'\nORDER BY node_name, service_name, checked_at DESC",
+     "rawSql": "SELECT DISTINCT ON (node_name, service_name) node_name || '  \u00b7  ' || replace(service_name,'llm:','') AS name,\n       CASE WHEN status='up' THEN latency_ms ELSE -1 END AS latency\nFROM health_checks WHERE checked_by='nova_llm_ping' AND checked_at > now()-interval '30 minutes'\nORDER BY node_name, service_name, checked_at DESC",
      "refId": "A"
     }
    ],
@@ -1634,7 +1634,7 @@
     "h": 4,
     "w": 8,
     "x": 8,
-    "y": 16
+    "y": 18
    },
    "id": 15,
    "options": {
@@ -1814,7 +1814,7 @@
     "h": 7,
     "w": 8,
     "x": 8,
-    "y": 20
+    "y": 22
    },
    "id": 16,
    "options": {
@@ -1851,7 +1851,7 @@
     "type": "grafana-postgresql-datasource",
     "uid": "nova-ops-pg"
    },
-   "description": "pg_stat_replication on the primary (3 standbys expected: .7 .10 .125)",
+   "description": "pg_stat_replication on the primary (3 standbys expected: .7 .10 .150)",
    "fieldConfig": {
     "defaults": {
      "color": {
@@ -1886,7 +1886,7 @@
     "h": 4,
     "w": 8,
     "x": 16,
-    "y": 16
+    "y": 18
    },
    "id": 17,
    "options": {
@@ -1956,7 +1956,7 @@
     "h": 4,
     "w": 8,
     "x": 16,
-    "y": 20
+    "y": 22
    },
    "id": 18,
    "options": {
@@ -2056,7 +2056,7 @@
     "h": 3,
     "w": 8,
     "x": 16,
-    "y": 24
+    "y": 26
    },
    "id": 19,
    "options": {

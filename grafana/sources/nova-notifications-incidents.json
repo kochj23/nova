@@ -70,17 +70,20 @@
    "id": 2,
    "options": {
     "legend": {
-     "displayMode": "list",
+     "displayMode": "table",
      "placement": "right",
      "values": [
-      "value"
+      "value",
+      "percent"
      ]
     },
     "pieType": "donut",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "fields": "",
+     "values": true
     }
    },
    "targets": [
@@ -218,15 +221,15 @@
        },
        {
         "color": "orange",
-        "value": 30
+        "value": 1800
        },
        {
         "color": "red",
-        "value": 120
+        "value": 7200
        }
       ]
      },
-     "unit": "m"
+     "unit": "s"
     },
     "overrides": []
    },
@@ -250,11 +253,11 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT round((avg(mttr_s) / 60.0)::numeric, 1) AS \"MTTR (min)\" FROM telemetry.incidents WHERE status = 'resolved' AND mttr_s IS NOT NULL;",
+     "rawSql": "SELECT round(avg(mttr_s)::numeric) AS \"MTTR\" FROM telemetry.incidents WHERE status = 'resolved' AND mttr_s IS NOT NULL AND $__timeFilter(opened_at)",
      "refId": "A"
     }
    ],
-   "title": "MTTR Avg (minutes)",
+   "title": "MTTR, incidents resolved in the range",
    "type": "stat"
   },
   {
@@ -324,21 +327,23 @@
    "id": 7,
    "options": {
     "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
+     "showLegend": false
     },
     "orientation": "horizontal",
-    "xField": "Host"
+    "xField": "Host",
+    "xTickLabelSpacing": 0,
+    "showValue": "always",
+    "barWidth": 0.7
    },
    "targets": [
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT coalesce(host, 'unknown') AS \"Host\", count(*) AS \"Incidents\" FROM telemetry.incidents WHERE $__timeFilter(opened_at) GROUP BY host ORDER BY \"Incidents\" DESC;",
+     "rawSql": "SELECT coalesce(host, 'unknown') AS \"Host\", count(*) AS \"Incidents\" FROM telemetry.incidents WHERE $__timeFilter(opened_at) GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 10",
      "refId": "A"
     }
    ],
-   "title": "Incidents by Host",
+   "title": "Incidents by host (top 10 in the range)",
    "type": "barchart"
   },
   {

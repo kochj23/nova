@@ -274,14 +274,17 @@
      "displayMode": "table",
      "placement": "right",
      "values": [
-      "value"
+      "value",
+      "percent"
      ]
     },
     "pieType": "donut",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "fields": "",
+     "values": true
     }
    },
    "targets": [
@@ -348,7 +351,7 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT src_ip::text AS \"Source\", COUNT(*) AS \"Events\", MAX(rule_level) AS \"Max Level\" FROM security_events WHERE src_ip IS NOT NULL AND ts > NOW() - INTERVAL '7 days' GROUP BY 1 ORDER BY 2 DESC LIMIT 10",
+     "rawSql": "SELECT host(src_ip) AS \"Source\", COUNT(*) AS \"Events\", MAX(rule_level) AS \"Max Level\" FROM security_events WHERE src_ip IS NOT NULL AND ts > NOW() - INTERVAL '7 days' GROUP BY 1 ORDER BY 2 DESC LIMIT 10",
      "refId": "A"
     }
    ],
@@ -375,7 +378,11 @@
    },
    "fieldConfig": {
     "defaults": {
-     "unit": "short"
+     "unit": "short",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     }
     },
     "overrides": []
    },
@@ -495,7 +502,7 @@
      "refId": "A"
     }
    ],
-   "title": "Warnings (30d)",
+   "title": "Scan warnings (30d)",
    "type": "stat"
   },
   {
@@ -537,19 +544,23 @@
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
-    }
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value_and_name"
    },
    "targets": [
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT COUNT(*) AS \"Critical\" FROM security_scan_results WHERE status = 'critical' AND scan_time > NOW() - INTERVAL '30 days'",
+     "rawSql": "SELECT COUNT(*) FILTER (WHERE status = 'critical') AS \"Critical\", COUNT(*) FILTER (WHERE status = 'error') AS \"Errored\" FROM security_scan_results WHERE scan_time > NOW() - INTERVAL '30 days'",
      "refId": "A"
     }
    ],
-   "title": "Critical Scans (30d)",
-   "type": "stat"
+   "title": "Scans critical / errored (30d)",
+   "type": "stat",
+   "description": "critical = the scanner found something; error = the scan itself did not produce a usable result (every AIDE run since 2026-10-02)."
   },
   {
    "datasource": {
@@ -558,7 +569,48 @@
    },
    "fieldConfig": {
     "defaults": {},
-    "overrides": []
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Status"
+      },
+      "properties": [
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       },
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "clean": {
+            "color": "green",
+            "index": 0
+           },
+           "warning": {
+            "color": "orange",
+            "index": 1
+           },
+           "error": {
+            "color": "orange",
+            "index": 2
+           },
+           "critical": {
+            "color": "red",
+            "index": 3
+           }
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
    },
    "gridPos": {
     "h": 8,
@@ -574,7 +626,7 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT scan_time AS \"Time\", host_name AS \"Host\", host_ip AS \"IP\", scan_type AS \"Type\", status AS \"Status\", duration_ms AS \"Duration ms\" FROM security_scan_results ORDER BY scan_time DESC LIMIT 20",
+     "rawSql": "SELECT scan_time AS \"Time\", host_name AS \"Host\", scan_type AS \"Type\", status AS \"Status\", round(duration_ms/1000.0) AS \"Duration s\" FROM security_scan_results ORDER BY scan_time DESC LIMIT 20",
      "refId": "A"
     }
    ],
@@ -604,12 +656,13 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT host_name AS \"Host\", ROUND(score::numeric, 2) AS \"Threat Score\", ts AS \"Last Updated\" FROM host_threat_scores ORDER BY score DESC LIMIT 15",
+     "rawSql": "SELECT \"Host\", \"Threat Score\", \"Last Updated\" FROM (SELECT DISTINCT ON (host_name) host_name AS \"Host\", round(score::numeric, 0) AS \"Threat Score\", ts AS \"Last Updated\" FROM host_threat_scores WHERE ts > now() - interval '1 day' ORDER BY host_name, ts DESC) s ORDER BY 2 DESC",
      "refId": "A"
     }
    ],
-   "title": "Host Threat Scores",
-   "type": "table"
+   "title": "Host threat scores (latest, last 24 h)",
+   "type": "table",
+   "description": "Newest score per host from the Wazuh bridge (recomputed every 2 minutes from the last hour of events). The old query sorted all history by score and showed September peaks."
   },
   {
    "collapsed": false,
@@ -854,14 +907,17 @@
      "displayMode": "table",
      "placement": "right",
      "values": [
-      "value"
+      "value",
+      "percent"
      ]
     },
     "pieType": "donut",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "fields": "",
+     "values": true
     }
    },
    "targets": [
@@ -872,7 +928,7 @@
      "refId": "A"
     }
    ],
-   "title": "Events by Host",
+   "title": "Syslog events by host (top 10)",
    "type": "piechart"
   },
   {
@@ -910,7 +966,7 @@
      "refId": "A"
     }
    ],
-   "title": "Threat Types",
+   "title": "Syslog threat types (range)",
    "type": "barchart"
   },
   {
@@ -935,7 +991,6 @@
     "x": 0,
     "y": 49
    },
-   "id": 26,
    "options": {
     "legend": {
      "displayMode": "list",
@@ -960,7 +1015,8 @@
     }
    ],
    "title": "SSH Auth Events / Sudo Usage",
-   "type": "timeseries"
+   "type": "timeseries",
+   "id": 26
   },
   {
    "datasource": {
@@ -1174,8 +1230,9 @@
      "refId": "A"
     }
    ],
-   "title": "Packages updated (range)",
+   "title": "Nightly upgrade runs (range)",
    "type": "stat",
+   "description": "Rows in package_updates: one per host and package manager per nightly run, not one per package.",
    "id": 31
   },
   {
@@ -1316,7 +1373,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS \"Time\", hostname AS \"Host\", severity AS \"Sev\", event_type AS \"Type\", left(path,50) AS \"Path\" FROM telemetry.endpoint_events WHERE resolved=false AND $__timeFilter(ts) ORDER BY ts DESC LIMIT 25",
+     "rawSql": "SELECT ts AS \"Time\", hostname AS \"Host\", severity AS \"Sev\", event_type AS \"Type\", left(regexp_replace(path, '^/(Users|home)/[^/]+', '~'),60) AS \"Path\" FROM telemetry.endpoint_events WHERE resolved=false AND $__timeFilter(ts) ORDER BY ts DESC LIMIT 25",
      "refId": "A"
     }
    ],
@@ -1349,12 +1406,13 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS \"Time\", host_name AS \"Host\", package_name AS \"Package\", old_version AS \"From\", new_version AS \"To\" FROM public.package_updates WHERE $__timeFilter(ts) ORDER BY ts DESC LIMIT 20",
+     "rawSql": "SELECT ts AS \"Time\", host_name AS \"Host\", package_name AS \"Run\", left(regexp_replace(new_version, '\\s+', ' ', 'g'), 120) AS \"Tool output (start)\" FROM public.package_updates WHERE $__timeFilter(ts) ORDER BY ts DESC LIMIT 20",
      "refId": "A"
     }
    ],
-   "title": "Recent package updates",
+   "title": "Nightly package upgrade runs",
    "type": "table",
+   "description": "One row per host and package manager from the 03:00 upgrade job. The job records the run and the first lines of the tool output, not per-package old and new versions.",
    "id": 35
   },
   {
@@ -1382,11 +1440,11 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT created_at AS \"Time\", watcher_id AS \"Watcher\", event_type AS \"Event\", action_taken AS \"Action\" FROM public.watcher_events WHERE $__timeFilter(created_at) ORDER BY created_at DESC LIMIT 20",
+     "rawSql": "SELECT e.created_at AS \"Time\", coalesce(w.name, e.watcher_id::text) AS \"Watcher\", e.event_type AS \"Event\", e.action_taken AS \"Action\" FROM public.watcher_events e LEFT JOIN public.watchers w ON w.watcher_id = e.watcher_id WHERE $__timeFilter(e.created_at) ORDER BY e.created_at DESC LIMIT 20",
      "refId": "A"
     }
    ],
-   "title": "Config-watcher events",
+   "title": "Watcher events (RSS and page watchers)",
    "type": "table",
    "id": 36
   },
@@ -1398,7 +1456,8 @@
    "fieldConfig": {
     "defaults": {
      "color": {
-      "mode": "continuous-GrYlRd"
+      "mode": "fixed",
+      "fixedColor": "blue"
      },
      "unit": "short"
     },
@@ -1413,7 +1472,18 @@
    "options": {
     "displayMode": "gradient",
     "orientation": "horizontal",
-    "valueMode": "text"
+    "valueMode": "color",
+    "showUnfilled": true,
+    "namePlacement": "left",
+    "minVizHeight": 12,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": true,
+     "limit": 30
+    }
    },
    "targets": [
     {
@@ -1466,7 +1536,7 @@
      "rawSql": "SELECT observed_at AS time, metadata->>'mac' AS mac, metadata->>'rssi' AS rssi, metadata->>'confidence' AS confidence FROM shared_observations WHERE observer='nova' AND category='security' AND metadata ? 'confidence' AND observed_at > now() - interval '30 days' ORDER BY observed_at DESC"
     }
    ],
-   "title": "Possible vulnerable-BLE-device (KARR/SWDS) detections — last 30 days",
+   "title": "Possible vulnerable-BLE-device (KARR/SWDS) detections \u2014 last 30 days",
    "type": "table",
    "id": 39
   },
@@ -1491,34 +1561,9 @@
      "rawSql": "SELECT observed_at AS time, subject, observation FROM shared_observations WHERE observer='nova_ble_churn_report' AND observed_at > now() - interval '30 days' ORDER BY observed_at DESC LIMIT 30"
     }
    ],
-   "title": "Bluetooth device churn — last 30 days",
+   "title": "Bluetooth device churn \u2014 last 30 days",
    "type": "table",
    "id": 40
-  },
-  {
-   "datasource": {
-    "type": "grafana-postgresql-datasource",
-    "uid": "nova-ops-pg"
-   },
-   "fieldConfig": {
-    "defaults": {},
-    "overrides": []
-   },
-   "gridPos": {
-    "h": 8,
-    "w": 24,
-    "x": 0,
-    "y": 113
-   },
-   "targets": [
-    {
-     "format": "table",
-     "rawSql": "SELECT ts AS time, agent_name AS agent, rule_level, rule_description FROM security_events WHERE rule_level >= 7 AND ts > now() - interval '7 days' ORDER BY ts DESC LIMIT 30"
-    }
-   ],
-   "title": "Recent high-severity security events (Wazuh)",
-   "type": "table",
-   "id": 41
   },
   {
    "datasource": {
@@ -1532,7 +1577,7 @@
     "overrides": []
    },
    "gridPos": {
-    "h": 10,
+    "h": 8,
     "w": 24,
     "x": 0,
     "y": 121
@@ -1543,9 +1588,27 @@
      "rawSql": "SELECT coalesce(metadata->>'mfr_category', 'unknown') AS metric, count(DISTINCT device_mac) AS value FROM telemetry.bluetooth WHERE ts > now() - interval '1 day' GROUP BY 1 ORDER BY 2 DESC"
     }
    ],
-   "title": "BLE devices by manufacturer category — last 24h",
+   "title": "BLE devices by manufacturer category \u2014 last 24h",
    "type": "piechart",
-   "id": 42
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "values": [
+      "value",
+      "percent"
+     ]
+    },
+    "pieType": "donut",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": true
+    }
+   },
+   "id": 41
   }
  ],
  "links": [

@@ -152,6 +152,9 @@ class TestUnit(unittest.TestCase):
         self.assertIsNone(sp._parse_snmp_value(""))
         self.assertIsNone(sp._parse_snmp_value("No Such Instance"))
         self.assertIsNone(sp._parse_snmp_value("eth0"))
+        self.assertEqual(sp._parse_snmp_value('"1.81"'), 1.81)      # laLoad as Linux net-snmp prints it
+        self.assertIsNone(sp._parse_snmp_value('""'))
+        self.assertIsNone(sp._parse_snmp_value('"eth0"'))
 
     def test_build_cmd_v2c_and_v3(self):
         sp._credentials_cache.update({"k": "comm", "nova-snmpv3-user": "u", "nova-snmpv3-auth": "a", "nova-snmpv3-priv": "p"})

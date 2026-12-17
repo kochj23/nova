@@ -51,9 +51,27 @@ def _main(results, prev=None, connect=None):
 
 
 class TestSecurity(unittest.TestCase):
+    def test_retired_llamacpp_is_not_pinged(self):
+        self.assertFalse([e for e in lp.ENDPOINTS if e[1] == "llamacpp" or ":11435" in e[2]])
+
+    def test_embed_only_node_is_not_pinged(self):
+        url = "http://192.168.1.10:11434"
+        with patch.dict(lp.PLACEMENT, {url: ["nomic-embed-text:latest"], "http://c": ["nomic-embed-text:latest", "qwen3.5:9b"]}):
+            self.assertTrue(lp.embed_only(url))
+            self.assertFalse(lp.embed_only("http://c"))        # a chat node that also embeds is still pinged
+            self.assertFalse(lp.embed_only("http://unplaced"))  # no placement entry = legacy behaviour
+        probed = []
+        with patch.object(lp, "ENDPOINTS", [("e", "ollama", url), ("c", "ollama", "http://c")]), \
+                patch.object(lp, "load_placement", return_value={url: ["nomic-embed-text:latest"]}), \
+                patch.object(lp, "load_chat_model", return_value="m"), patch.object(sys, "argv", ["x", "--dry-run"]), \
+                patch.object(lp, "probe", side_effect=lambda ep: probed.append(ep[0]) or R(ep[0], "up")), \
+                redirect_stdout(io.StringIO()):
+            lp.main()
+        self.assertEqual(probed, ["c"])
+
     def test_endpoints_are_private_lan_http(self):
         for _, kind, url in lp.ENDPOINTS:
-            self.assertRegex(url, r"^http://192\.168\.1\.\d+:\d+$")
+            self.assertRegex(url, r"^http://(192\.168\.1\.\d+|nova-core\d+\.digitalnoise\.net):\d+$")
             self.assertIn(kind, ("ollama", "mlx", "llamacpp"))
 
     def test_no_user_paths_no_secrets(self):
@@ -98,7 +116,8 @@ class TestRetry(unittest.TestCase):
     def test_pg_connect_retried(self):
         conn = MagicMock(); conn.cursor.return_value.fetchone.return_value = None
         connect = MagicMock(side_effect=[OSError("pg"), conn])
-        rc, _, _ = _main([R("a", "up")], connect=connect)
+        with patch.object(lp, "load_chat_model", return_value="m"), patch.object(lp, "load_placement", return_value={}):
+            rc, _, _ = _main([R("a", "up")], connect=connect)   # the two config readers swallow their own PG errors
         self.assertEqual((rc, connect.call_count), (0, 2))
 
     def test_persistent_failure_is_reported_down_not_silent(self):

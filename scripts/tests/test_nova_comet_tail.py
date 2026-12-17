@@ -148,6 +148,16 @@ class Retry(unittest.TestCase):
         self.assertFalse(any("FROM syslog_events WHERE id BETWEEN" in q for q in cur.sql))
 
 
+    def test_syslog_query_timeout_skips_the_evidence_instead_of_failing_the_run(self):
+        cur = _fake_db()
+        with mock.patch.object(ct, "syslog_evidence", side_effect=RuntimeError("canceling statement due to statement timeout")), \
+                mock.patch.object(ct, "log") as lg:
+            dets = ct.evaluate(cur, 120, 30, now=T0 + timedelta(minutes=30))
+        self.assertTrue(dets)
+        self.assertIn("syslog not checked", dets[0]["verdict"])
+        self.assertIn("statement timeout", lg.call_args[0][0])
+
+
 class Unit(unittest.TestCase):
     def test_error_line_and_signature_classes(self):
         tail = "Traceback (most recent call last):\n  File \"x.py\", line 34, in <module>\n" \

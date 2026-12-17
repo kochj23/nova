@@ -152,12 +152,27 @@ def status(place):
         print(f"{url}: loaded={sorted(loaded)} missing={missing} unpinned={unpinned} extra={extra}")
 
 
+def scheduled_off(url):
+    """The node behind `url` when it is powered off ON PURPOSE right now (service_config node_power_schedule: the
+    bedroom nodes are off 22:00-10:00), else None. Such a node is skipped, not failed: every night its 'FAILED to pin'
+    was 10 consecutive failures, the scheduler quarantined model_warm, and nothing was pinned until the next scheduler
+    restart (2026-12-07 -> 12-16). Fail-open: any error = not scheduled off."""
+    try:
+        import nova_power_schedule
+        return nova_power_schedule.mentioned_off_node(url)
+    except Exception:
+        return None
+
+
 def main():
     conn = _retry(lambda: psycopg2.connect(DSN, connect_timeout=5)); conn.autocommit = True; cur = conn.cursor()
     place = placement(cur)
     if "--status" in sys.argv: status(place); return 0
     cold, fails = [], []
     for url, models in place.items():
+        off = scheduled_off(url)
+        if off:
+            log(f"{url.split('//')[1].split(':')[0]}: skipped, {off} is inside its scheduled power-off window"); continue
         results = {m: warm(url, m) for m in models}
         log(f"{url.split('//')[1].split(':')[0]}: " + ", ".join(f"{m}={r}" for m, r in results.items()))
         cold += [f"{url} {m}" for m, r in results.items() if r.startswith("loaded")]

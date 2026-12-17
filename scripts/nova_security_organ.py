@@ -74,7 +74,8 @@ def known_macs(cur) -> set:
     return {r[0].lower() for r in cur.fetchall()}
 
 
-def heartbeat(cur, status="ok", err=None):
+def heartbeat(cur, status="up", err=None):
+    # health_checks vocabulary is up/degraded/down (every other writer; dashboards count only 'up' as healthy)
     cur.execute("INSERT INTO health_checks (service_name, node_name, checked_by, status, error_message, checked_at) "
                 "VALUES ('security_organ', %s, 'self', %s, %s, now())", (NODE, status, err))
 
@@ -210,7 +211,7 @@ def cycle(conn, dry_run=False, seed=False) -> int:
                 cur.execute("INSERT INTO telemetry.known_devices (client_mac, client_name, ip, first_seen) "
                             "VALUES (%s, %s, %s, now()) ON CONFLICT DO NOTHING",
                             (mac, c.get("name") or c.get("hostname"), c.get("ip")))
-        heartbeat(cur, "ok", None)
+        heartbeat(cur, "up", None)
     conn.commit()
     return new
 

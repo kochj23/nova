@@ -12,10 +12,16 @@
     "defaults": {
      "custom": {
       "drawStyle": "line",
-      "fillOpacity": 5,
-      "lineWidth": 1
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": 3600000,
+      "lineInterpolation": "linear"
      },
-     "unit": "short"
+     "unit": "percent",
+     "min": 0,
+     "max": 100,
+     "decimals": 0
     },
     "overrides": []
    },
@@ -29,26 +35,31 @@
    "options": {
     "legend": {
      "calcs": [
-      "last",
+      "lastNotNull",
       "max"
      ],
      "displayMode": "table",
-     "placement": "right"
+     "placement": "right",
+     "sortBy": "Last",
+     "sortDesc": true
     },
     "tooltip": {
-     "mode": "multi"
+     "mode": "multi",
+     "sort": "desc"
     }
    },
    "targets": [
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT timestamp AS time, device_name AS metric, metric_value FROM snmp_metrics WHERE metric_name = 'hr_cpu_load_avg' AND device_name IN ($device) AND $__timeFilter(timestamp) ORDER BY timestamp;",
+     "rawSql": "SELECT $__timeGroup(timestamp, $__interval) AS time, device_name AS metric, avg(metric_value) AS value FROM snmp_metrics WHERE metric_name = 'hr_cpu_load_avg' AND device_name IN ($device) AND $__timeFilter(timestamp) GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "CPU Load (1 min) by Host",
-   "type": "timeseries"
+   "title": "CPU busy % by host (SNMP, average across cores)",
+   "type": "timeseries",
+   "description": "hrProcessorLoad averaged over each host's cores, from snmp_metrics (hr_cpu_load_avg). A percentage, not a load average. Hosts without snmpd (the Studio, the Mac minis except mac-mini) are not on this panel; see the capacity table below.",
+   "interval": "5m"
   },
   {
    "datasource": {
@@ -59,12 +70,16 @@
     "defaults": {
      "custom": {
       "drawStyle": "line",
-      "fillOpacity": 10,
-      "lineWidth": 1
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": 3600000,
+      "lineInterpolation": "linear"
      },
-     "max": 100,
+     "unit": "percent",
      "min": 0,
-     "unit": "percent"
+     "max": 100,
+     "decimals": 0
     },
     "overrides": []
    },
@@ -78,26 +93,31 @@
    "options": {
     "legend": {
      "calcs": [
-      "last",
+      "lastNotNull",
       "max"
      ],
      "displayMode": "table",
-     "placement": "right"
+     "placement": "right",
+     "sortBy": "Last",
+     "sortDesc": true
     },
     "tooltip": {
-     "mode": "multi"
+     "mode": "multi",
+     "sort": "desc"
     }
    },
    "targets": [
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT t.timestamp AS time, t.device_name AS metric, 100.0 * (t.metric_value - a.metric_value) / NULLIF(t.metric_value, 0) AS mem_used_pct FROM snmp_metrics t JOIN snmp_metrics a ON a.device_ip = t.device_ip AND a.timestamp = t.timestamp AND a.metric_name = 'mem_avail_real' WHERE t.metric_name = 'mem_total_real' AND t.device_name IN ($device) AND $__timeFilter(t.timestamp) ORDER BY t.timestamp;",
+     "rawSql": "SELECT time, device_name AS metric, 100.0 * (tot - av - coalesce(buf,0) - coalesce(cac,0)) / NULLIF(tot,0) AS value FROM (SELECT $__timeGroup(timestamp, $__interval) AS time, device_name, avg(metric_value) FILTER (WHERE metric_name='mem_total_real') AS tot, avg(metric_value) FILTER (WHERE metric_name='mem_avail_real') AS av, avg(metric_value) FILTER (WHERE metric_name='mem_buffer') AS buf, avg(metric_value) FILTER (WHERE metric_name='mem_cached') AS cac FROM snmp_metrics WHERE metric_name IN ('mem_total_real','mem_avail_real','mem_buffer','mem_cached') AND device_name IN ($device) AND device_name <> 'mac-mini' AND $__timeFilter(timestamp) GROUP BY 1, 2) x WHERE tot > 0 AND av IS NOT NULL ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "Memory Used % by Host",
-   "type": "timeseries"
+   "title": "Memory used % by host (SNMP, buffers and cache not counted)",
+   "type": "timeseries",
+   "description": "(total - free - buffers - cache) / total from snmp_metrics. Counting cache as used made every Linux host read 95-99 %. mac-mini is left out: net-snmp on macOS reports a 3 GB total for a 64 GB machine.",
+   "interval": "5m"
   },
   {
    "datasource": {
@@ -128,7 +148,8 @@
        }
       ]
      },
-     "unit": "percent"
+     "unit": "percent",
+     "decimals": 0
     },
     "overrides": []
    },
@@ -142,22 +163,30 @@
    "options": {
     "displayMode": "gradient",
     "orientation": "horizontal",
+    "showUnfilled": true,
+    "valueMode": "color",
+    "namePlacement": "left",
+    "minVizHeight": 16,
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "fields": "",
+     "values": true,
+     "limit": 20
     }
    },
    "targets": [
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT node_name, disk_percent FROM node_status WHERE disk_percent IS NOT NULL ORDER BY disk_percent DESC;",
+     "rawSql": "SELECT node_name, disk_percent FROM node_status WHERE disk_percent IS NOT NULL AND last_heartbeat > now() - interval '10 minutes' ORDER BY disk_percent DESC",
      "refId": "A"
     }
    ],
    "title": "Disk Usage % by Fleet Node (node_status)",
-   "type": "bargauge"
+   "type": "bargauge",
+   "description": "One bar per node, from each node's own heartbeat (node_status)."
   },
   {
    "datasource": {
@@ -188,7 +217,8 @@
        }
       ]
      },
-     "unit": "percent"
+     "unit": "percent",
+     "decimals": 0
     },
     "overrides": []
    },
@@ -202,22 +232,30 @@
    "options": {
     "displayMode": "gradient",
     "orientation": "horizontal",
+    "showUnfilled": true,
+    "valueMode": "color",
+    "namePlacement": "left",
+    "minVizHeight": 16,
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "fields": "",
+     "values": true,
+     "limit": 20
     }
    },
    "targets": [
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT node_name, memory_percent FROM node_status WHERE memory_percent IS NOT NULL ORDER BY memory_percent DESC;",
+     "rawSql": "SELECT node_name, memory_percent FROM node_status WHERE memory_percent IS NOT NULL AND last_heartbeat > now() - interval '10 minutes' ORDER BY memory_percent DESC",
      "refId": "A"
     }
    ],
    "title": "Memory % by Fleet Node (node_status)",
-   "type": "bargauge"
+   "type": "bargauge",
+   "description": "One bar per node, from each node's own heartbeat (node_status)."
   },
   {
    "datasource": {
@@ -225,8 +263,61 @@
     "uid": "nova-ops-pg"
    },
    "fieldConfig": {
-    "defaults": {},
-    "overrides": []
+    "defaults": {
+     "custom": {
+      "align": "auto"
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": "CPU busy %|Mem used %"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "percent"
+       },
+       {
+        "id": "min",
+        "value": 0
+       },
+       {
+        "id": "max",
+        "value": 100
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "gauge",
+         "mode": "basic",
+         "valueDisplayMode": "text"
+        }
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "green",
+           "value": null
+          },
+          {
+           "color": "orange",
+           "value": 75
+          },
+          {
+           "color": "red",
+           "value": 90
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
    },
    "gridPos": {
     "h": 9,
@@ -242,12 +333,13 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH cpu AS (SELECT DISTINCT ON (device_name) device_name, metric_value v FROM snmp_metrics WHERE metric_name='hr_cpu_load_avg' AND timestamp > now()-interval '1 hour' ORDER BY device_name, timestamp DESC), memt AS (SELECT DISTINCT ON (device_name) device_name, metric_value v FROM snmp_metrics WHERE metric_name='mem_total_real' AND timestamp > now()-interval '1 hour' ORDER BY device_name, timestamp DESC), mema AS (SELECT DISTINCT ON (device_name) device_name, metric_value v FROM snmp_metrics WHERE metric_name='mem_avail_real' AND timestamp > now()-interval '1 hour' ORDER BY device_name, timestamp DESC) SELECT cpu.device_name AS \"Host\", round(cpu.v::numeric,2) AS \"CPU Load 1m\", round((100.0*(memt.v-mema.v)/NULLIF(memt.v,0))::numeric,1) AS \"Mem Used %\" FROM cpu LEFT JOIN memt USING(device_name) LEFT JOIN mema USING(device_name) ORDER BY cpu.device_name;",
+     "rawSql": "WITH l AS (SELECT DISTINCT ON (device_name, metric_name) device_name, metric_name, metric_value v FROM snmp_metrics WHERE metric_name IN ('hr_cpu_load_avg','cpu_used_pct','cpu_load_1min','mem_total_real','mem_avail_real','mem_buffer','mem_cached') AND timestamp > now() - interval '1 hour' ORDER BY device_name, metric_name, timestamp DESC), w AS (SELECT device_name, max(v) FILTER (WHERE metric_name='hr_cpu_load_avg') hr, max(v) FILTER (WHERE metric_name='cpu_used_pct') used, max(v) FILTER (WHERE metric_name='cpu_load_1min') l1, max(v) FILTER (WHERE metric_name='mem_total_real') tot, max(v) FILTER (WHERE metric_name='mem_avail_real') av, max(v) FILTER (WHERE metric_name='mem_buffer') buf, max(v) FILTER (WHERE metric_name='mem_cached') cac FROM l GROUP BY 1) SELECT device_name AS \"Host\", round(coalesce(hr, used)::numeric,0) AS \"CPU busy %\", round(l1::numeric,2) AS \"Load 1m\", CASE WHEN device_name <> 'mac-mini' THEN round((100.0 * (tot - av - coalesce(buf,0) - coalesce(cac,0)) / NULLIF(tot,0))::numeric,0) END AS \"Mem used %\", CASE WHEN device_name <> 'mac-mini' THEN round((tot/1048576.0)::numeric,1) END AS \"Mem total GB\" FROM w WHERE coalesce(hr, used, tot) IS NOT NULL ORDER BY device_name",
      "refId": "A"
     }
    ],
    "title": "Latest SNMP Snapshot per Host",
-   "type": "table"
+   "type": "table",
+   "description": "Newest SNMP reading per host in the last hour. CPU busy % is hrProcessorLoad averaged over cores; load 1m is the UCD load average (stored again since 2026-12-17); memory does not count buffers and cache. mac-mini memory is blank: net-snmp on macOS misreports it."
   },
   {
    "collapsed": false,
@@ -268,8 +360,157 @@
     "uid": "nova-ops-pg"
    },
    "fieldConfig": {
-    "defaults": {},
-    "overrides": []
+    "defaults": {
+     "custom": {
+      "align": "auto"
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Status"
+      },
+      "properties": [
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       },
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "ok": {
+            "color": "green",
+            "index": 0
+           },
+           "warn": {
+            "color": "orange",
+            "index": 1
+           },
+           "crit": {
+            "color": "red",
+            "index": 2
+           },
+           "cold replica, off": {
+            "color": "text",
+            "index": 3
+           },
+           "off (cold replica)": {
+            "color": "text",
+            "index": 3
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.width",
+        "value": 150
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": ".*headroom %"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "percent"
+       },
+       {
+        "id": "min",
+        "value": 0
+       },
+       {
+        "id": "max",
+        "value": 100
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "gauge",
+         "mode": "basic",
+         "valueDisplayMode": "text"
+        }
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red",
+           "value": null
+          },
+          {
+           "color": "orange",
+           "value": 10
+          },
+          {
+           "color": "green",
+           "value": 25
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Disk worst %"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "percent"
+       },
+       {
+        "id": "min",
+        "value": 0
+       },
+       {
+        "id": "max",
+        "value": 100
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "gauge",
+         "mode": "basic",
+         "valueDisplayMode": "text"
+        }
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "green",
+           "value": null
+          },
+          {
+           "color": "orange",
+           "value": 85
+          },
+          {
+           "color": "red",
+           "value": 92
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
    },
    "gridPos": {
     "h": 9,
@@ -285,12 +526,13 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT DISTINCT ON (device_name) device_name AS \"Device\", host(device_ip) AS \"IP\", round(cpu_load_1m::numeric,2) AS \"Load 1m\", cpu_cores AS \"Cores\", round(cpu_headroom_pct::numeric,1) AS \"CPU Headroom %\", round((mem_used_mb/1024.0)::numeric)::int AS \"Mem Used GB\", round((mem_total_mb/1024.0)::numeric)::int AS \"Mem Total GB\", round(mem_headroom_pct::numeric,1) AS \"Mem Headroom %\", round(disk_worst_pct::numeric,1) AS \"Disk Worst %\", overall_status AS \"Status\" FROM capacity_snapshots ORDER BY device_name, ts DESC;",
+     "rawSql": "SELECT device_name AS \"Device\", host(device_ip) AS \"IP\", round(cpu_load_1m::numeric,2) AS \"Load 1m\", cpu_cores AS \"Cores\", round(cpu_headroom_pct::numeric,0) AS \"CPU headroom %\", round((mem_used_mb/1024.0)::numeric)::int AS \"Mem used GB\", round((mem_total_mb/1024.0)::numeric)::int AS \"Mem total GB\", round(mem_headroom_pct::numeric,0) AS \"Mem headroom %\", CASE WHEN jsonb_array_length(coalesce(disks,'[]'::jsonb)) > 0 THEN round(disk_worst_pct::numeric,0) END AS \"Disk worst %\", CASE WHEN device_name = 'synology-nas' AND mem_total_mb IS NULL AND cpu_load_1m IS NULL THEN 'off (cold replica)' ELSE overall_status END AS \"Status\" FROM (SELECT DISTINCT ON (device_name) * FROM capacity_snapshots WHERE ts > now() - interval '1 hour' ORDER BY device_name, ts DESC) s ORDER BY device_name",
      "refId": "A"
     }
    ],
    "title": "Fleet Capacity Snapshot (capacity_snapshots)",
-   "type": "table"
+   "type": "table",
+   "description": "Newest capacity snapshot per host (nova_capacity on the Studio, every 5 min). Load comes from each Mac directly and from SNMP for the Linux hosts and the gateway; blank means nobody measured it in the last 15 minutes. The Synology is a cold replica that is powered off except for its monthly sync."
   },
   {
    "datasource": {
@@ -301,12 +543,16 @@
     "defaults": {
      "custom": {
       "drawStyle": "line",
-      "fillOpacity": 5,
-      "lineWidth": 1
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": 3600000,
+      "lineInterpolation": "linear"
      },
-     "max": 100,
+     "unit": "percent",
      "min": 0,
-     "unit": "percent"
+     "max": 100,
+     "decimals": 0
     },
     "overrides": []
    },
@@ -320,26 +566,31 @@
    "options": {
     "legend": {
      "calcs": [
-      "last",
+      "lastNotNull",
       "min"
      ],
      "displayMode": "table",
-     "placement": "right"
+     "placement": "right",
+     "sortBy": "Last",
+     "sortDesc": true
     },
     "tooltip": {
-     "mode": "multi"
+     "mode": "multi",
+     "sort": "desc"
     }
    },
    "targets": [
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, device_name AS metric, cpu_headroom_pct AS value FROM capacity_snapshots WHERE $__timeFilter(ts) ORDER BY ts;",
+     "rawSql": "SELECT $__timeGroup(ts, $__interval) AS time, device_name AS metric, avg(cpu_headroom_pct) AS value FROM capacity_snapshots WHERE $__timeFilter(ts) AND cpu_load_5m > 0 GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],
    "title": "CPU Headroom % \u2014 All Devices",
-   "type": "timeseries"
+   "type": "timeseries",
+   "interval": "15m",
+   "description": "100 % minus the 5-minute load average per core. Load was not being recorded from 2026-10-03 to 2026-12-17 (SNMP parser fault), so the line starts on 2026-12-17."
   },
   {
    "datasource": {
@@ -350,12 +601,16 @@
     "defaults": {
      "custom": {
       "drawStyle": "line",
-      "fillOpacity": 5,
-      "lineWidth": 1
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": 3600000,
+      "lineInterpolation": "linear"
      },
-     "max": 100,
+     "unit": "percent",
      "min": 0,
-     "unit": "percent"
+     "max": 100,
+     "decimals": 0
     },
     "overrides": []
    },
@@ -369,26 +624,30 @@
    "options": {
     "legend": {
      "calcs": [
-      "last",
+      "lastNotNull",
       "min"
      ],
      "displayMode": "table",
-     "placement": "right"
+     "placement": "right",
+     "sortBy": "Last",
+     "sortDesc": true
     },
     "tooltip": {
-     "mode": "multi"
+     "mode": "multi",
+     "sort": "desc"
     }
    },
    "targets": [
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, device_name AS metric, mem_headroom_pct AS value FROM capacity_snapshots WHERE $__timeFilter(ts) ORDER BY ts;",
+     "rawSql": "SELECT $__timeGroup(ts, $__interval) AS time, device_name AS metric, avg(mem_headroom_pct) AS value FROM capacity_snapshots WHERE $__timeFilter(ts) AND mem_headroom_pct IS NOT NULL GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],
    "title": "Memory Headroom % \u2014 All Devices",
-   "type": "timeseries"
+   "type": "timeseries",
+   "interval": "15m"
   },
   {
    "datasource": {
@@ -399,12 +658,16 @@
     "defaults": {
      "custom": {
       "drawStyle": "line",
-      "fillOpacity": 5,
-      "lineWidth": 1
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": 3600000,
+      "lineInterpolation": "linear"
      },
-     "max": 100,
+     "unit": "percent",
      "min": 0,
-     "unit": "percent"
+     "max": 100,
+     "decimals": 0
     },
     "overrides": []
    },
@@ -418,26 +681,31 @@
    "options": {
     "legend": {
      "calcs": [
-      "last",
+      "lastNotNull",
       "max"
      ],
      "displayMode": "table",
-     "placement": "right"
+     "placement": "right",
+     "sortBy": "Last",
+     "sortDesc": true
     },
     "tooltip": {
-     "mode": "multi"
+     "mode": "multi",
+     "sort": "desc"
     }
    },
    "targets": [
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, device_name AS metric, disk_worst_pct AS value FROM capacity_snapshots WHERE $__timeFilter(ts) ORDER BY ts;",
+     "rawSql": "SELECT $__timeGroup(ts, $__interval) AS time, device_name AS metric, avg(disk_worst_pct) AS value FROM capacity_snapshots WHERE $__timeFilter(ts) AND jsonb_array_length(coalesce(disks,'[]'::jsonb)) > 0 GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],
    "title": "Disk Worst % \u2014 All Devices",
-   "type": "timeseries"
+   "type": "timeseries",
+   "interval": "15m",
+   "description": "Fullest watched volume per host. Hosts with no disk reading (gateway, powered-off Synology) are left out instead of drawn at 0 %."
   },
   {
    "datasource": {
@@ -447,28 +715,50 @@
    "fieldConfig": {
     "defaults": {
      "custom": {
-      "fillOpacity": 80
+      "fillOpacity": 80,
+      "lineWidth": 0,
+      "spanNulls": false
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 1
+       },
+       {
+        "color": "red",
+        "value": 2
+       }
+      ]
      },
      "mappings": [
       {
+       "type": "value",
        "options": {
-        "crit": {
-         "color": "red"
+        "0": {
+         "text": "ok",
+         "color": "green",
+         "index": 0
         },
-        "critical": {
-         "color": "red"
+        "1": {
+         "text": "warn",
+         "color": "orange",
+         "index": 1
         },
-        "ok": {
-         "color": "green"
-        },
-        "warn": {
-         "color": "orange"
-        },
-        "warning": {
-         "color": "orange"
+        "2": {
+         "text": "crit",
+         "color": "red",
+         "index": 2
         }
-       },
-       "type": "value"
+       }
       }
      ]
     },
@@ -483,22 +773,27 @@
    "id": 15,
    "options": {
     "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
+     "showLegend": false
     },
     "mergeValues": true,
-    "showValue": "auto"
+    "showValue": "never",
+    "rowHeight": 0.85,
+    "tooltip": {
+     "mode": "single"
+    }
    },
    "targets": [
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, device_name AS metric, overall_status FROM capacity_snapshots WHERE $__timeFilter(ts) ORDER BY ts;",
+     "rawSql": "SELECT $__timeGroup(ts, $__interval) AS time, device_name AS metric, max(CASE overall_status WHEN 'crit' THEN 2 WHEN 'warn' THEN 1 ELSE 0 END) AS value FROM capacity_snapshots WHERE $__timeFilter(ts) AND NOT (device_name = 'synology-nas' AND mem_total_mb IS NULL) GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],
    "title": "Overall Status by Device (capacity_snapshots)",
-   "type": "state-timeline"
+   "type": "state-timeline",
+   "description": "Worst capacity status per host in each interval: ok, warn (load over 1.5x cores, memory headroom under 15 %, or a disk over 85 %), crit (2x, 5 %, 92 %).",
+   "interval": "30m"
   },
   {
    "datasource": {
@@ -507,6 +802,8 @@
    },
    "fieldConfig": {
     "defaults": {
+     "unit": "s",
+     "decimals": 3,
      "thresholds": {
       "mode": "absolute",
       "steps": [
@@ -523,10 +820,42 @@
         "value": 120
        }
       ]
-     },
-     "unit": "s"
+     }
     },
-    "overrides": []
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Streaming standbys"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "none"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red",
+           "value": null
+          },
+          {
+           "color": "green",
+           "value": 1
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
    },
    "gridPos": {
     "h": 4,
@@ -537,22 +866,27 @@
    "id": 16,
    "options": {
     "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "value_and_name",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "fields": "",
+     "values": false
     }
    },
    "targets": [
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT COALESCE(EXTRACT(EPOCH FROM NOW() - pg_last_xact_replay_timestamp())::integer, -1) AS \"Replica Lag\";",
+     "rawSql": "SELECT coalesce(max(extract(epoch FROM replay_lag)), 0) AS \"Replica lag\", count(*) AS \"Streaming standbys\" FROM pg_stat_replication WHERE state = 'streaming'",
      "refId": "A"
     }
    ],
-   "title": "PG Replica Lag (sec)",
-   "type": "stat"
+   "title": "PG replica lag (worst streaming standby)",
+   "type": "stat",
+   "description": "Largest replay_lag in pg_stat_replication on the primary. The old query asked pg_last_xact_replay_timestamp(), which is NULL on a primary, and showed -1."
   },
   {
    "datasource": {
@@ -630,7 +964,7 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT service_name AS \"Service\", preferred_nodes::text AS \"Preferred\", failover_to::text AS \"Failover To\", min_ram_gb AS \"Min RAM GB\", max_instances AS \"Max Instances\" FROM service_placement ORDER BY service_name;",
+     "rawSql": "SELECT service_name AS \"Service\", (SELECT string_agg(x, ', ') FROM jsonb_array_elements_text(preferred_nodes::jsonb) x) AS \"Preferred\", array_to_string(failover_to, ', ') AS \"Failover to\", min_ram_gb AS \"Min RAM GB\", max_instances AS \"Max instances\" FROM service_placement ORDER BY service_name",
      "refId": "A"
     }
    ],
@@ -664,17 +998,22 @@
      ]
     },
     "pieType": "donut",
+    "displayLabels": [
+     "name"
+    ],
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "fields": "",
+     "values": true
     }
    },
    "targets": [
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT node_name AS metric, COUNT(*) AS value FROM service_registry WHERE status = 'up' GROUP BY 1 ORDER BY 2 DESC;",
+     "rawSql": "SELECT node_name, count(*) AS services FROM service_registry WHERE status = 'up' AND last_heartbeat > now() - interval '10 minutes' GROUP BY 1 ORDER BY 2 DESC",
      "refId": "A"
     }
    ],
@@ -689,9 +1028,8 @@
     "x": 0,
     "y": 60
    },
-   "id": 20,
    "panels": [],
-   "title": "Backups",
+   "title": "Backups \u2014 nightly database dumps and the cold Synology replica",
    "type": "row"
   },
   {
@@ -699,7 +1037,7 @@
     "type": "grafana-postgresql-datasource",
     "uid": "nova-ops-pg"
    },
-   "description": "Latest telemetry.backup_runs for the Synology->UNAS job. Green = rc 0, no errors, bytes moved. Red = failed / errored / moved 0 bytes (the silent-green failure).",
+   "description": "Latest nightly pg_dump of every database. Green = all of them succeeded and wrote data.",
    "fieldConfig": {
     "defaults": {
      "color": {
@@ -742,7 +1080,6 @@
     "x": 0,
     "y": 61
    },
-   "id": 21,
    "options": {
     "colorMode": "background",
     "graphMode": "none",
@@ -757,11 +1094,11 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT CASE WHEN ok AND COALESCE(bytes,0) > 0 THEN 1 ELSE 0 END AS \"Status\" FROM telemetry.backup_runs WHERE job = 'nova-backup:nas:incremental' ORDER BY ts DESC LIMIT 1;",
+     "rawSql": "SELECT min(CASE WHEN ok AND COALESCE(bytes,0) > 0 THEN 1 ELSE 0 END) AS \"Status\" FROM (SELECT DISTINCT ON (job) job, ts, ok, bytes, errors FROM telemetry.backup_runs WHERE job LIKE 'pg-dump:%' AND ts > now() - interval '14 days' ORDER BY job, ts DESC) l",
      "refId": "A"
     }
    ],
-   "title": "NAS Backup \u2014 Last Run Status",
+   "title": "Database backups \u2014 last run status",
    "type": "stat"
   },
   {
@@ -769,7 +1106,7 @@
     "type": "grafana-postgresql-datasource",
     "uid": "nova-ops-pg"
    },
-   "description": "Hours since the last NAS backup run. RED if > 25h (a daily backup that did not run).",
+   "description": "Hours since the least recent of the nightly database dumps. Red above 25 h: a nightly dump did not run.",
    "fieldConfig": {
     "defaults": {
      "color": {
@@ -803,7 +1140,6 @@
     "x": 6,
     "y": 61
    },
-   "id": 22,
    "options": {
     "colorMode": "background",
     "graphMode": "none",
@@ -817,11 +1153,11 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT EXTRACT(EPOCH FROM (now() - max(ts))) / 3600.0 AS \"Hours Since Last Run\" FROM telemetry.backup_runs WHERE job = 'nova-backup:nas:incremental';",
+     "rawSql": "SELECT EXTRACT(EPOCH FROM (now() - min(ts))) / 3600.0 AS \"Hours Since Last Run\" FROM (SELECT DISTINCT ON (job) job, ts, ok, bytes, errors FROM telemetry.backup_runs WHERE job LIKE 'pg-dump:%' AND ts > now() - interval '14 days' ORDER BY job, ts DESC) l",
      "refId": "A"
     }
    ],
-   "title": "NAS Backup \u2014 Last Run Age",
+   "title": "Database backups \u2014 oldest last run",
    "type": "stat"
   },
   {
@@ -829,7 +1165,7 @@
     "type": "grafana-postgresql-datasource",
     "uid": "nova-ops-pg"
    },
-   "description": "Bytes transferred on the most recent run. 0 here = nothing replicated (investigate if unexpected).",
+   "description": "Total size of the most recent dump of every database.",
    "fieldConfig": {
     "defaults": {
      "color": {
@@ -858,7 +1194,6 @@
     "x": 12,
     "y": 61
    },
-   "id": 23,
    "options": {
     "colorMode": "value",
     "graphMode": "none",
@@ -872,11 +1207,11 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT COALESCE(bytes,0) AS \"Bytes\" FROM telemetry.backup_runs WHERE job = 'nova-backup:nas:incremental' ORDER BY ts DESC LIMIT 1;",
+     "rawSql": "SELECT COALESCE(sum(bytes),0) AS \"Bytes\" FROM (SELECT DISTINCT ON (job) job, ts, ok, bytes, errors FROM telemetry.backup_runs WHERE job LIKE 'pg-dump:%' AND ts > now() - interval '14 days' ORDER BY job, ts DESC) l",
      "refId": "A"
     }
    ],
-   "title": "NAS Backup \u2014 Last Bytes Moved",
+   "title": "Database backups \u2014 last bytes written",
    "type": "stat"
   },
   {
@@ -884,7 +1219,7 @@
     "type": "grafana-postgresql-datasource",
     "uid": "nova-ops-pg"
    },
-   "description": "rsync errors on the most recent run.",
+   "description": "Errors across the most recent dump of every database.",
    "fieldConfig": {
     "defaults": {
      "color": {
@@ -913,7 +1248,6 @@
     "x": 18,
     "y": 61
    },
-   "id": 24,
    "options": {
     "colorMode": "background",
     "graphMode": "none",
@@ -927,11 +1261,11 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT COALESCE(errors,0) AS \"Errors\" FROM telemetry.backup_runs WHERE job = 'nova-backup:nas:incremental' ORDER BY ts DESC LIMIT 1;",
+     "rawSql": "SELECT COALESCE(sum(errors),0) AS \"Errors\" FROM (SELECT DISTINCT ON (job) job, ts, ok, bytes, errors FROM telemetry.backup_runs WHERE job LIKE 'pg-dump:%' AND ts > now() - interval '14 days' ORDER BY job, ts DESC) l",
      "refId": "A"
     }
    ],
-   "title": "NAS Backup \u2014 Last Errors",
+   "title": "Database backups \u2014 last errors",
    "type": "stat"
   },
   {
@@ -956,7 +1290,6 @@
     "x": 0,
     "y": 66
    },
-   "id": 25,
    "options": {
     "legend": {
      "displayMode": "list",
@@ -970,12 +1303,13 @@
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, 'bytes' AS metric, bytes AS value FROM telemetry.backup_runs WHERE job = 'nova-backup:nas:incremental' AND $__timeFilter(ts) ORDER BY ts;",
+     "rawSql": "SELECT ts AS time, replace(job, 'pg-dump:', '') AS metric, bytes AS value FROM telemetry.backup_runs WHERE job LIKE 'pg-dump:%' AND $__timeFilter(ts) ORDER BY ts",
      "refId": "A"
     }
    ],
-   "title": "NAS Backup \u2014 Bytes Transferred per Run",
-   "type": "timeseries"
+   "title": "Database backups \u2014 size per nightly dump",
+   "type": "timeseries",
+   "description": "Nightly pg_dump of each database to the NAS. Bytes written per run."
   },
   {
    "datasource": {
@@ -986,8 +1320,11 @@
     "defaults": {
      "custom": {
       "drawStyle": "bars",
-      "fillOpacity": 30,
-      "lineWidth": 1
+      "fillOpacity": 70,
+      "lineWidth": 1,
+      "stacking": {
+       "mode": "normal"
+      }
      },
      "unit": "short"
     },
@@ -1015,7 +1352,6 @@
     "x": 12,
     "y": 66
    },
-   "id": 26,
    "options": {
     "legend": {
      "displayMode": "list",
@@ -1029,18 +1365,19 @@
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, 'files' AS metric, files AS value FROM telemetry.backup_runs WHERE job = 'nova-backup:nas:incremental' AND $__timeFilter(ts) ORDER BY ts;",
+     "rawSql": "SELECT date_trunc('day', ts) AS time, 'ok' AS metric, count(*) FILTER (WHERE ok) AS value FROM telemetry.backup_runs WHERE job LIKE 'nova-backup:%:reverse%' AND $__timeFilter(ts) GROUP BY 1 ORDER BY 1",
      "refId": "A"
     },
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, 'errors' AS metric, errors AS value FROM telemetry.backup_runs WHERE job = 'nova-backup:nas:incremental' AND $__timeFilter(ts) ORDER BY ts;",
+     "rawSql": "SELECT date_trunc('day', ts) AS time, 'failed (replica off)' AS metric, count(*) FILTER (WHERE NOT ok) AS value FROM telemetry.backup_runs WHERE job LIKE 'nova-backup:%:reverse%' AND $__timeFilter(ts) GROUP BY 1 ORDER BY 1",
      "refId": "B"
     }
    ],
-   "title": "NAS Backup \u2014 Files Transferred & Errors per Run",
-   "type": "timeseries"
+   "title": "Synology replica sync \u2014 runs per day (ok vs failed)",
+   "type": "timeseries",
+   "description": "UNAS to Synology replication. The Synology is a cold replica that is powered on about once a month, so failed runs between sync days are expected."
   },
   {
    "datasource": {
@@ -1070,7 +1407,6 @@
     "x": 0,
     "y": 74
    },
-   "id": 27,
    "options": {
     "showHeader": true,
     "sortBy": [
@@ -1084,12 +1420,13 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS \"When\", rc AS \"rc\", elapsed_s AS \"Elapsed (s)\", files AS \"Files\", bytes AS \"Bytes\", errors AS \"Errors\", CASE WHEN ok AND COALESCE(bytes,0) > 0 THEN 'OK' ELSE 'CHECK' END AS \"Status\" FROM telemetry.backup_runs WHERE job = 'nova-backup:nas:incremental' ORDER BY ts DESC LIMIT 30;",
+     "rawSql": "SELECT ts AS \"When\", replace(job, 'pg-dump:', '') AS \"Database\", rc AS \"rc\", elapsed_s AS \"Elapsed (s)\", files AS \"Files\", bytes AS \"Bytes\", errors AS \"Errors\", CASE WHEN ok AND COALESCE(bytes,0) > 0 THEN 'OK' ELSE 'CHECK' END AS \"Status\" FROM telemetry.backup_runs WHERE job LIKE 'pg-dump:%' ORDER BY ts DESC LIMIT 30",
      "refId": "A"
     }
    ],
-   "title": "NAS Backup \u2014 Recent Runs",
-   "type": "table"
+   "title": "Database backups \u2014 recent runs",
+   "type": "table",
+   "description": ""
   }
  ],
  "refresh": "30s",

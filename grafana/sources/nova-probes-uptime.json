@@ -151,8 +151,15 @@
     "defaults": {
      "custom": {
       "drawStyle": "line",
-      "fillOpacity": 5,
-      "lineWidth": 2
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": 3600000,
+      "lineInterpolation": "linear",
+      "scaleDistribution": {
+       "type": "log",
+       "log": 10
+      }
      },
      "unit": "ms"
     },
@@ -168,26 +175,30 @@
    "options": {
     "legend": {
      "calcs": [
-      "last",
+      "lastNotNull",
       "max"
      ],
      "displayMode": "table",
-     "placement": "right"
+     "placement": "right",
+     "sortBy": "Last",
+     "sortDesc": true
     },
     "tooltip": {
-     "mode": "multi"
+     "mode": "multi",
+     "sort": "desc"
     }
    },
    "targets": [
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, probe AS metric, latency_ms AS value FROM telemetry.probe_results WHERE $__timeFilter(ts) AND latency_ms IS NOT NULL ORDER BY ts;",
+     "rawSql": "SELECT $__timeGroup(ts, $__interval) AS time, probe AS metric, avg(latency_ms) AS value FROM telemetry.probe_results WHERE $__timeFilter(ts) AND latency_ms IS NOT NULL GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],
    "title": "Probe Latency (ms)",
-   "type": "timeseries"
+   "type": "timeseries",
+   "interval": "15m"
   },
   {
    "datasource": {
@@ -267,16 +278,18 @@
    },
    "fieldConfig": {
     "defaults": {
-     "color": {
-      "fixedColor": "red",
-      "mode": "fixed"
-     },
      "custom": {
       "drawStyle": "bars",
-      "fillOpacity": 60,
-      "lineWidth": 1
+      "fillOpacity": 70,
+      "lineWidth": 0,
+      "stacking": {
+       "mode": "normal",
+       "group": "A"
+      }
      },
-     "unit": "short"
+     "unit": "short",
+     "decimals": 0,
+     "min": 0
     },
     "overrides": []
    },
@@ -289,22 +302,28 @@
    "id": 5,
    "options": {
     "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
+     "calcs": [
+      "sum"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "sortBy": "Total",
+     "sortDesc": true
     },
     "tooltip": {
-     "mode": "multi"
+     "mode": "multi",
+     "sort": "desc"
     }
    },
    "targets": [
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT date_trunc('hour', ts) AS time, probe AS metric, sum((NOT ok)::int) AS value FROM telemetry.probe_results WHERE $__timeFilter(ts) GROUP BY 1, probe ORDER BY 1;",
+     "rawSql": "SELECT date_trunc('hour', ts) AS time, probe AS metric, sum((NOT ok)::int) AS value FROM telemetry.probe_results WHERE $__timeFilter(ts) GROUP BY 1, probe ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "Failures Over Time (count where not ok)",
+   "title": "Probe failures per hour",
    "type": "timeseries"
   }
  ],

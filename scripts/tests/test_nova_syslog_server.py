@@ -351,6 +351,14 @@ def test_anomaly_volume_spike(monkeypatch):
     assert t["threat_type"] == "volume_spike"
 
 
+def test_sandbox_denial_with_process_name_is_benign():
+    # 219,000 sensitive_access rows in 7 days from one Mac: the real line carries the process
+    # between "Sandbox:" and "deny", which the benign pattern did not allow for.
+    ev = _ev("Sandbox: oahd(4711) deny(1) file-read-data /private/etc/passwd", hostname="host-sbx")
+    assert all(m.detect_anomaly(ev) is None for _ in range(5))
+    assert all(m.detect_anomaly(_ev("Sandbox: deny(1) file-read-data /etc/shadow", hostname="host-sbx2")) is None for _ in range(5))
+
+
 def test_anomaly_benign_returns_none():
     assert m.detect_anomaly(_ev("routine info message, nothing to see")) is None
 

@@ -217,7 +217,7 @@ class TestIntegration(unittest.TestCase):
         self.assertEqual(calls[0][1]["level"], "critical")
         self.assertEqual(calls[0][1]["meta"]["witnesses"], ["arp", "dhcp", "unifi"])
         self.assertEqual(cur.writes("INSERT INTO telemetry.known_devices"), [(NEW, "phone", "192.168.1.50")])
-        self.assertEqual(cur.writes("INSERT INTO health_checks")[-1][1], "ok")
+        self.assertEqual(cur.writes("INSERT INTO health_checks")[-1][1], "up")
 
     def test_single_witness_is_held_at_warning(self):
         cur = _Cur()

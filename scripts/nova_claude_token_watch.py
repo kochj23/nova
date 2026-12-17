@@ -57,10 +57,11 @@ def _record(hours_left):
         conn = psycopg2.connect(DSN)
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO health_checks (service_name, node_name, checked_by, status, latency_ms, error_message) "
-                "VALUES ('claude_token','mac-studio','nova_claude_token_watch',%s,%s,%s)",
-                ("up" if hours_left > 0 else "down", int(max(0, hours_left) * 3600),
-                 f"access token {hours_left:.1f}h left"))
+                # latency_ms stays NULL: this check measures no latency. It used to carry seconds-until-expiry
+                # (31536000 for the long-lived token), which wrecked every "average check latency" panel.
+                "INSERT INTO health_checks (service_name, node_name, checked_by, status, error_message) "
+                "VALUES ('claude_token','mac-studio','nova_claude_token_watch',%s,%s)",
+                ("up" if hours_left > 0 else "down", f"access token {hours_left:.1f}h left"))
         conn.commit(); conn.close()
     except Exception:
         pass

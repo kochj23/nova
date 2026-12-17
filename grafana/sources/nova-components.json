@@ -8,7 +8,7 @@
     "type": "grafana-postgresql-datasource",
     "uid": "nova-ops-pg"
    },
-   "description": "One row per Nova component. up dot, RSS, CPU%, uptime, and last-write-age. Rows turn RED when a component is up but not writing data (silent failure).",
+   "description": "One row per Nova component, probed every minute from nova-core: HTTP health or TCP port on the component's own host; process-only pollers on the Studio count as up while their output table is fresh. Rows turn red when a component is down, or up but not writing data.",
    "fieldConfig": {
     "defaults": {
      "custom": {
@@ -321,8 +321,9 @@
      "refId": "A"
     }
    ],
-   "title": "RSS by Component (MB)",
-   "type": "timeseries"
+   "title": "RSS by component (processes on nova-core)",
+   "type": "timeseries",
+   "description": "Process size and CPU can only be read on the host that runs the collector (nova-core): gateway, Postgres primary, pgbouncer, SNMP poller, syslog. Components on the Studio show up/healthy only."
   },
   {
    "datasource": {
@@ -372,8 +373,9 @@
      "refId": "A"
     }
    ],
-   "title": "CPU % by Component",
-   "type": "timeseries"
+   "title": "CPU % by component (processes on nova-core)",
+   "type": "timeseries",
+   "description": "Process size and CPU can only be read on the host that runs the collector (nova-core): gateway, Postgres primary, pgbouncer, SNMP poller, syslog. Components on the Studio show up/healthy only."
   },
   {
    "datasource": {
@@ -531,8 +533,9 @@
      "refId": "A"
     }
    ],
-   "title": "Total Nova RSS (MB)",
-   "type": "stat"
+   "title": "Total RSS, components on nova-core",
+   "type": "stat",
+   "description": "Process size and CPU can only be read on the host that runs the collector (nova-core): gateway, Postgres primary, pgbouncer, SNMP poller, syslog. Components on the Studio show up/healthy only."
   }
  ],
  "refresh": "1m",

@@ -194,10 +194,30 @@ class TestUnit(_Base):
         self.assertEqual(snap["overall_status"], "crit")
 
 
+    def test_unknown_load_is_null_not_idle(self):
+        cpu = {"load1": None, "load5": None, "load15": None}   # host off / poller stored nothing
+        conn = _Conn(cpu=cpu, mem=None)
+        with patch.object(cap, "get_linux_disk", return_value=[]):
+            snap = _run(cap.build_snapshot("nova-core2", "192.168.1.86"), conn)
+        self.assertIsNone(snap["cpu_load_1m"])
+        self.assertIsNone(snap["cpu_headroom_pct"])            # was 0 load / 100% headroom
+        self.assertEqual(snap["overall_status"], "ok")
+        self.assertIn("interval '15 minutes'", conn.fetchrow.call_args_list[0][0][0])   # no stale sample
+
+    def test_parse_loadavg(self):
+        self.assertEqual(cap._parse_loadavg("{ 8.41 7.92 7.50 }\n"), (8.41, 7.92, 7.5))
+        self.assertIsNone(cap._parse_loadavg(""))
+        self.assertIsNone(cap._parse_loadavg("{ a b c }"))
+
+    def test_studio_snapshot_records_lan_address(self):
+        self.assertEqual({h["name"]: h["ip"] for h in cap.MONITORED_HOSTS}["mac-studio"], "192.168.1.6")
+
+
 class TestIntegration(_Base):
     def test_mac_snapshot_filters_mounts_and_inserts(self):
-        conn = _Conn(cpu={"load1": 1, "load5": 70, "load15": 1})   # 70/32 = 2.19x -> crit
-        with patch.object(cap, "get_local_memory", return_value=(100.0, 50.0, 50.0)), \
+        conn = _Conn(cpu={"load1": None, "load5": None, "load15": None})   # no snmpd on the Studio
+        with patch.object(cap, "get_mac_load", return_value=(1.0, 70.0, 1.0)), \
+             patch.object(cap, "get_local_memory", return_value=(100.0, 50.0, 50.0)), \
              patch.object(cap, "get_local_disk", return_value=[{"mount": "/", "percent": 50},
                                                                {"mount": "/private/var/vm", "percent": 99}]):
             snap = _run(cap.build_snapshot("mac-studio", "127.0.0.1"), conn)

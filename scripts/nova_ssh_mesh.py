@@ -80,7 +80,9 @@ def ssh(n: dict, script: str, timeout=40) -> subprocess.CompletedProcess:
 # ── pure core (selftested) ───────────────────────────────────────────────────
 def blocks(nodes: list[dict]) -> tuple[str, str, str]:
     """-> (authorized_keys block, ssh config block, known_hosts_nova file) from enrolled nodes."""
-    live = [n for n in nodes if n.get("enabled", True) and n.get("mesh_pub")]
+    # Sorted: the table has no row order, and an unsorted block rewrote authorized_keys with the
+    # same keys in a new order most hours, which the file-integrity monitor reported every time.
+    live = sorted((n for n in nodes if n.get("enabled", True) and n.get("mesh_pub")), key=lambda n: n["node"])
     ak = ["# BEGIN nova-mesh (managed by nova_ssh_mesh.py, edits are overwritten)"]
     ak += [f'from="{LAN}" {n["mesh_pub"]}' for n in live]
     ak.append("# END nova-mesh")
@@ -186,6 +188,8 @@ def selftest() -> int:
     assert 'from="192.168.1.0/24" ssh-ed25519 AAA a' in ak and "BBB" not in ak, ak
     assert "Host c c.digitalnoise.net 192.168.1.3" in cf and "Host b " not in cf, cf
     assert kh == "a,a.digitalnoise.net,192.168.1.1 ssh-ed25519 HHH\n", kh
+    zs = [dict(ns[0], node=x, mesh_pub=f"ssh-ed25519 K{x} {x}") for x in "zay"]
+    assert blocks(zs)[0] == blocks(zs[::-1])[0] and blocks(zs)[0].index("Ka") < blocks(zs)[0].index("Kz")   # row order never reorders keys
     # the shell apply() must replace an old block, keep foreign lines, and put the config block on top
     import tempfile
     d = tempfile.mkdtemp()

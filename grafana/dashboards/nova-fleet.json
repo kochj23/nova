@@ -43,7 +43,7 @@
  "panels": [
   {
    "type": "row",
-   "title": "Reliability — SLOs, error budgets, postmortems, toil",
+   "title": "Reliability \u2014 SLOs, error budgets, postmortems, toil",
    "collapsed": false,
    "panels": [],
    "gridPos": {
@@ -56,7 +56,7 @@
   },
   {
    "type": "table",
-   "title": "Error budgets — service level objectives (28 days)",
+   "title": "Error budgets \u2014 service level objectives (28 days)",
    "gridPos": {
     "x": 0,
     "y": 1,
@@ -196,7 +196,7 @@
   },
   {
    "type": "timeseries",
-   "title": "Burn rate, 1 hour (page at 14.4×)",
+   "title": "Burn rate, 1 hour (page at 14.4\u00d7)",
    "gridPos": {
     "x": 12,
     "y": 10,
@@ -349,7 +349,7 @@
   },
   {
    "type": "table",
-   "title": "Postmortems — open action items",
+   "title": "Postmortems \u2014 open action items",
    "gridPos": {
     "x": 12,
     "y": 18,
@@ -375,7 +375,7 @@
   },
   {
    "type": "table",
-   "title": "Toil — top causes, last 7 days",
+   "title": "Toil \u2014 top causes, last 7 days",
    "gridPos": {
     "x": 0,
     "y": 23,
@@ -517,7 +517,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH n AS (SELECT count(*) alive FROM node_status WHERE last_heartbeat > now()-interval '3 minutes'),\ns AS (SELECT count(*) FILTER (WHERE status='up' AND last_heartbeat > now()-interval '3 minutes') up, count(*) total FROM service_registry),\nl AS (SELECT count(*) FILTER (WHERE status='up') up, count(*) total FROM (SELECT DISTINCT ON (node_name, service_name) status FROM health_checks\n      WHERE checked_by='nova_llm_ping' AND checked_at > now()-interval '30 minutes' ORDER BY node_name, service_name, checked_at DESC) t),\ni AS (SELECT count(*) open, count(*) FILTER (WHERE severity='critical') crit FROM telemetry.incidents WHERE status='open'),\nr AS (SELECT count(*) FILTER (WHERE state='streaming') ok, round(coalesce(max(extract(epoch FROM replay_lag)),0)*1000) lag FROM pg_stat_replication)\nSELECT CASE WHEN i.crit > 0 OR r.ok < 3 OR n.alive < 8 THEN 'CRITICAL' WHEN i.open > 0 OR s.up < s.total OR l.up < l.total OR n.alive < 10 THEN 'DEGRADED' ELSE 'NOMINAL' END\n       || '  ·  ' || n.alive || '/10 nodes  ·  ' || s.up || '/' || s.total || ' services  ·  ' || l.up || '/' || l.total || ' LLM  ·  '\n       || i.open || ' open incidents, ' || i.crit || ' crit  ·  ' || r.ok || '/3 standbys, lag ' || CASE WHEN r.lag >= 1000 THEN round(r.lag/1000.0,1) || ' s' ELSE r.lag || ' ms' END AS status\nFROM n, s, l, i, r",
+     "rawSql": "WITH n AS (SELECT count(*) alive FROM node_status WHERE last_heartbeat > now()-interval '3 minutes'),\ns AS (SELECT count(*) FILTER (WHERE status='up' AND last_heartbeat > now()-interval '3 minutes') up, count(*) total FROM service_registry),\nl AS (SELECT count(*) FILTER (WHERE status='up') up, count(*) total FROM (SELECT DISTINCT ON (node_name, service_name) status FROM health_checks\n      WHERE checked_by='nova_llm_ping' AND checked_at > now()-interval '30 minutes' ORDER BY node_name, service_name, checked_at DESC) t),\ni AS (SELECT count(*) open, count(*) FILTER (WHERE severity='critical') crit FROM telemetry.incidents WHERE status='open'),\nr AS (SELECT count(*) FILTER (WHERE state='streaming') ok, round(coalesce(max(extract(epoch FROM replay_lag)),0)*1000) lag FROM pg_stat_replication)\nSELECT CASE WHEN i.crit > 0 OR r.ok < 3 OR n.alive < 8 THEN 'CRITICAL' WHEN i.open > 0 OR s.up < s.total OR l.up < l.total OR n.alive < 10 THEN 'DEGRADED' ELSE 'NOMINAL' END\n       || '  \u00b7  ' || n.alive || '/10 nodes  \u00b7  ' || s.up || '/' || s.total || ' services  \u00b7  ' || l.up || '/' || l.total || ' LLM  \u00b7  '\n       || i.open || ' open incidents, ' || i.crit || ' crit  \u00b7  ' || r.ok || '/3 standbys, lag ' || CASE WHEN r.lag >= 1000 THEN round(r.lag/1000.0,1) || ' s' ELSE r.lag || ' ms' END AS status\nFROM n, s, l, i, r",
      "refId": "A"
     }
    ],
@@ -663,7 +663,7 @@
      "refId": "A"
     }
    ],
-   "title": "🛰  nodes alive",
+   "title": "\ud83d\udef0  nodes alive",
    "transparent": false,
    "type": "stat"
   },
@@ -738,7 +738,7 @@
      "refId": "A"
     }
    ],
-   "title": "🧩  services up",
+   "title": "\ud83e\udde9  services up",
    "transparent": false,
    "type": "stat"
   },
@@ -813,7 +813,7 @@
      "refId": "A"
     }
    ],
-   "title": "🧠  LLM backends healthy",
+   "title": "\ud83e\udde0  LLM backends healthy",
    "transparent": false,
    "type": "stat"
   },
@@ -888,7 +888,7 @@
      "refId": "A"
     }
    ],
-   "title": "🔥  open incidents",
+   "title": "\ud83d\udd25  open incidents",
    "transparent": false,
    "type": "stat"
   },
@@ -963,7 +963,7 @@
      "refId": "A"
     }
    ],
-   "title": "🐘  worst replica lag",
+   "title": "\ud83d\udc18  worst replica lag",
    "transparent": false,
    "type": "stat"
   },
@@ -1030,7 +1030,7 @@
      "refId": "A"
     }
    ],
-   "title": "💾  memories",
+   "title": "\ud83d\udcbe  memories",
    "transparent": false,
    "type": "stat"
   },
@@ -1457,7 +1457,7 @@
     ]
    },
    "gridPos": {
-    "h": 9,
+    "h": 11,
     "w": 11,
     "x": 0,
     "y": 36
@@ -1488,7 +1488,7 @@
      "refId": "A"
     }
    ],
-   "title": "🖥  fleet",
+   "title": "\ud83d\udda5  fleet",
    "transparent": true,
    "type": "table"
   },
@@ -1587,7 +1587,7 @@
     ]
    },
    "gridPos": {
-    "h": 9,
+    "h": 11,
     "w": 4,
     "x": 11,
     "y": 36
@@ -1618,7 +1618,7 @@
      "refId": "A"
     }
    ],
-   "title": "📡  nodes in service registry",
+   "title": "\ud83d\udce1  nodes in service registry",
    "transparent": true,
    "type": "table"
   },
@@ -1668,7 +1668,7 @@
     "overrides": []
    },
    "gridPos": {
-    "h": 9,
+    "h": 11,
     "w": 9,
     "x": 15,
     "y": 36
@@ -1706,7 +1706,7 @@
      "refId": "A"
     }
    ],
-   "title": "🧩  services (heartbeat age)",
+   "title": "\ud83e\udde9  services (heartbeat age)",
    "transparent": true,
    "type": "stat"
   },
@@ -1849,7 +1849,7 @@
     "h": 4,
     "w": 8,
     "x": 0,
-    "y": 45
+    "y": 47
    },
    "id": 22,
    "options": {
@@ -1877,7 +1877,7 @@
      "refId": "A"
     }
    ],
-   "title": "📶  LLM ping latency",
+   "title": "\ud83d\udcf6  LLM ping latency",
    "transparent": true,
    "type": "timeseries"
   },
@@ -1930,7 +1930,7 @@
     "h": 7,
     "w": 8,
     "x": 0,
-    "y": 49
+    "y": 51
    },
    "id": 23,
    "options": {
@@ -1961,11 +1961,11 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT DISTINCT ON (node_name, service_name) node_name || '  ·  ' || replace(service_name,'llm:','') AS name,\n       CASE WHEN status='up' THEN latency_ms ELSE -1 END AS latency\nFROM health_checks WHERE checked_by='nova_llm_ping' AND checked_at > now()-interval '6 hours'\nORDER BY node_name, service_name, checked_at DESC",
+     "rawSql": "SELECT DISTINCT ON (node_name, service_name) node_name || '  \u00b7  ' || replace(service_name,'llm:','') AS name,\n       CASE WHEN status='up' THEN latency_ms ELSE -1 END AS latency\nFROM health_checks WHERE checked_by='nova_llm_ping' AND checked_at > now()-interval '30 minutes'\nORDER BY node_name, service_name, checked_at DESC",
      "refId": "A"
     }
    ],
-   "title": "🧠  LLM fabric (latest ping)",
+   "title": "\ud83e\udde0  LLM fabric (latest ping)",
    "transparent": true,
    "type": "stat"
   },
@@ -2039,7 +2039,7 @@
     "h": 4,
     "w": 8,
     "x": 8,
-    "y": 45
+    "y": 47
    },
    "id": 24,
    "options": {
@@ -2068,7 +2068,7 @@
     }
    ],
    "timeFrom": "24h",
-   "title": "🚨  events per 10 min, 24 h  —  amber warning · red critical",
+   "title": "\ud83d\udea8  events per 10 min, 24 h  \u2014  amber warning \u00b7 red critical",
    "transparent": true,
    "type": "timeseries"
   },
@@ -2219,7 +2219,7 @@
     "h": 7,
     "w": 8,
     "x": 8,
-    "y": 49
+    "y": 51
    },
    "id": 25,
    "options": {
@@ -2247,7 +2247,7 @@
      "refId": "A"
     }
    ],
-   "title": "🔥  open incidents",
+   "title": "\ud83d\udd25  open incidents",
    "transparent": true,
    "type": "table"
   },
@@ -2256,7 +2256,7 @@
     "type": "grafana-postgresql-datasource",
     "uid": "nova-ops-pg"
    },
-   "description": "pg_stat_replication on the primary (3 standbys expected: .7 .10 .125)",
+   "description": "pg_stat_replication on the primary (3 standbys expected: .7 .10 .150)",
    "fieldConfig": {
     "defaults": {
      "color": {
@@ -2291,7 +2291,7 @@
     "h": 4,
     "w": 8,
     "x": 16,
-    "y": 45
+    "y": 47
    },
    "id": 26,
    "options": {
@@ -2322,7 +2322,7 @@
      "refId": "A"
     }
    ],
-   "title": "🐘  standby replay lag",
+   "title": "\ud83d\udc18  standby replay lag",
    "transparent": true,
    "type": "gauge"
   },
@@ -2361,7 +2361,7 @@
     "h": 4,
     "w": 8,
     "x": 16,
-    "y": 49
+    "y": 51
    },
    "id": 27,
    "options": {
@@ -2399,7 +2399,7 @@
      "refId": "A"
     }
    ],
-   "title": "⏱  scheduler tasks failing (24 h)",
+   "title": "\u23f1  scheduler tasks failing (24 h)",
    "transparent": true,
    "type": "bargauge"
   },
@@ -2461,7 +2461,7 @@
     "h": 3,
     "w": 8,
     "x": 16,
-    "y": 53
+    "y": 55
    },
    "id": 28,
    "options": {
@@ -2496,7 +2496,7 @@
      "refId": "A"
     }
    ],
-   "title": "💓  health checks (last hour)",
+   "title": "\ud83d\udc93  health checks (last hour)",
    "transparent": true,
    "type": "stat"
   },
@@ -2507,7 +2507,7 @@
    "panels": [],
    "gridPos": {
     "x": 0,
-    "y": 56,
+    "y": 58,
     "w": 24,
     "h": 1
    },
@@ -2522,10 +2522,16 @@
     "defaults": {
      "custom": {
       "drawStyle": "line",
-      "fillOpacity": 5,
-      "lineWidth": 1
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": 3600000,
+      "lineInterpolation": "linear"
      },
-     "unit": "short"
+     "unit": "percent",
+     "min": 0,
+     "max": 100,
+     "decimals": 0
     },
     "overrides": []
    },
@@ -2533,32 +2539,37 @@
     "h": 9,
     "w": 12,
     "x": 0,
-    "y": 57
+    "y": 59
    },
    "id": 30,
    "options": {
     "legend": {
      "calcs": [
-      "last",
+      "lastNotNull",
       "max"
      ],
      "displayMode": "table",
-     "placement": "right"
+     "placement": "right",
+     "sortBy": "Last",
+     "sortDesc": true
     },
     "tooltip": {
-     "mode": "multi"
+     "mode": "multi",
+     "sort": "desc"
     }
    },
    "targets": [
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT timestamp AS time, device_name AS metric, metric_value FROM snmp_metrics WHERE metric_name = 'hr_cpu_load_avg' AND device_name IN ($device) AND $__timeFilter(timestamp) ORDER BY timestamp;",
+     "rawSql": "SELECT $__timeGroup(timestamp, $__interval) AS time, device_name AS metric, avg(metric_value) AS value FROM snmp_metrics WHERE metric_name = 'hr_cpu_load_avg' AND device_name IN ($device) AND $__timeFilter(timestamp) GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "CPU Load (1 min) by Host",
-   "type": "timeseries"
+   "title": "CPU busy % by host (SNMP, average across cores)",
+   "type": "timeseries",
+   "description": "hrProcessorLoad averaged over each host's cores, from snmp_metrics (hr_cpu_load_avg). A percentage, not a load average. Hosts without snmpd (the Studio, the Mac minis except mac-mini) are not on this panel; see the capacity table below.",
+   "interval": "5m"
   },
   {
    "datasource": {
@@ -2569,12 +2580,16 @@
     "defaults": {
      "custom": {
       "drawStyle": "line",
-      "fillOpacity": 10,
-      "lineWidth": 1
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": 3600000,
+      "lineInterpolation": "linear"
      },
-     "max": 100,
+     "unit": "percent",
      "min": 0,
-     "unit": "percent"
+     "max": 100,
+     "decimals": 0
     },
     "overrides": []
    },
@@ -2582,32 +2597,37 @@
     "h": 9,
     "w": 12,
     "x": 12,
-    "y": 57
+    "y": 59
    },
    "id": 31,
    "options": {
     "legend": {
      "calcs": [
-      "last",
+      "lastNotNull",
       "max"
      ],
      "displayMode": "table",
-     "placement": "right"
+     "placement": "right",
+     "sortBy": "Last",
+     "sortDesc": true
     },
     "tooltip": {
-     "mode": "multi"
+     "mode": "multi",
+     "sort": "desc"
     }
    },
    "targets": [
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT t.timestamp AS time, t.device_name AS metric, 100.0 * (t.metric_value - a.metric_value) / NULLIF(t.metric_value, 0) AS mem_used_pct FROM snmp_metrics t JOIN snmp_metrics a ON a.device_ip = t.device_ip AND a.timestamp = t.timestamp AND a.metric_name = 'mem_avail_real' WHERE t.metric_name = 'mem_total_real' AND t.device_name IN ($device) AND $__timeFilter(t.timestamp) ORDER BY t.timestamp;",
+     "rawSql": "SELECT time, device_name AS metric, 100.0 * (tot - av - coalesce(buf,0) - coalesce(cac,0)) / NULLIF(tot,0) AS value FROM (SELECT $__timeGroup(timestamp, $__interval) AS time, device_name, avg(metric_value) FILTER (WHERE metric_name='mem_total_real') AS tot, avg(metric_value) FILTER (WHERE metric_name='mem_avail_real') AS av, avg(metric_value) FILTER (WHERE metric_name='mem_buffer') AS buf, avg(metric_value) FILTER (WHERE metric_name='mem_cached') AS cac FROM snmp_metrics WHERE metric_name IN ('mem_total_real','mem_avail_real','mem_buffer','mem_cached') AND device_name IN ($device) AND device_name <> 'mac-mini' AND $__timeFilter(timestamp) GROUP BY 1, 2) x WHERE tot > 0 AND av IS NOT NULL ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "Memory Used % by Host",
-   "type": "timeseries"
+   "title": "Memory used % by host (SNMP, buffers and cache not counted)",
+   "type": "timeseries",
+   "description": "(total - free - buffers - cache) / total from snmp_metrics. Counting cache as used made every Linux host read 95-99 %. mac-mini is left out: net-snmp on macOS reports a 3 GB total for a 64 GB machine.",
+   "interval": "5m"
   },
   {
    "datasource": {
@@ -2638,7 +2658,8 @@
        }
       ]
      },
-     "unit": "percent"
+     "unit": "percent",
+     "decimals": 0
     },
     "overrides": []
    },
@@ -2646,28 +2667,36 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 66
+    "y": 68
    },
    "id": 32,
    "options": {
     "displayMode": "gradient",
     "orientation": "horizontal",
+    "showUnfilled": true,
+    "valueMode": "color",
+    "namePlacement": "left",
+    "minVizHeight": 16,
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "fields": "",
+     "values": true,
+     "limit": 20
     }
    },
    "targets": [
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT node_name, disk_percent FROM node_status WHERE disk_percent IS NOT NULL ORDER BY disk_percent DESC;",
+     "rawSql": "SELECT node_name, disk_percent FROM node_status WHERE disk_percent IS NOT NULL AND last_heartbeat > now() - interval '10 minutes' ORDER BY disk_percent DESC",
      "refId": "A"
     }
    ],
    "title": "Disk Usage % by Fleet Node (node_status)",
-   "type": "bargauge"
+   "type": "bargauge",
+   "description": "One bar per node, from each node's own heartbeat (node_status)."
   },
   {
    "datasource": {
@@ -2698,7 +2727,8 @@
        }
       ]
      },
-     "unit": "percent"
+     "unit": "percent",
+     "decimals": 0
     },
     "overrides": []
    },
@@ -2706,28 +2736,36 @@
     "h": 8,
     "w": 12,
     "x": 12,
-    "y": 66
+    "y": 68
    },
    "id": 33,
    "options": {
     "displayMode": "gradient",
     "orientation": "horizontal",
+    "showUnfilled": true,
+    "valueMode": "color",
+    "namePlacement": "left",
+    "minVizHeight": 16,
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "fields": "",
+     "values": true,
+     "limit": 20
     }
    },
    "targets": [
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT node_name, memory_percent FROM node_status WHERE memory_percent IS NOT NULL ORDER BY memory_percent DESC;",
+     "rawSql": "SELECT node_name, memory_percent FROM node_status WHERE memory_percent IS NOT NULL AND last_heartbeat > now() - interval '10 minutes' ORDER BY memory_percent DESC",
      "refId": "A"
     }
    ],
    "title": "Memory % by Fleet Node (node_status)",
-   "type": "bargauge"
+   "type": "bargauge",
+   "description": "One bar per node, from each node's own heartbeat (node_status)."
   },
   {
    "datasource": {
@@ -2735,14 +2773,67 @@
     "uid": "nova-ops-pg"
    },
    "fieldConfig": {
-    "defaults": {},
-    "overrides": []
+    "defaults": {
+     "custom": {
+      "align": "auto"
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": "CPU busy %|Mem used %"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "percent"
+       },
+       {
+        "id": "min",
+        "value": 0
+       },
+       {
+        "id": "max",
+        "value": 100
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "gauge",
+         "mode": "basic",
+         "valueDisplayMode": "text"
+        }
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "green",
+           "value": null
+          },
+          {
+           "color": "orange",
+           "value": 75
+          },
+          {
+           "color": "red",
+           "value": 90
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
    },
    "gridPos": {
     "h": 9,
     "w": 24,
     "x": 0,
-    "y": 74
+    "y": 76
    },
    "id": 34,
    "options": {
@@ -2752,12 +2843,13 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "WITH cpu AS (SELECT DISTINCT ON (device_name) device_name, metric_value v FROM snmp_metrics WHERE metric_name='hr_cpu_load_avg' AND timestamp > now()-interval '1 hour' ORDER BY device_name, timestamp DESC), memt AS (SELECT DISTINCT ON (device_name) device_name, metric_value v FROM snmp_metrics WHERE metric_name='mem_total_real' AND timestamp > now()-interval '1 hour' ORDER BY device_name, timestamp DESC), mema AS (SELECT DISTINCT ON (device_name) device_name, metric_value v FROM snmp_metrics WHERE metric_name='mem_avail_real' AND timestamp > now()-interval '1 hour' ORDER BY device_name, timestamp DESC) SELECT cpu.device_name AS \"Host\", round(cpu.v::numeric,2) AS \"CPU Load 1m\", round((100.0*(memt.v-mema.v)/NULLIF(memt.v,0))::numeric,1) AS \"Mem Used %\" FROM cpu LEFT JOIN memt USING(device_name) LEFT JOIN mema USING(device_name) ORDER BY cpu.device_name;",
+     "rawSql": "WITH l AS (SELECT DISTINCT ON (device_name, metric_name) device_name, metric_name, metric_value v FROM snmp_metrics WHERE metric_name IN ('hr_cpu_load_avg','cpu_used_pct','cpu_load_1min','mem_total_real','mem_avail_real','mem_buffer','mem_cached') AND timestamp > now() - interval '1 hour' ORDER BY device_name, metric_name, timestamp DESC), w AS (SELECT device_name, max(v) FILTER (WHERE metric_name='hr_cpu_load_avg') hr, max(v) FILTER (WHERE metric_name='cpu_used_pct') used, max(v) FILTER (WHERE metric_name='cpu_load_1min') l1, max(v) FILTER (WHERE metric_name='mem_total_real') tot, max(v) FILTER (WHERE metric_name='mem_avail_real') av, max(v) FILTER (WHERE metric_name='mem_buffer') buf, max(v) FILTER (WHERE metric_name='mem_cached') cac FROM l GROUP BY 1) SELECT device_name AS \"Host\", round(coalesce(hr, used)::numeric,0) AS \"CPU busy %\", round(l1::numeric,2) AS \"Load 1m\", CASE WHEN device_name <> 'mac-mini' THEN round((100.0 * (tot - av - coalesce(buf,0) - coalesce(cac,0)) / NULLIF(tot,0))::numeric,0) END AS \"Mem used %\", CASE WHEN device_name <> 'mac-mini' THEN round((tot/1048576.0)::numeric,1) END AS \"Mem total GB\" FROM w WHERE coalesce(hr, used, tot) IS NOT NULL ORDER BY device_name",
      "refId": "A"
     }
    ],
    "title": "Latest SNMP Snapshot per Host",
-   "type": "table"
+   "type": "table",
+   "description": "Newest SNMP reading per host in the last hour. CPU busy % is hrProcessorLoad averaged over cores; load 1m is the UCD load average (stored again since 2026-12-17); memory does not count buffers and cache. mac-mini memory is blank: net-snmp on macOS misreports it."
   },
   {
    "collapsed": false,
@@ -2765,7 +2857,7 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 83
+    "y": 85
    },
    "id": 35,
    "panels": [],
@@ -2778,14 +2870,163 @@
     "uid": "nova-ops-pg"
    },
    "fieldConfig": {
-    "defaults": {},
-    "overrides": []
+    "defaults": {
+     "custom": {
+      "align": "auto"
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Status"
+      },
+      "properties": [
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       },
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "ok": {
+            "color": "green",
+            "index": 0
+           },
+           "warn": {
+            "color": "orange",
+            "index": 1
+           },
+           "crit": {
+            "color": "red",
+            "index": 2
+           },
+           "cold replica, off": {
+            "color": "text",
+            "index": 3
+           },
+           "off (cold replica)": {
+            "color": "text",
+            "index": 3
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.width",
+        "value": 150
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": ".*headroom %"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "percent"
+       },
+       {
+        "id": "min",
+        "value": 0
+       },
+       {
+        "id": "max",
+        "value": 100
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "gauge",
+         "mode": "basic",
+         "valueDisplayMode": "text"
+        }
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red",
+           "value": null
+          },
+          {
+           "color": "orange",
+           "value": 10
+          },
+          {
+           "color": "green",
+           "value": 25
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Disk worst %"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "percent"
+       },
+       {
+        "id": "min",
+        "value": 0
+       },
+       {
+        "id": "max",
+        "value": 100
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "gauge",
+         "mode": "basic",
+         "valueDisplayMode": "text"
+        }
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "green",
+           "value": null
+          },
+          {
+           "color": "orange",
+           "value": 85
+          },
+          {
+           "color": "red",
+           "value": 92
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
    },
    "gridPos": {
     "h": 9,
     "w": 24,
     "x": 0,
-    "y": 84
+    "y": 86
    },
    "id": 36,
    "options": {
@@ -2795,12 +3036,13 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT DISTINCT ON (device_name) device_name AS \"Device\", host(device_ip) AS \"IP\", round(cpu_load_1m::numeric,2) AS \"Load 1m\", cpu_cores AS \"Cores\", round(cpu_headroom_pct::numeric,1) AS \"CPU Headroom %\", round((mem_used_mb/1024.0)::numeric)::int AS \"Mem Used GB\", round((mem_total_mb/1024.0)::numeric)::int AS \"Mem Total GB\", round(mem_headroom_pct::numeric,1) AS \"Mem Headroom %\", round(disk_worst_pct::numeric,1) AS \"Disk Worst %\", overall_status AS \"Status\" FROM capacity_snapshots ORDER BY device_name, ts DESC;",
+     "rawSql": "SELECT device_name AS \"Device\", host(device_ip) AS \"IP\", round(cpu_load_1m::numeric,2) AS \"Load 1m\", cpu_cores AS \"Cores\", round(cpu_headroom_pct::numeric,0) AS \"CPU headroom %\", round((mem_used_mb/1024.0)::numeric)::int AS \"Mem used GB\", round((mem_total_mb/1024.0)::numeric)::int AS \"Mem total GB\", round(mem_headroom_pct::numeric,0) AS \"Mem headroom %\", CASE WHEN jsonb_array_length(coalesce(disks,'[]'::jsonb)) > 0 THEN round(disk_worst_pct::numeric,0) END AS \"Disk worst %\", CASE WHEN device_name = 'synology-nas' AND mem_total_mb IS NULL AND cpu_load_1m IS NULL THEN 'off (cold replica)' ELSE overall_status END AS \"Status\" FROM (SELECT DISTINCT ON (device_name) * FROM capacity_snapshots WHERE ts > now() - interval '1 hour' ORDER BY device_name, ts DESC) s ORDER BY device_name",
      "refId": "A"
     }
    ],
    "title": "Fleet Capacity Snapshot (capacity_snapshots)",
-   "type": "table"
+   "type": "table",
+   "description": "Newest capacity snapshot per host (nova_capacity on the Studio, every 5 min). Load comes from each Mac directly and from SNMP for the Linux hosts and the gateway; blank means nobody measured it in the last 15 minutes. The Synology is a cold replica that is powered off except for its monthly sync."
   },
   {
    "datasource": {
@@ -2811,12 +3053,16 @@
     "defaults": {
      "custom": {
       "drawStyle": "line",
-      "fillOpacity": 5,
-      "lineWidth": 1
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": 3600000,
+      "lineInterpolation": "linear"
      },
-     "max": 100,
+     "unit": "percent",
      "min": 0,
-     "unit": "percent"
+     "max": 100,
+     "decimals": 0
     },
     "overrides": []
    },
@@ -2824,32 +3070,37 @@
     "h": 8,
     "w": 8,
     "x": 0,
-    "y": 93
+    "y": 95
    },
    "id": 37,
    "options": {
     "legend": {
      "calcs": [
-      "last",
+      "lastNotNull",
       "min"
      ],
      "displayMode": "table",
-     "placement": "right"
+     "placement": "right",
+     "sortBy": "Last",
+     "sortDesc": true
     },
     "tooltip": {
-     "mode": "multi"
+     "mode": "multi",
+     "sort": "desc"
     }
    },
    "targets": [
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, device_name AS metric, cpu_headroom_pct AS value FROM capacity_snapshots WHERE $__timeFilter(ts) ORDER BY ts;",
+     "rawSql": "SELECT $__timeGroup(ts, $__interval) AS time, device_name AS metric, avg(cpu_headroom_pct) AS value FROM capacity_snapshots WHERE $__timeFilter(ts) AND cpu_load_5m > 0 GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "CPU Headroom % — All Devices",
-   "type": "timeseries"
+   "title": "CPU Headroom % \u2014 All Devices",
+   "type": "timeseries",
+   "interval": "15m",
+   "description": "100 % minus the 5-minute load average per core. Load was not being recorded from 2026-10-03 to 2026-12-17 (SNMP parser fault), so the line starts on 2026-12-17."
   },
   {
    "datasource": {
@@ -2860,12 +3111,16 @@
     "defaults": {
      "custom": {
       "drawStyle": "line",
-      "fillOpacity": 5,
-      "lineWidth": 1
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": 3600000,
+      "lineInterpolation": "linear"
      },
-     "max": 100,
+     "unit": "percent",
      "min": 0,
-     "unit": "percent"
+     "max": 100,
+     "decimals": 0
     },
     "overrides": []
    },
@@ -2873,32 +3128,36 @@
     "h": 8,
     "w": 8,
     "x": 8,
-    "y": 93
+    "y": 95
    },
    "id": 38,
    "options": {
     "legend": {
      "calcs": [
-      "last",
+      "lastNotNull",
       "min"
      ],
      "displayMode": "table",
-     "placement": "right"
+     "placement": "right",
+     "sortBy": "Last",
+     "sortDesc": true
     },
     "tooltip": {
-     "mode": "multi"
+     "mode": "multi",
+     "sort": "desc"
     }
    },
    "targets": [
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, device_name AS metric, mem_headroom_pct AS value FROM capacity_snapshots WHERE $__timeFilter(ts) ORDER BY ts;",
+     "rawSql": "SELECT $__timeGroup(ts, $__interval) AS time, device_name AS metric, avg(mem_headroom_pct) AS value FROM capacity_snapshots WHERE $__timeFilter(ts) AND mem_headroom_pct IS NOT NULL GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "Memory Headroom % — All Devices",
-   "type": "timeseries"
+   "title": "Memory Headroom % \u2014 All Devices",
+   "type": "timeseries",
+   "interval": "15m"
   },
   {
    "datasource": {
@@ -2909,12 +3168,16 @@
     "defaults": {
      "custom": {
       "drawStyle": "line",
-      "fillOpacity": 5,
-      "lineWidth": 1
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": 3600000,
+      "lineInterpolation": "linear"
      },
-     "max": 100,
+     "unit": "percent",
      "min": 0,
-     "unit": "percent"
+     "max": 100,
+     "decimals": 0
     },
     "overrides": []
    },
@@ -2922,32 +3185,37 @@
     "h": 8,
     "w": 8,
     "x": 16,
-    "y": 93
+    "y": 95
    },
    "id": 39,
    "options": {
     "legend": {
      "calcs": [
-      "last",
+      "lastNotNull",
       "max"
      ],
      "displayMode": "table",
-     "placement": "right"
+     "placement": "right",
+     "sortBy": "Last",
+     "sortDesc": true
     },
     "tooltip": {
-     "mode": "multi"
+     "mode": "multi",
+     "sort": "desc"
     }
    },
    "targets": [
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, device_name AS metric, disk_worst_pct AS value FROM capacity_snapshots WHERE $__timeFilter(ts) ORDER BY ts;",
+     "rawSql": "SELECT $__timeGroup(ts, $__interval) AS time, device_name AS metric, avg(disk_worst_pct) AS value FROM capacity_snapshots WHERE $__timeFilter(ts) AND jsonb_array_length(coalesce(disks,'[]'::jsonb)) > 0 GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "Disk Worst % — All Devices",
-   "type": "timeseries"
+   "title": "Disk Worst % \u2014 All Devices",
+   "type": "timeseries",
+   "interval": "15m",
+   "description": "Fullest watched volume per host. Hosts with no disk reading (gateway, powered-off Synology) are left out instead of drawn at 0 %."
   },
   {
    "datasource": {
@@ -2957,28 +3225,50 @@
    "fieldConfig": {
     "defaults": {
      "custom": {
-      "fillOpacity": 80
+      "fillOpacity": 80,
+      "lineWidth": 0,
+      "spanNulls": false
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 1
+       },
+       {
+        "color": "red",
+        "value": 2
+       }
+      ]
      },
      "mappings": [
       {
+       "type": "value",
        "options": {
-        "crit": {
-         "color": "red"
+        "0": {
+         "text": "ok",
+         "color": "green",
+         "index": 0
         },
-        "critical": {
-         "color": "red"
+        "1": {
+         "text": "warn",
+         "color": "orange",
+         "index": 1
         },
-        "ok": {
-         "color": "green"
-        },
-        "warn": {
-         "color": "orange"
-        },
-        "warning": {
-         "color": "orange"
+        "2": {
+         "text": "crit",
+         "color": "red",
+         "index": 2
         }
-       },
-       "type": "value"
+       }
       }
      ]
     },
@@ -2988,27 +3278,32 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 101
+    "y": 103
    },
    "id": 40,
    "options": {
     "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
+     "showLegend": false
     },
     "mergeValues": true,
-    "showValue": "auto"
+    "showValue": "never",
+    "rowHeight": 0.85,
+    "tooltip": {
+     "mode": "single"
+    }
    },
    "targets": [
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, device_name AS metric, overall_status FROM capacity_snapshots WHERE $__timeFilter(ts) ORDER BY ts;",
+     "rawSql": "SELECT $__timeGroup(ts, $__interval) AS time, device_name AS metric, max(CASE overall_status WHEN 'crit' THEN 2 WHEN 'warn' THEN 1 ELSE 0 END) AS value FROM capacity_snapshots WHERE $__timeFilter(ts) AND NOT (device_name = 'synology-nas' AND mem_total_mb IS NULL) GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],
    "title": "Overall Status by Device (capacity_snapshots)",
-   "type": "state-timeline"
+   "type": "state-timeline",
+   "description": "Worst capacity status per host in each interval: ok, warn (load over 1.5x cores, memory headroom under 15 %, or a disk over 85 %), crit (2x, 5 %, 92 %).",
+   "interval": "30m"
   },
   {
    "datasource": {
@@ -3017,6 +3312,8 @@
    },
    "fieldConfig": {
     "defaults": {
+     "unit": "s",
+     "decimals": 3,
      "thresholds": {
       "mode": "absolute",
       "steps": [
@@ -3033,36 +3330,73 @@
         "value": 120
        }
       ]
-     },
-     "unit": "s"
+     }
     },
-    "overrides": []
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Streaming standbys"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "none"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red",
+           "value": null
+          },
+          {
+           "color": "green",
+           "value": 1
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
    },
    "gridPos": {
     "h": 4,
     "w": 6,
     "x": 12,
-    "y": 101
+    "y": 103
    },
    "id": 41,
    "options": {
     "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "value_and_name",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "fields": "",
+     "values": false
     }
    },
    "targets": [
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT COALESCE(EXTRACT(EPOCH FROM NOW() - pg_last_xact_replay_timestamp())::integer, -1) AS \"Replica Lag\";",
+     "rawSql": "SELECT coalesce(max(extract(epoch FROM replay_lag)), 0) AS \"Replica lag\", count(*) AS \"Streaming standbys\" FROM pg_stat_replication WHERE state = 'streaming'",
      "refId": "A"
     }
    ],
-   "title": "PG Replica Lag (sec)",
-   "type": "stat"
+   "title": "PG replica lag (worst streaming standby)",
+   "type": "stat",
+   "description": "Largest replay_lag in pg_stat_replication on the primary. The old query asked pg_last_xact_replay_timestamp(), which is NULL on a primary, and showed -1."
   },
   {
    "datasource": {
@@ -3095,7 +3429,7 @@
     "h": 4,
     "w": 6,
     "x": 18,
-    "y": 101
+    "y": 103
    },
    "id": 42,
    "options": {
@@ -3130,7 +3464,7 @@
     "h": 8,
     "w": 12,
     "x": 12,
-    "y": 105
+    "y": 107
    },
    "id": 43,
    "options": {
@@ -3140,7 +3474,7 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT service_name AS \"Service\", preferred_nodes::text AS \"Preferred\", failover_to::text AS \"Failover To\", min_ram_gb AS \"Min RAM GB\", max_instances AS \"Max Instances\" FROM service_placement ORDER BY service_name;",
+     "rawSql": "SELECT service_name AS \"Service\", (SELECT string_agg(x, ', ') FROM jsonb_array_elements_text(preferred_nodes::jsonb) x) AS \"Preferred\", array_to_string(failover_to, ', ') AS \"Failover to\", min_ram_gb AS \"Min RAM GB\", max_instances AS \"Max instances\" FROM service_placement ORDER BY service_name",
      "refId": "A"
     }
    ],
@@ -3162,7 +3496,7 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 109
+    "y": 111
    },
    "id": 44,
    "options": {
@@ -3174,17 +3508,22 @@
      ]
     },
     "pieType": "donut",
+    "displayLabels": [
+     "name"
+    ],
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "fields": "",
+     "values": true
     }
    },
    "targets": [
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT node_name AS metric, COUNT(*) AS value FROM service_registry WHERE status = 'up' GROUP BY 1 ORDER BY 2 DESC;",
+     "rawSql": "SELECT node_name, count(*) AS services FROM service_registry WHERE status = 'up' AND last_heartbeat > now() - interval '10 minutes' GROUP BY 1 ORDER BY 2 DESC",
      "refId": "A"
     }
    ],
@@ -3197,19 +3536,19 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 117
+    "y": 119
    },
-   "id": 45,
    "panels": [],
-   "title": "Backups",
-   "type": "row"
+   "title": "Backups \u2014 nightly database dumps and the cold Synology replica",
+   "type": "row",
+   "id": 45
   },
   {
    "datasource": {
     "type": "grafana-postgresql-datasource",
     "uid": "nova-ops-pg"
    },
-   "description": "Latest telemetry.backup_runs for the Synology->UNAS job. Green = rc 0, no errors, bytes moved. Red = failed / errored / moved 0 bytes (the silent-green failure).",
+   "description": "Latest nightly pg_dump of every database. Green = all of them succeeded and wrote data.",
    "fieldConfig": {
     "defaults": {
      "color": {
@@ -3250,9 +3589,8 @@
     "h": 5,
     "w": 6,
     "x": 0,
-    "y": 118
+    "y": 120
    },
-   "id": 46,
    "options": {
     "colorMode": "background",
     "graphMode": "none",
@@ -3267,19 +3605,20 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT CASE WHEN ok AND COALESCE(bytes,0) > 0 THEN 1 ELSE 0 END AS \"Status\" FROM telemetry.backup_runs WHERE job = 'nova-backup:nas:incremental' ORDER BY ts DESC LIMIT 1;",
+     "rawSql": "SELECT min(CASE WHEN ok AND COALESCE(bytes,0) > 0 THEN 1 ELSE 0 END) AS \"Status\" FROM (SELECT DISTINCT ON (job) job, ts, ok, bytes, errors FROM telemetry.backup_runs WHERE job LIKE 'pg-dump:%' AND ts > now() - interval '14 days' ORDER BY job, ts DESC) l",
      "refId": "A"
     }
    ],
-   "title": "NAS Backup — Last Run Status",
-   "type": "stat"
+   "title": "Database backups \u2014 last run status",
+   "type": "stat",
+   "id": 46
   },
   {
    "datasource": {
     "type": "grafana-postgresql-datasource",
     "uid": "nova-ops-pg"
    },
-   "description": "Hours since the last NAS backup run. RED if > 25h (a daily backup that did not run).",
+   "description": "Hours since the least recent of the nightly database dumps. Red above 25 h: a nightly dump did not run.",
    "fieldConfig": {
     "defaults": {
      "color": {
@@ -3311,9 +3650,8 @@
     "h": 5,
     "w": 6,
     "x": 6,
-    "y": 118
+    "y": 120
    },
-   "id": 47,
    "options": {
     "colorMode": "background",
     "graphMode": "none",
@@ -3327,19 +3665,20 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT EXTRACT(EPOCH FROM (now() - max(ts))) / 3600.0 AS \"Hours Since Last Run\" FROM telemetry.backup_runs WHERE job = 'nova-backup:nas:incremental';",
+     "rawSql": "SELECT EXTRACT(EPOCH FROM (now() - min(ts))) / 3600.0 AS \"Hours Since Last Run\" FROM (SELECT DISTINCT ON (job) job, ts, ok, bytes, errors FROM telemetry.backup_runs WHERE job LIKE 'pg-dump:%' AND ts > now() - interval '14 days' ORDER BY job, ts DESC) l",
      "refId": "A"
     }
    ],
-   "title": "NAS Backup — Last Run Age",
-   "type": "stat"
+   "title": "Database backups \u2014 oldest last run",
+   "type": "stat",
+   "id": 47
   },
   {
    "datasource": {
     "type": "grafana-postgresql-datasource",
     "uid": "nova-ops-pg"
    },
-   "description": "Bytes transferred on the most recent run. 0 here = nothing replicated (investigate if unexpected).",
+   "description": "Total size of the most recent dump of every database.",
    "fieldConfig": {
     "defaults": {
      "color": {
@@ -3366,9 +3705,8 @@
     "h": 5,
     "w": 6,
     "x": 12,
-    "y": 118
+    "y": 120
    },
-   "id": 48,
    "options": {
     "colorMode": "value",
     "graphMode": "none",
@@ -3382,19 +3720,20 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT COALESCE(bytes,0) AS \"Bytes\" FROM telemetry.backup_runs WHERE job = 'nova-backup:nas:incremental' ORDER BY ts DESC LIMIT 1;",
+     "rawSql": "SELECT COALESCE(sum(bytes),0) AS \"Bytes\" FROM (SELECT DISTINCT ON (job) job, ts, ok, bytes, errors FROM telemetry.backup_runs WHERE job LIKE 'pg-dump:%' AND ts > now() - interval '14 days' ORDER BY job, ts DESC) l",
      "refId": "A"
     }
    ],
-   "title": "NAS Backup — Last Bytes Moved",
-   "type": "stat"
+   "title": "Database backups \u2014 last bytes written",
+   "type": "stat",
+   "id": 48
   },
   {
    "datasource": {
     "type": "grafana-postgresql-datasource",
     "uid": "nova-ops-pg"
    },
-   "description": "rsync errors on the most recent run.",
+   "description": "Errors across the most recent dump of every database.",
    "fieldConfig": {
     "defaults": {
      "color": {
@@ -3421,9 +3760,8 @@
     "h": 5,
     "w": 6,
     "x": 18,
-    "y": 118
+    "y": 120
    },
-   "id": 49,
    "options": {
     "colorMode": "background",
     "graphMode": "none",
@@ -3437,12 +3775,13 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT COALESCE(errors,0) AS \"Errors\" FROM telemetry.backup_runs WHERE job = 'nova-backup:nas:incremental' ORDER BY ts DESC LIMIT 1;",
+     "rawSql": "SELECT COALESCE(sum(errors),0) AS \"Errors\" FROM (SELECT DISTINCT ON (job) job, ts, ok, bytes, errors FROM telemetry.backup_runs WHERE job LIKE 'pg-dump:%' AND ts > now() - interval '14 days' ORDER BY job, ts DESC) l",
      "refId": "A"
     }
    ],
-   "title": "NAS Backup — Last Errors",
-   "type": "stat"
+   "title": "Database backups \u2014 last errors",
+   "type": "stat",
+   "id": 49
   },
   {
    "datasource": {
@@ -3464,9 +3803,8 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 123
+    "y": 125
    },
-   "id": 50,
    "options": {
     "legend": {
      "displayMode": "list",
@@ -3484,9 +3822,10 @@
      "refId": "A"
     }
    ],
-   "title": "Database backups — size per nightly dump",
+   "title": "Database backups \u2014 size per nightly dump",
    "type": "timeseries",
-   "description": "Nightly pg_dump of each database to the NAS. Bytes written per run."
+   "description": "Nightly pg_dump of each database to the NAS. Bytes written per run.",
+   "id": 50
   },
   {
    "datasource": {
@@ -3497,8 +3836,11 @@
     "defaults": {
      "custom": {
       "drawStyle": "bars",
-      "fillOpacity": 30,
-      "lineWidth": 1
+      "fillOpacity": 70,
+      "lineWidth": 1,
+      "stacking": {
+       "mode": "normal"
+      }
      },
      "unit": "short"
     },
@@ -3524,9 +3866,8 @@
     "h": 8,
     "w": 12,
     "x": 12,
-    "y": 123
+    "y": 125
    },
-   "id": 51,
    "options": {
     "legend": {
      "displayMode": "list",
@@ -3550,9 +3891,10 @@
      "refId": "B"
     }
    ],
-   "title": "Synology replica sync — runs per day (ok vs failed)",
+   "title": "Synology replica sync \u2014 runs per day (ok vs failed)",
    "type": "timeseries",
-   "description": "UNAS to Synology replication. The Synology is a cold replica that is powered on about once a month, so failed runs between sync days are expected."
+   "description": "UNAS to Synology replication. The Synology is a cold replica that is powered on about once a month, so failed runs between sync days are expected.",
+   "id": 51
   },
   {
    "datasource": {
@@ -3580,9 +3922,8 @@
     "h": 8,
     "w": 24,
     "x": 0,
-    "y": 131
+    "y": 133
    },
-   "id": 52,
    "options": {
     "showHeader": true,
     "sortBy": [
@@ -3596,12 +3937,14 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS \"When\", rc AS \"rc\", elapsed_s AS \"Elapsed (s)\", files AS \"Files\", bytes AS \"Bytes\", errors AS \"Errors\", CASE WHEN ok AND COALESCE(bytes,0) > 0 THEN 'OK' ELSE 'CHECK' END AS \"Status\" FROM telemetry.backup_runs WHERE job = 'nova-backup:nas:incremental' ORDER BY ts DESC LIMIT 30;",
+     "rawSql": "SELECT ts AS \"When\", replace(job, 'pg-dump:', '') AS \"Database\", rc AS \"rc\", elapsed_s AS \"Elapsed (s)\", files AS \"Files\", bytes AS \"Bytes\", errors AS \"Errors\", CASE WHEN ok AND COALESCE(bytes,0) > 0 THEN 'OK' ELSE 'CHECK' END AS \"Status\" FROM telemetry.backup_runs WHERE job LIKE 'pg-dump:%' ORDER BY ts DESC LIMIT 30",
      "refId": "A"
     }
    ],
-   "title": "NAS Backup — Recent Runs",
-   "type": "table"
+   "title": "Database backups \u2014 recent runs",
+   "type": "table",
+   "description": "",
+   "id": 52
   },
   {
    "type": "row",
@@ -3610,7 +3953,7 @@
    "panels": [],
    "gridPos": {
     "x": 0,
-    "y": 139,
+    "y": 141,
     "w": 24,
     "h": 1
    },
@@ -3643,11 +3986,11 @@
     "h": 4,
     "w": 6,
     "x": 0,
-    "y": 140
+    "y": 142
    },
    "options": {
     "colorMode": "value",
-    "graphMode": "area",
+    "graphMode": "none",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
@@ -3702,11 +4045,11 @@
     "h": 4,
     "w": 6,
     "x": 6,
-    "y": 140
+    "y": 142
    },
    "options": {
     "colorMode": "value",
-    "graphMode": "area",
+    "graphMode": "none",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
@@ -3765,11 +4108,11 @@
     "h": 4,
     "w": 6,
     "x": 12,
-    "y": 140
+    "y": 142
    },
    "options": {
     "colorMode": "value",
-    "graphMode": "area",
+    "graphMode": "none",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
@@ -3785,12 +4128,13 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT round(100.0*avg(CASE WHEN up THEN 1 ELSE 0 END),2) AS value FROM public.sla_snapshots WHERE $__timeFilter(ts)",
+     "rawSql": "SELECT round(100.0*avg((status IN ('up','ok'))::int),2) AS value FROM public.health_checks WHERE $__timeFilter(checked_at) AND checked_by <> 'nova_llm_ping'",
      "refId": "A"
     }
    ],
    "title": "Overall availability (range)",
    "type": "stat",
+   "description": "Share of health checks in the range that came back up, all services (health_checks). The old source, sla_snapshots, is written by NovaControl Web with pre-migration addresses for four services and read 60 %.",
    "id": 56
   },
   {
@@ -3820,11 +4164,11 @@
     "h": 4,
     "w": 6,
     "x": 18,
-    "y": 140
+    "y": 142
    },
    "options": {
     "colorMode": "value",
-    "graphMode": "area",
+    "graphMode": "none",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
@@ -3840,12 +4184,13 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT round(avg(latency_ms)) AS value FROM (SELECT DISTINCT ON (service_name) service_name,status,latency_ms,checked_at FROM public.health_checks WHERE checked_at>now()-interval '15 min' ORDER BY service_name, checked_at DESC) s WHERE status='up'",
+     "rawSql": "SELECT round(percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms)) AS value FROM (SELECT DISTINCT ON (service_name) service_name,status,latency_ms,checked_at FROM public.health_checks WHERE checked_at>now()-interval '15 min' ORDER BY service_name, checked_at DESC) s WHERE status='up' AND latency_ms IS NOT NULL",
      "refId": "A"
     }
    ],
-   "title": "Avg check latency now (ms)",
+   "title": "Median check latency now (ms)",
    "type": "stat",
+   "description": "Median latency of the newest check per service. A median, because one check that stores a non-latency number in the column dragged the average to minutes.",
    "id": 57
   },
   {
@@ -3857,10 +4202,11 @@
     "defaults": {
      "custom": {
       "drawStyle": "line",
-      "fillOpacity": 12,
-      "lineInterpolation": "smooth",
+      "lineWidth": 2,
+      "fillOpacity": 0,
       "showPoints": "never",
-      "spanNulls": true
+      "spanNulls": 3600000,
+      "lineInterpolation": "linear"
      },
      "unit": "ms"
     },
@@ -3870,19 +4216,22 @@
     "h": 9,
     "w": 12,
     "x": 0,
-    "y": 144
+    "y": 146
    },
    "options": {
     "legend": {
      "calcs": [
-      "last",
+      "lastNotNull",
       "max"
      ],
      "displayMode": "table",
-     "placement": "bottom"
+     "placement": "bottom",
+     "sortBy": "Last",
+     "sortDesc": true
     },
     "tooltip": {
-     "mode": "multi"
+     "mode": "multi",
+     "sort": "desc"
     }
    },
    "targets": [
@@ -3894,12 +4243,13 @@
      "editorMode": "code",
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT checked_at AS time, service_name AS metric, latency_ms AS value FROM public.health_checks WHERE $__timeFilter(checked_at) AND latency_ms IS NOT NULL AND service_name IN (SELECT service_name FROM public.health_checks WHERE checked_at>now()-interval '1h' GROUP BY 1 ORDER BY avg(latency_ms) DESC NULLS LAST LIMIT 8) ORDER BY checked_at",
+     "rawSql": "SELECT $__timeGroup(checked_at, $__interval) AS time, service_name AS metric, avg(latency_ms) AS value FROM public.health_checks WHERE $__timeFilter(checked_at) AND latency_ms BETWEEN 0 AND 600000 AND service_name IN (SELECT service_name FROM public.health_checks WHERE checked_at>now()-interval '1h' AND latency_ms BETWEEN 0 AND 600000 GROUP BY 1 ORDER BY avg(latency_ms) DESC NULLS LAST LIMIT 8) GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "Service check latency (ms) — top services",
+   "title": "Service check latency (ms) \u2014 slowest 8 services",
    "type": "timeseries",
+   "interval": "10m",
    "id": 58
   },
   {
@@ -3911,12 +4261,16 @@
     "defaults": {
      "custom": {
       "drawStyle": "line",
-      "fillOpacity": 12,
-      "lineInterpolation": "smooth",
+      "lineWidth": 2,
+      "fillOpacity": 0,
       "showPoints": "never",
-      "spanNulls": true
+      "spanNulls": 3600000,
+      "lineInterpolation": "stepAfter"
      },
-     "unit": "percent"
+     "unit": "percent",
+     "min": 0,
+     "max": 100,
+     "decimals": 0
     },
     "overrides": []
    },
@@ -3924,19 +4278,22 @@
     "h": 9,
     "w": 12,
     "x": 12,
-    "y": 144
+    "y": 146
    },
    "options": {
     "legend": {
      "calcs": [
-      "last",
-      "max"
+      "lastNotNull",
+      "min"
      ],
      "displayMode": "table",
-     "placement": "bottom"
+     "placement": "right",
+     "sortBy": "Last",
+     "sortDesc": true
     },
     "tooltip": {
-     "mode": "multi"
+     "mode": "multi",
+     "sort": "desc"
     }
    },
    "targets": [
@@ -3948,12 +4305,14 @@
      "editorMode": "code",
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT $__timeGroup(ts,'15m') AS time, service AS metric, 100.0*avg(CASE WHEN up THEN 1 ELSE 0 END) AS value FROM public.sla_snapshots WHERE $__timeFilter(ts) GROUP BY 1, service ORDER BY 1",
+     "rawSql": "SELECT time, metric, value FROM (SELECT $__timeGroup(checked_at, $__interval) AS time, service_name AS metric, 100.0*avg((status IN ('up','ok'))::int) AS value, min(avg((status IN ('up','ok'))::int)) OVER (PARTITION BY service_name) AS worst FROM public.health_checks WHERE $__timeFilter(checked_at) AND checked_by <> 'nova_llm_ping' GROUP BY 1, 2) x WHERE worst < 1 ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "SLA uptime % over time (by service)",
+   "title": "Uptime % over time \u2014 services with a failed check in the range",
    "type": "timeseries",
+   "description": "Share of checks that were up, per interval, from health_checks. Services at 100 % for the whole range are left out.",
+   "interval": "30m",
    "id": 59
   },
   {
@@ -3969,7 +4328,7 @@
     "h": 10,
     "w": 12,
     "x": 0,
-    "y": 153
+    "y": 155
    },
    "options": {},
    "targets": [
@@ -3981,7 +4340,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT service_name AS \"Service\", CASE WHEN status='up' THEN '🟢 up' ELSE '🔴 '||status END AS \"Status\", latency_ms AS \"Latency ms\", checked_at AS \"Checked\" FROM (SELECT DISTINCT ON (service_name) service_name,status,latency_ms,checked_at FROM public.health_checks WHERE checked_at>now()-interval '15 min' ORDER BY service_name, checked_at DESC) s ORDER BY (status='up'), service_name",
+     "rawSql": "SELECT service_name AS \"Service\", CASE WHEN status='up' THEN '\ud83d\udfe2 up' ELSE '\ud83d\udd34 '||status END AS \"Status\", latency_ms AS \"Latency ms\", checked_at AS \"Checked\" FROM (SELECT DISTINCT ON (service_name) service_name,status,latency_ms,checked_at FROM public.health_checks WHERE checked_at>now()-interval '15 min' ORDER BY service_name, checked_at DESC) s ORDER BY (status='up'), service_name",
      "refId": "A"
     }
    ],
@@ -3997,9 +4356,29 @@
    "fieldConfig": {
     "defaults": {
      "color": {
-      "mode": "continuous-GrYlRd"
+      "mode": "thresholds"
      },
-     "unit": "percent"
+     "unit": "percent",
+     "min": 0,
+     "max": 100,
+     "decimals": 1,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 95
+       },
+       {
+        "color": "green",
+        "value": 99
+       }
+      ]
+     }
     },
     "overrides": []
    },
@@ -4007,12 +4386,23 @@
     "h": 10,
     "w": 12,
     "x": 12,
-    "y": 153
+    "y": 155
    },
    "options": {
-    "displayMode": "gradient",
+    "displayMode": "basic",
     "orientation": "horizontal",
-    "valueMode": "text"
+    "valueMode": "color",
+    "showUnfilled": true,
+    "namePlacement": "left",
+    "minVizHeight": 14,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": true,
+     "limit": 12
+    }
    },
    "targets": [
     {
@@ -4023,11 +4413,11 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT service AS metric, round(100.0*avg(CASE WHEN up THEN 1 ELSE 0 END),1) AS value FROM public.sla_snapshots WHERE $__timeFilter(ts) GROUP BY service ORDER BY value ASC",
+     "rawSql": "SELECT service_name, round(100.0*avg((status IN ('up','ok'))::int),1) AS uptime FROM public.health_checks WHERE $__timeFilter(checked_at) AND checked_by <> 'nova_llm_ping' GROUP BY 1 ORDER BY 2 ASC, 1 LIMIT 12",
      "refId": "A"
     }
    ],
-   "title": "Uptime % per service (range)",
+   "title": "Uptime % per service (range) \u2014 lowest 12",
    "type": "bargauge",
    "id": 61
   },
@@ -4038,7 +4428,7 @@
    "panels": [],
    "gridPos": {
     "x": 0,
-    "y": 163,
+    "y": 165,
     "w": 24,
     "h": 1
    },
@@ -4078,7 +4468,7 @@
     "h": 5,
     "w": 4,
     "x": 0,
-    "y": 164
+    "y": 166
    },
    "id": 63,
    "targets": [
@@ -4112,7 +4502,8 @@
         "value": null
        }
       ]
-     }
+     },
+     "unit": "locale"
     },
     "overrides": []
    },
@@ -4120,7 +4511,7 @@
     "h": 5,
     "w": 4,
     "x": 4,
-    "y": 164
+    "y": 166
    },
    "id": 64,
    "targets": [
@@ -4162,7 +4553,7 @@
     "h": 5,
     "w": 4,
     "x": 8,
-    "y": 164
+    "y": 166
    },
    "id": 65,
    "targets": [
@@ -4205,7 +4596,7 @@
     "h": 5,
     "w": 4,
     "x": 12,
-    "y": 164
+    "y": 166
    },
    "id": 66,
    "targets": [
@@ -4219,7 +4610,7 @@
      "refId": "A"
     }
    ],
-   "title": "Ollama VRAM (GB)",
+   "title": "Ollama model memory loaded on the Studio (GB)",
    "type": "stat"
   },
   {
@@ -4248,7 +4639,7 @@
     "h": 5,
     "w": 4,
     "x": 16,
-    "y": 164
+    "y": 166
    },
    "id": 67,
    "targets": [
@@ -4291,7 +4682,7 @@
     "h": 5,
     "w": 4,
     "x": 20,
-    "y": 164
+    "y": 166
    },
    "id": 68,
    "targets": [
@@ -4305,8 +4696,9 @@
      "refId": "A"
     }
    ],
-   "title": "API cost today ($)",
-   "type": "stat"
+   "title": "API cost today ($) \u2014 not recorded",
+   "type": "stat",
+   "description": "nova_meta_poller reads this from a state file (api_costs.json) that does not exist on the Studio, so the metric has been 0 for at least 120 days. Nothing writes the file."
   },
   {
    "datasource": {
@@ -4331,7 +4723,7 @@
     "h": 9,
     "w": 12,
     "x": 0,
-    "y": 169
+    "y": 171
    },
    "id": 69,
    "targets": [
@@ -4372,7 +4764,7 @@
     "h": 9,
     "w": 12,
     "x": 12,
-    "y": 169
+    "y": 171
    },
    "id": 70,
    "targets": [
@@ -4412,7 +4804,7 @@
     "h": 9,
     "w": 12,
     "x": 0,
-    "y": 178
+    "y": 180
    },
    "id": 71,
    "targets": [
@@ -4438,18 +4830,34 @@
     "defaults": {
      "custom": {
       "drawStyle": "line",
-      "fillOpacity": 10,
-      "spanNulls": true
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": 3600000,
+      "lineInterpolation": "linear"
      },
      "unit": "decgbytes"
     },
-    "overrides": []
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Studio volumes used"
+      },
+      "properties": [
+       {
+        "id": "custom.axisPlacement",
+        "value": "right"
+       }
+      ]
+     }
+    ]
    },
    "gridPos": {
     "h": 9,
     "w": 12,
     "x": 12,
-    "y": 178
+    "y": 180
    },
    "id": 72,
    "targets": [
@@ -4459,7 +4867,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "time_series",
-     "rawSql": "SELECT ts AS time, value AS value, 'pg_size_gb' AS metric FROM telemetry.nova_meta WHERE metric='pg_size_gb' AND $__timeFilter(ts) ORDER BY ts",
+     "rawSql": "SELECT ts AS time, value AS \"Postgres size\" FROM telemetry.nova_meta WHERE metric='pg_size_gb' AND $__timeFilter(ts) ORDER BY ts",
      "refId": "A"
     },
     {
@@ -4468,12 +4876,27 @@
       "uid": "nova-ops-pg"
      },
      "format": "time_series",
-     "rawSql": "SELECT ts AS time, value AS value, 'disk_used_gb' AS metric FROM telemetry.nova_meta WHERE metric='disk_used_gb' AND $__timeFilter(ts) ORDER BY ts",
+     "rawSql": "SELECT ts AS time, value AS \"Studio volumes used\" FROM telemetry.nova_meta WHERE metric='disk_used_gb' AND $__timeFilter(ts) ORDER BY ts",
      "refId": "B"
     }
    ],
-   "title": "PG size + disk used (GB)",
-   "type": "timeseries"
+   "title": "Postgres size, and space used on the Studio's / and /Volumes/Data",
+   "type": "timeseries",
+   "options": {
+    "legend": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "sortBy": "Last",
+     "sortDesc": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
   },
   {
    "type": "row",
@@ -4482,7 +4905,7 @@
    "panels": [],
    "gridPos": {
     "x": 0,
-    "y": 187,
+    "y": 189,
     "w": 24,
     "h": 1
    },
@@ -4536,7 +4959,7 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 188
+    "y": 190
    },
    "id": 74,
    "options": {
@@ -4610,7 +5033,7 @@
     "h": 8,
     "w": 12,
     "x": 12,
-    "y": 188
+    "y": 190
    },
    "id": 75,
    "options": {
@@ -4636,8 +5059,15 @@
     "defaults": {
      "custom": {
       "drawStyle": "line",
-      "fillOpacity": 5,
-      "lineWidth": 2
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": 3600000,
+      "lineInterpolation": "linear",
+      "scaleDistribution": {
+       "type": "log",
+       "log": 10
+      }
      },
      "unit": "ms"
     },
@@ -4647,32 +5077,36 @@
     "h": 8,
     "w": 16,
     "x": 0,
-    "y": 196
+    "y": 198
    },
    "id": 76,
    "options": {
     "legend": {
      "calcs": [
-      "last",
+      "lastNotNull",
       "max"
      ],
      "displayMode": "table",
-     "placement": "right"
+     "placement": "right",
+     "sortBy": "Last",
+     "sortDesc": true
     },
     "tooltip": {
-     "mode": "multi"
+     "mode": "multi",
+     "sort": "desc"
     }
    },
    "targets": [
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT ts AS time, probe AS metric, latency_ms AS value FROM telemetry.probe_results WHERE $__timeFilter(ts) AND latency_ms IS NOT NULL ORDER BY ts;",
+     "rawSql": "SELECT $__timeGroup(ts, $__interval) AS time, probe AS metric, avg(latency_ms) AS value FROM telemetry.probe_results WHERE $__timeFilter(ts) AND latency_ms IS NOT NULL GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],
    "title": "Probe Latency (ms)",
-   "type": "timeseries"
+   "type": "timeseries",
+   "interval": "15m"
   },
   {
    "datasource": {
@@ -4720,7 +5154,7 @@
     "h": 8,
     "w": 8,
     "x": 16,
-    "y": 196
+    "y": 198
    },
    "id": 77,
    "options": {
@@ -4752,16 +5186,18 @@
    },
    "fieldConfig": {
     "defaults": {
-     "color": {
-      "fixedColor": "red",
-      "mode": "fixed"
-     },
      "custom": {
       "drawStyle": "bars",
-      "fillOpacity": 60,
-      "lineWidth": 1
+      "fillOpacity": 70,
+      "lineWidth": 0,
+      "stacking": {
+       "mode": "normal",
+       "group": "A"
+      }
      },
-     "unit": "short"
+     "unit": "short",
+     "decimals": 0,
+     "min": 0
     },
     "overrides": []
    },
@@ -4769,37 +5205,43 @@
     "h": 8,
     "w": 24,
     "x": 0,
-    "y": 204
+    "y": 206
    },
    "id": 78,
    "options": {
     "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
+     "calcs": [
+      "sum"
+     ],
+     "displayMode": "table",
+     "placement": "bottom",
+     "sortBy": "Total",
+     "sortDesc": true
     },
     "tooltip": {
-     "mode": "multi"
+     "mode": "multi",
+     "sort": "desc"
     }
    },
    "targets": [
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT date_trunc('hour', ts) AS time, probe AS metric, sum((NOT ok)::int) AS value FROM telemetry.probe_results WHERE $__timeFilter(ts) GROUP BY 1, probe ORDER BY 1;",
+     "rawSql": "SELECT date_trunc('hour', ts) AS time, probe AS metric, sum((NOT ok)::int) AS value FROM telemetry.probe_results WHERE $__timeFilter(ts) GROUP BY 1, probe ORDER BY 1",
      "refId": "A"
     }
    ],
-   "title": "Failures Over Time (count where not ok)",
+   "title": "Probe failures per hour",
    "type": "timeseries"
   },
   {
    "type": "row",
-   "title": "Nova-MIB — Components",
+   "title": "Nova-MIB \u2014 Components",
    "collapsed": false,
    "panels": [],
    "gridPos": {
     "x": 0,
-    "y": 212,
+    "y": 214,
     "w": 24,
     "h": 1
    },
@@ -4810,7 +5252,7 @@
     "type": "grafana-postgresql-datasource",
     "uid": "nova-ops-pg"
    },
-   "description": "One row per Nova component. up dot, RSS, CPU%, uptime, and last-write-age. Rows turn RED when a component is up but not writing data (silent failure).",
+   "description": "One row per Nova component, probed every minute from nova-core: HTTP health or TCP port on the component's own host; process-only pollers on the Studio count as up while their output table is fresh. Rows turn red when a component is down, or up but not writing data.",
    "fieldConfig": {
     "defaults": {
      "custom": {
@@ -4987,7 +5429,7 @@
     "h": 13,
     "w": 24,
     "x": 0,
-    "y": 213
+    "y": 215
    },
    "id": 80,
    "options": {
@@ -5005,7 +5447,7 @@
      "refId": "A"
     }
    ],
-   "title": "Component Vitals (latest) — SNMP-style device table for Nova herself",
+   "title": "Component Vitals (latest) \u2014 SNMP-style device table for Nova herself",
    "type": "table"
   },
   {
@@ -5055,7 +5497,7 @@
     "h": 6,
     "w": 24,
     "x": 0,
-    "y": 226
+    "y": 228
    },
    "id": 81,
    "options": {
@@ -5072,7 +5514,7 @@
      "refId": "A"
     }
    ],
-   "title": "STALE DATA — components up but not writing within SLA (silent failures)",
+   "title": "STALE DATA \u2014 components up but not writing within SLA (silent failures)",
    "type": "table"
   },
   {
@@ -5095,7 +5537,7 @@
     "h": 10,
     "w": 12,
     "x": 0,
-    "y": 232
+    "y": 234
    },
    "id": 82,
    "options": {
@@ -5123,8 +5565,9 @@
      "refId": "A"
     }
    ],
-   "title": "RSS by Component (MB)",
-   "type": "timeseries"
+   "title": "RSS by component (processes on nova-core)",
+   "type": "timeseries",
+   "description": "Process size and CPU can only be read on the host that runs the collector (nova-core): gateway, Postgres primary, pgbouncer, SNMP poller, syslog. Components on the Studio show up/healthy only."
   },
   {
    "datasource": {
@@ -5146,7 +5589,7 @@
     "h": 10,
     "w": 12,
     "x": 12,
-    "y": 232
+    "y": 234
    },
    "id": 83,
    "options": {
@@ -5174,8 +5617,9 @@
      "refId": "A"
     }
    ],
-   "title": "CPU % by Component",
-   "type": "timeseries"
+   "title": "CPU % by component (processes on nova-core)",
+   "type": "timeseries",
+   "description": "Process size and CPU can only be read on the host that runs the collector (nova-core): gateway, Postgres primary, pgbouncer, SNMP poller, syslog. Components on the Studio show up/healthy only."
   },
   {
    "datasource": {
@@ -5200,7 +5644,7 @@
     "h": 5,
     "w": 8,
     "x": 0,
-    "y": 242
+    "y": 244
    },
    "id": 84,
    "options": {
@@ -5256,7 +5700,7 @@
     "h": 5,
     "w": 8,
     "x": 8,
-    "y": 242
+    "y": 244
    },
    "id": 85,
    "options": {
@@ -5308,7 +5752,7 @@
     "h": 5,
     "w": 8,
     "x": 16,
-    "y": 242
+    "y": 244
    },
    "id": 86,
    "options": {
@@ -5333,17 +5777,18 @@
      "refId": "A"
     }
    ],
-   "title": "Total Nova RSS (MB)",
-   "type": "stat"
+   "title": "Total RSS, components on nova-core",
+   "type": "stat",
+   "description": "Process size and CPU can only be read on the host that runs the collector (nova-core): gateway, Postgres primary, pgbouncer, SNMP poller, syslog. Components on the Studio show up/healthy only."
   },
   {
    "type": "row",
-   "title": "Nova — Signal & Alert Health",
+   "title": "Nova \u2014 Signal & Alert Health",
    "collapsed": false,
    "panels": [],
    "gridPos": {
     "x": 0,
-    "y": 247,
+    "y": 249,
     "w": 24,
     "h": 1
    },
@@ -5355,7 +5800,7 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 248
+    "y": 250
    },
    "id": 88,
    "panels": [],
@@ -5386,7 +5831,7 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 249
+    "y": 251
    },
    "id": 89,
    "options": {
@@ -5434,7 +5879,7 @@
     "h": 4,
     "w": 6,
     "x": 12,
-    "y": 249
+    "y": 251
    },
    "id": 90,
    "options": {
@@ -5478,7 +5923,7 @@
     "h": 4,
     "w": 6,
     "x": 18,
-    "y": 249
+    "y": 251
    },
    "id": 91,
    "options": {
@@ -5527,7 +5972,7 @@
     "h": 8,
     "w": 12,
     "x": 12,
-    "y": 253
+    "y": 255
    },
    "id": 92,
    "options": {
@@ -5574,7 +6019,7 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 257
+    "y": 259
    },
    "id": 93,
    "options": {
@@ -5597,7 +6042,7 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 265
+    "y": 267
    },
    "id": 94,
    "panels": [],
@@ -5619,7 +6064,7 @@
     "h": 8,
     "w": 8,
     "x": 0,
-    "y": 266
+    "y": 268
    },
    "id": 95,
    "options": {
@@ -5668,7 +6113,7 @@
     "h": 8,
     "w": 16,
     "x": 8,
-    "y": 266
+    "y": 268
    },
    "id": 96,
    "options": {
@@ -5700,7 +6145,7 @@
     "h": 8,
     "w": 8,
     "x": 0,
-    "y": 274
+    "y": 276
    },
    "id": 97,
    "options": {
@@ -5749,7 +6194,7 @@
     "h": 8,
     "w": 16,
     "x": 8,
-    "y": 274
+    "y": 276
    },
    "id": 98,
    "options": {
@@ -5785,7 +6230,7 @@
     "h": 8,
     "w": 6,
     "x": 0,
-    "y": 282
+    "y": 284
    },
    "id": 99,
    "options": {
@@ -5828,7 +6273,7 @@
     "h": 8,
     "w": 18,
     "x": 6,
-    "y": 282
+    "y": 284
    },
    "id": 100,
    "options": {
@@ -5852,7 +6297,7 @@
    "panels": [],
    "gridPos": {
     "x": 0,
-    "y": 290,
+    "y": 292,
     "w": 24,
     "h": 1
    },
@@ -5882,7 +6327,7 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 291
+    "y": 293
    },
    "id": 102,
    "options": {
@@ -5920,22 +6365,25 @@
     "h": 8,
     "w": 12,
     "x": 12,
-    "y": 291
+    "y": 293
    },
    "id": 103,
    "options": {
     "legend": {
-     "displayMode": "list",
+     "displayMode": "table",
      "placement": "right",
      "values": [
-      "value"
+      "value",
+      "percent"
      ]
     },
     "pieType": "donut",
     "reduceOptions": {
      "calcs": [
       "lastNotNull"
-     ]
+     ],
+     "fields": "",
+     "values": true
     }
    },
    "targets": [
@@ -5969,7 +6417,7 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 299
+    "y": 301
    },
    "id": 104,
    "options": {
@@ -6030,7 +6478,7 @@
     "h": 4,
     "w": 6,
     "x": 12,
-    "y": 299
+    "y": 301
    },
    "id": 105,
    "options": {
@@ -6073,15 +6521,15 @@
        },
        {
         "color": "orange",
-        "value": 30
+        "value": 1800
        },
        {
         "color": "red",
-        "value": 120
+        "value": 7200
        }
       ]
      },
-     "unit": "m"
+     "unit": "s"
     },
     "overrides": []
    },
@@ -6089,7 +6537,7 @@
     "h": 4,
     "w": 6,
     "x": 18,
-    "y": 299
+    "y": 301
    },
    "id": 106,
    "options": {
@@ -6105,11 +6553,11 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT round((avg(mttr_s) / 60.0)::numeric, 1) AS \"MTTR (min)\" FROM telemetry.incidents WHERE status = 'resolved' AND mttr_s IS NOT NULL;",
+     "rawSql": "SELECT round(avg(mttr_s)::numeric) AS \"MTTR\" FROM telemetry.incidents WHERE status = 'resolved' AND mttr_s IS NOT NULL AND $__timeFilter(opened_at)",
      "refId": "A"
     }
    ],
-   "title": "MTTR Avg (minutes)",
+   "title": "MTTR, incidents resolved in the range",
    "type": "stat"
   },
   {
@@ -6132,7 +6580,7 @@
     "h": 8,
     "w": 12,
     "x": 12,
-    "y": 303
+    "y": 305
    },
    "id": 107,
    "options": {
@@ -6174,26 +6622,28 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 307
+    "y": 309
    },
    "id": 108,
    "options": {
     "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
+     "showLegend": false
     },
     "orientation": "horizontal",
-    "xField": "Host"
+    "xField": "Host",
+    "xTickLabelSpacing": 0,
+    "showValue": "always",
+    "barWidth": 0.7
    },
    "targets": [
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT coalesce(host, 'unknown') AS \"Host\", count(*) AS \"Incidents\" FROM telemetry.incidents WHERE $__timeFilter(opened_at) GROUP BY host ORDER BY \"Incidents\" DESC;",
+     "rawSql": "SELECT coalesce(host, 'unknown') AS \"Host\", count(*) AS \"Incidents\" FROM telemetry.incidents WHERE $__timeFilter(opened_at) GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 10",
      "refId": "A"
     }
    ],
-   "title": "Incidents by Host",
+   "title": "Incidents by host (top 10 in the range)",
    "type": "barchart"
   },
   {
@@ -6209,7 +6659,7 @@
     "h": 8,
     "w": 12,
     "x": 12,
-    "y": 311
+    "y": 313
    },
    "id": 109,
    "options": {
@@ -6239,7 +6689,7 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 315
+    "y": 317
    },
    "id": 110,
    "options": {
@@ -6269,7 +6719,7 @@
     "h": 8,
     "w": 12,
     "x": 12,
-    "y": 319
+    "y": 321
    },
    "id": 111,
    "options": {

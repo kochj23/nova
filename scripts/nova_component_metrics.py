@@ -54,8 +54,30 @@ import psycopg2
 # ── Config ──────────────────────────────────────────────────────────────────
 
 DB_DSN = _nova_dsn.pg_url("nova_ops")
-LOCAL_IPS = {"127.0.0.1", "localhost", "192.168.1.6", "::1"}
+STUDIO = "192.168.1.6"      # where most components run
+CORE = "192.168.1.2"        # nova-core: gateway, primary Postgres, pgbouncer, SNMP poller
 HOSTNAME = socket.gethostname()
+
+
+LOCAL_IPS = {"127.0.0.1", "localhost", "::1"}
+_local_cache = {}
+
+
+def is_local_ip(ip):
+    """True when ip belongs to the host running this script (a socket can bind to it). The
+    collector was written to run on the Studio and probed 127.0.0.1; since its task moved to
+    nova-core's scheduler (2026-10) that meant nova-core, so every Studio component read DOWN.
+    Components now name their real host and "local" is decided here."""
+    if ip in LOCAL_IPS:
+        return True
+    if ip not in _local_cache:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.bind((ip, 0))
+            _local_cache[ip] = True
+        except OSError:
+            _local_cache[ip] = False
+    return _local_cache[ip]
 PROBE_TIMEOUT = 4.0
 
 LOG_PATH = str(Path.home()) + "/.openclaw/logs/component_metrics.log"
@@ -73,6 +95,10 @@ log = logging.getLogger("component_metrics")
 #   health_path : optional HTTP health path; if None, fall back to TCP connect
 #   uptime_field: JSON key in health body that exposes uptime seconds (optional)
 #   proc        : substring to match against process cmdline for RSS/CPU (local only)
+#   node        : for a process-only component (no host/port), the host it runs on. Seen from
+#                 another host its process table is out of reach, so up = "data within SLA".
+#   registry    : (node_name, service_name) in service_registry, for a component that listens
+#                 on loopback only: used when the direct probe from another host fails.
 #   write_sql   : SQL returning seconds-since-newest-row for silent-failure detect (optional)
 #   stale_sla_s : if last_write_age_s exceeds this, component is "stale"/unhealthy
 #
@@ -82,80 +108,79 @@ log = logging.getLogger("component_metrics")
 
 COMPONENTS = [
     # ── Core brain (priority services, all expose HTTP health) ──
-    {"name": "gateway", "host": "192.168.1.2", "port": 18792, "health_path": "/health",
+    {"name": "gateway", "host": CORE, "port": 18792, "health_path": "/health",
      "uptime_field": "uptime_s", "proc": "nova_gateway",
      # inference_latency only gets rows on actual inference; track age informationally
      # (no SLA -> a long idle gap is not a "silent failure", just low traffic)
      "write_sql": "SELECT EXTRACT(EPOCH FROM (now()-max(timestamp))) FROM inference_latency"},
-    {"name": "memory_server", "host": "127.0.0.1", "port": 18790, "health_path": "/health",
+    {"name": "memory_server", "host": STUDIO, "port": 18790, "health_path": "/health",
      "proc": "memory_server"},
-    {"name": "scheduler", "host": "127.0.0.1", "port": 37460, "health_path": "/status",
+    {"name": "scheduler", "host": STUDIO, "port": 37460, "health_path": "/status",
      "uptime_field": "uptime_s", "proc": "nova_scheduler.py",
      "write_sql": "SELECT EXTRACT(EPOCH FROM (now()-to_timestamp(max(started_at)/1000.0))) FROM scheduler_runs",
      "stale_sla_s": 600},
-    {"name": "big_brother", "host": "127.0.0.1", "port": 37461, "health_path": "/bb/status",
+    {"name": "big_brother", "host": STUDIO, "port": 37461, "health_path": "/bb/status",
      "uptime_field": "uptime_s", "proc": "nova_big_brother.py"},
 
     # ── Inference backends ──
-    {"name": "ollama", "host": "127.0.0.1", "port": 11434, "health_path": "/api/version",
+    {"name": "ollama", "host": STUDIO, "port": 11434, "health_path": "/api/version",
      "proc": "Ollama.app/Contents/Resources/ollama serve"},
-    {"name": "llama_server", "host": "127.0.0.1", "port": 11435, "health_path": "/v1/models",
-     "proc": "llama-server"},
-    {"name": "mlx_server", "host": "127.0.0.1", "port": 5050, "health_path": "/v1/models",
+    # llama_server (.6:11435) retired 2026-12-04 with the inference-router front door (launchd job stopped on purpose)
+    {"name": "mlx_server", "host": STUDIO, "port": 5050, "health_path": "/v1/models",
      "proc": "mlx"},
 
     # ── Pollers / monitors with known output tables (silent-failure detection) ──
-    {"name": "snmp_poller", "host": "192.168.1.2", "port": 37463, "health_path": "/health",   # 2026-10-03: runs on nova-core (systemd), not .6
+    {"name": "snmp_poller", "host": CORE, "port": 37463, "health_path": "/health",   # 2026-10-03: runs on nova-core (systemd), not .6
      "write_sql": "SELECT EXTRACT(EPOCH FROM (now()-max(timestamp))) FROM snmp_metrics",
      "stale_sla_s": 600},
-    {"name": "weather_receiver", "host": "127.0.0.1", "port": 8087, "health_path": None,
+    {"name": "weather_receiver", "host": STUDIO, "port": 8087, "health_path": None,
      "proc": "nova_weather_receiver.py",
      "write_sql": "SELECT EXTRACT(EPOCH FROM (now()-max(ts))) FROM telemetry.weather",
      "stale_sla_s": 900},
-    {"name": "unifi_poller", "proc": "nova_unifi_poller.py",
+    {"name": "unifi_poller", "node": STUDIO, "proc": "nova_unifi_poller.py",
      "write_sql": "SELECT EXTRACT(EPOCH FROM (now()-max(ts))) FROM telemetry.unifi_metrics",
      "stale_sla_s": 900},
-    {"name": "energy_poller", "proc": "nova_energy_poller.py",
+    {"name": "energy_poller", "node": STUDIO, "proc": "nova_energy_poller.py",
      "write_sql": "SELECT EXTRACT(EPOCH FROM (now()-max(ts))) FROM telemetry.energy",
      "stale_sla_s": 900},
-    {"name": "climate_poller", "proc": "nova_climate_poller.py",
+    {"name": "climate_poller", "node": STUDIO, "proc": "nova_climate_poller.py",
      "write_sql": "SELECT EXTRACT(EPOCH FROM (now()-max(ts))) FROM telemetry.climate",
      "stale_sla_s": 1800},
-    {"name": "av_poller", "proc": "nova_av_poller.py",
+    {"name": "av_poller", "node": STUDIO, "proc": "nova_av_poller.py",
      "write_sql": "SELECT EXTRACT(EPOCH FROM (now()-max(ts))) FROM telemetry.av_state",
      "stale_sla_s": 1800},
-    {"name": "ble_monitor", "proc": "nova_ble_monitor.py",
+    {"name": "ble_monitor", "node": STUDIO, "proc": "nova_ble_monitor.py",
      "write_sql": "SELECT EXTRACT(EPOCH FROM (now()-max(ts))) FROM telemetry.bluetooth",
      "stale_sla_s": 900},
-    {"name": "ha_poller", "proc": "nova_ha_poller.py",
+    {"name": "ha_poller", "node": STUDIO, "proc": "nova_ha_poller.py",
      "write_sql": "SELECT EXTRACT(EPOCH FROM (now()-max(ts))) FROM telemetry.ha_sensors",
      "stale_sla_s": 900},
-    {"name": "presence_engine", "host": "127.0.0.1", "port": 37465, "health_path": "/occupancy",
+    {"name": "presence_engine", "host": STUDIO, "port": 37465, "health_path": "/occupancy",
      "proc": "nova_presence_engine.py",
      "write_sql": "SELECT EXTRACT(EPOCH FROM (now()-max(ts))) FROM telemetry.presence",
      "stale_sla_s": 900},
-    {"name": "mesh_agent", "proc": "nova_mesh_agent.py",
+    {"name": "mesh_agent", "node": STUDIO, "proc": "nova_mesh_agent.py",
      "write_sql": "SELECT EXTRACT(EPOCH FROM (now()-max(last_heartbeat))) FROM node_status",
      "stale_sla_s": 600},
 
     # ── Endpoint / network monitors (HTTP health) ──
-    {"name": "endpoint_monitor", "host": "127.0.0.1", "port": 37469, "health_path": "/health",
+    {"name": "endpoint_monitor", "host": STUDIO, "port": 37469, "health_path": "/health",
      "proc": "nova_endpoint_monitor.py"},
-    {"name": "syslog", "host": "127.0.0.1", "port": 37462, "health_path": "/health",
+    {"name": "syslog", "host": STUDIO, "port": 37462, "health_path": "/health",
      "proc": "nova_syslog"},
 
     # ── Web / control surfaces ──
-    {"name": "novahomekit", "host": "127.0.0.1", "port": 37433, "health_path": "/api/status",
-     "proc": "homekit"},
-    {"name": "capacity", "host": "127.0.0.1", "port": 37468, "health_path": None,
+    {"name": "novahomekit", "host": STUDIO, "port": 37433, "health_path": "/api/status",
+     "proc": "homekit", "registry": ("mac-studio", "novahomekit")},   # listens on loopback only
+    {"name": "capacity", "host": STUDIO, "port": 37468, "health_path": None,
      "proc": "nova_capacity.py"},
 
     # ── Data stores ──
-    {"name": "postgresql", "host": "127.0.0.1", "port": 5432, "health_path": None,
+    {"name": "postgresql", "host": CORE, "port": 5432, "health_path": None,
      "proc": "postgres"},
-    {"name": "redis", "host": "127.0.0.1", "port": 6379, "health_path": None,
+    {"name": "redis", "host": STUDIO, "port": 6379, "health_path": None,
      "proc": "redis-server"},
-    {"name": "pgbouncer", "proc": "pgbouncer"},
+    {"name": "pgbouncer", "node": CORE, "proc": "pgbouncer"},
 ]
 
 # ── Probes ───────────────────────────────────────────────────────────────────
@@ -292,6 +317,21 @@ def write_age(conn, sql):
         return None
 
 
+def registry_up(conn, node, service):
+    """True when the node's own health checker reported the service up in the last 3 minutes."""
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM service_registry WHERE node_name=%s AND service_name=%s "
+                        "AND status='up' AND last_heartbeat > now() - interval '3 minutes'", (node, service))
+            row = cur.fetchone()
+            conn.commit()
+            return bool(row)
+    except Exception as e:
+        conn.rollback()
+        log.warning("registry_up failed for %s/%s: %s", node, service, e)
+        return False
+
+
 # ── Collection ───────────────────────────────────────────────────────────────
 
 
@@ -323,7 +363,17 @@ def collect(conn):
 
         # RSS / CPU / uptime from local process
         rss = cpu = None
-        is_local = (host in LOCAL_IPS) or (host is None)
+        home = host or c.get("node")
+        is_local = home is None or is_local_ip(home)
+        lwa = write_age(conn, c.get("write_sql"))
+        sla = c.get("stale_sla_s")
+        if not is_local:
+            if host is None or port is None:
+                up = 1 if (lwa is not None and sla is not None and lwa <= sla) else 0
+                notes.append(f"on {home}: up judged by data freshness")
+            elif up == 0 and c.get("registry") and registry_up(conn, *c["registry"]):
+                up = 1
+                notes.append("loopback-only: up per service_registry")
         if is_local:
             rss, cpu, ct = find_process(c.get("proc"), proc_snapshot)
             if uptime is None and ct:
@@ -333,9 +383,6 @@ def collect(conn):
                 up = 1 if rss is not None else 0
             elif up == 0 and rss is not None:
                 notes.append("proc alive, port down")
-
-        lwa = write_age(conn, c.get("write_sql"))
-        sla = c.get("stale_sla_s")
 
         # healthy: up AND (no data SLA OR data is fresh within SLA)
         healthy = 0
