@@ -139,6 +139,26 @@ def _band_for_radio(radio):
     return {"ng": "2.4GHz", "na": "5GHz", "ac": "5GHz", "6e": "6GHz", "ax6": "6GHz"}.get(radio, "other")
 
 
+def _vap_satisfaction(vap_table, radio_name):
+    """Per-radio satisfaction from the SSIDs (VAPs) on that radio, weighted by clients.
+
+    AP firmware 8.x reports radio_table_stats[].satisfaction as -1 on every radio, even
+    with clients; the score now lives per SSID in vap_table. Returns None when no SSID
+    on the radio has a score (no clients).
+    """
+    total = weight = 0.0
+    for vap in vap_table or []:
+        if vap.get("radio_name") != radio_name:
+            continue
+        sat = _num(vap.get("satisfaction"))
+        if sat is None or sat < 0:
+            continue
+        n = max(_num(vap.get("num_sta")) or 0, 1)
+        total += sat * n
+        weight += n
+    return round(total / weight, 1) if weight else None
+
+
 # ── Collectors ── each returns a list of (ts, metric, value, metadata) tuples ─
 # Each is independently wrapped in try/except by the caller.
 
@@ -237,6 +257,8 @@ def collect_devices(rows):
                              "band": band, "channel": radio.get("channel")}
                     r_sta = _num(radio.get("num_sta"))
                     sat = _num(radio.get("satisfaction"))
+                    if sat is None or sat < 0:
+                        sat = _vap_satisfaction(dev.get("vap_table"), rname)
                     if r_sta is not None:
                         rows.append((NOW, "unifi_ap_radio_clients", r_sta, json.dumps(rmeta)))
                     # satisfaction of -1 means "no clients" — skip as noise

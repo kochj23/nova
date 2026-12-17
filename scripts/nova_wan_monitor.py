@@ -9,8 +9,8 @@ Each run:
   * Periodically (gated to ~hourly via a sentinel file) runs a bandwidth test
     and writes one "speedtest" row.
       - Prefers `speedtest` (Ookla CLI) or `speedtest-cli` if installed.
-      - Falls back to a timed HTTP download for a rough down_mbps estimate and
-        flags the limitation in `note` (up_mbps stays NULL for the fallback).
+      - Falls back to a timed HTTP download and upload for rough down_mbps /
+        up_mbps estimates and flags the limitation in `note`.
 
 Writes timestamped, graphable rows into telemetry.wan_quality (partitioned by
 month on ts, matching the telemetry.* convention).
@@ -51,6 +51,8 @@ GATE_FILE = Path.home() / ".openclaw" / ".wan_speedtest_last"
 # A ~10 MB file for the timed-download fallback (Cloudflare speed endpoint).
 FALLBACK_URL = "https://speed.cloudflare.com/__down?bytes=10000000"
 FALLBACK_BYTES = 10_000_000
+FALLBACK_UP_URL = "https://speed.cloudflare.com/__up"
+FALLBACK_UA = "nova-wan-monitor/1.0 (+https://digitalnoise.net)"
 
 COLUMNS = [
     "ts", "kind", "target", "latency_ms", "packet_loss_pct",
@@ -174,13 +176,33 @@ def speedtest_cli(binpath):
         return None
 
 
+def fallback_upload_mbps():
+    """Rough up_mbps via a timed HTTP upload of FALLBACK_BYTES zero bytes. None on failure."""
+    try:
+        import urllib.request
+        req = urllib.request.Request(
+            FALLBACK_UP_URL, data=bytes(FALLBACK_BYTES), method="POST",
+            headers={"User-Agent": FALLBACK_UA, "Content-Type": "application/octet-stream"},
+        )
+        start = time.monotonic()
+        with urllib.request.urlopen(req, timeout=60) as resp:   # returns once the body is sent
+            resp.read()
+        elapsed = time.monotonic() - start
+        if elapsed <= 0:
+            return None
+        return round((FALLBACK_BYTES * 8) / elapsed / 1e6, 2)
+    except Exception as e:
+        log(f"fallback upload: {e}")
+        return None
+
+
 def speedtest_fallback():
-    """Rough down_mbps via a timed HTTP download. up_mbps stays NULL."""
+    """Rough down_mbps / up_mbps via a timed HTTP download and upload (no speedtest CLI)."""
     try:
         import urllib.request
         req = urllib.request.Request(
             FALLBACK_URL,
-            headers={"User-Agent": "nova-wan-monitor/1.0 (+https://digitalnoise.net)"},
+            headers={"User-Agent": FALLBACK_UA},
         )
         start = time.monotonic()
         got = 0
@@ -194,10 +216,11 @@ def speedtest_fallback():
         if elapsed <= 0 or got <= 0:
             return None
         down = (got * 8) / elapsed / 1e6
+        up = fallback_upload_mbps()
         return _row("speedtest", "cloudflare-fallback",
-                    down_mbps=round(down, 2),
-                    note=("FALLBACK timed download (no speedtest CLI); "
-                          "down_mbps approximate, up_mbps unmeasured"))
+                    down_mbps=round(down, 2), up_mbps=up,
+                    note=("FALLBACK timed transfer (no speedtest CLI); down_mbps approximate, "
+                          + ("up_mbps approximate" if up is not None else "up_mbps unmeasured")))
     except Exception as e:
         log(f"fallback download: {e}")
         return None

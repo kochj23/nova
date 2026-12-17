@@ -128,6 +128,36 @@ class TestRetry(unittest.TestCase):
         with patch.object(urllib.request, "urlopen", side_effect=OSError("offline")), redirect_stdout(io.StringIO()):
             self.assertIsNone(wm.speedtest_fallback())
 
+    def test_fallback_fills_up_mbps_from_timed_upload(self):
+        import urllib.request
+        seen = []
+
+        class _Resp:
+            def __init__(self, body): self._b = [body, b""]
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, n=-1): return self._b.pop(0) if self._b else b""
+
+        def urlopen(req, timeout=None):
+            seen.append((req.get_method(), req.full_url, len(req.data or b"")))
+            return _Resp(b"x" * 1000)
+        with patch.object(urllib.request, "urlopen", side_effect=urlopen), \
+             patch.object(wm.time, "monotonic", side_effect=[0.0, 1.0, 10.0, 12.0]), redirect_stdout(io.StringIO()):
+            r = wm.speedtest_fallback()
+        self.assertEqual(seen[1], ("POST", wm.FALLBACK_UP_URL, wm.FALLBACK_BYTES))
+        self.assertEqual(r["up_mbps"], round(wm.FALLBACK_BYTES * 8 / 2.0 / 1e6, 2))
+        self.assertIn("up_mbps approximate", r["note"])
+
+    def test_fallback_upload_error_keeps_download_row(self):
+        import urllib.request
+        with patch.object(wm, "fallback_upload_mbps", return_value=None), \
+             patch.object(urllib.request, "urlopen") as uo, redirect_stdout(io.StringIO()):
+            uo.return_value.__enter__.return_value.read.side_effect = [b"x" * 1000, b""]
+            r = wm.speedtest_fallback()
+        self.assertIsNone(r["up_mbps"])
+        self.assertIsNotNone(r["down_mbps"])
+        self.assertIn("up_mbps unmeasured", r["note"])
+
     def test_db_connect_failure_fails_open_zero(self):
         # RETRY GAP: write_rows()/psycopg2.connect — one attempt; failure logs and returns 0 (rows for this 5-min tick are lost)
         with patch.object(wm.psycopg2, "connect", side_effect=OSError("pg down")), redirect_stdout(io.StringIO()) as out:

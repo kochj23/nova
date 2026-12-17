@@ -102,8 +102,42 @@ class TestUnit(unittest.TestCase):
         self.assertEqual(um._band_for_radio("6e"), "6GHz")
         self.assertEqual(um._band_for_radio("zzz"), "other")
 
+    def test_vap_satisfaction_weights_by_clients_and_skips_empty(self):
+        vaps = [{"radio_name": "wifi0", "satisfaction": 100, "num_sta": 3},
+                {"radio_name": "wifi0", "satisfaction": 90, "num_sta": 1},
+                {"radio_name": "wifi0", "satisfaction": -1, "num_sta": 0},
+                {"radio_name": "wifi1", "satisfaction": 50, "num_sta": 9}]
+        self.assertEqual(um._vap_satisfaction(vaps, "wifi0"), 97.5)
+        self.assertIsNone(um._vap_satisfaction(vaps, "wifi2"))
+        self.assertIsNone(um._vap_satisfaction(None, "wifi0"))
+
 
 class TestIntegration(unittest.TestCase):
+    def test_radio_satisfaction_falls_back_to_vap_table(self):
+        # AP firmware 8.x: radio_table_stats satisfaction is -1 even with clients.
+        ap = {"type": "uap", "name": "Office AP", "num_sta": 4,
+              "radio_table_stats": [
+                  {"name": "wifi0", "radio": "ng", "num_sta": 4, "satisfaction": -1, "channel": 6},
+                  {"name": "wifi1", "radio": "na", "num_sta": 0, "satisfaction": -1, "channel": 36}],
+              "vap_table": [
+                  {"radio_name": "wifi0", "satisfaction": 96, "num_sta": 4},
+                  {"radio_name": "wifi1", "satisfaction": -1, "num_sta": 0}]}
+        rows = []
+        with mock.patch.object(um, "api_get", return_value=[ap]):
+            um.collect_devices(rows)
+        sat = [(v, json.loads(meta)["radio"]) for _, m, v, meta in rows
+               if m == "unifi_ap_radio_satisfaction"]
+        self.assertEqual(sat, [(96.0, "wifi0")])
+
+    def test_radio_satisfaction_prefers_radio_value_when_reported(self):
+        ap = {"type": "uap", "name": "Old AP",
+              "radio_table_stats": [{"name": "wifi0", "radio": "ng", "num_sta": 1, "satisfaction": 88}],
+              "vap_table": [{"radio_name": "wifi0", "satisfaction": 10, "num_sta": 1}]}
+        rows = []
+        with mock.patch.object(um, "api_get", return_value=[ap]):
+            um.collect_devices(rows)
+        self.assertEqual([v for _, m, v, _ in rows if m == "unifi_ap_radio_satisfaction"], [88.0])
+
     def test_collect_clients_counts_bands(self):
         clients = [
             {"mac": "a", "hostname": "h1", "rx_bytes": 10, "tx_bytes": 5, "radio": "na", "signal": -40},
