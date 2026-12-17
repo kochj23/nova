@@ -57,7 +57,7 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT DISTINCT ON (entity_id) friendly_name AS metric, state_numeric AS value FROM telemetry.ha_sensors WHERE device_class='battery' AND state_numeric IS NOT NULL ORDER BY entity_id, ts DESC LIMIT 1",
+     "rawSql": "SELECT metric, value FROM (SELECT DISTINCT ON (entity_id) friendly_name AS metric, state_numeric AS value FROM telemetry.ha_sensors WHERE device_class='battery' AND state_numeric IS NOT NULL AND ts > now() - interval '24 hours' ORDER BY entity_id, ts DESC) q ORDER BY value ASC LIMIT 1",
      "refId": "A"
     }
    ],
@@ -141,7 +141,7 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT DISTINCT ON (entity_id) friendly_name AS \"Device\", COALESCE(area,'-') AS \"Area\", state_numeric AS \"Battery %\", ts AS \"Last Seen\" FROM telemetry.ha_sensors WHERE device_class='battery' AND state_numeric IS NOT NULL ORDER BY entity_id, ts DESC",
+     "rawSql": "SELECT DISTINCT ON (entity_id) friendly_name AS \"Device\", COALESCE(area,'-') AS \"Area\", state_numeric AS \"Battery %\", ts AS \"Last Seen\" FROM telemetry.ha_sensors WHERE device_class='battery' AND state_numeric IS NOT NULL AND ts > now() - interval '24 hours' ORDER BY entity_id, ts DESC",
      "refId": "A"
     }
    ],
@@ -212,7 +212,7 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT * FROM (SELECT DISTINCT ON (entity_id) friendly_name AS \"Device\", COALESCE(area,'-') AS \"Area\", state_numeric AS \"Battery %\", ts AS \"Last Seen\" FROM telemetry.ha_sensors WHERE device_class='battery' AND state_numeric IS NOT NULL ORDER BY entity_id, ts DESC) q WHERE q.\"Battery %\" < 25 ORDER BY q.\"Battery %\" ASC",
+     "rawSql": "SELECT * FROM (SELECT DISTINCT ON (entity_id) friendly_name AS \"Device\", COALESCE(area,'-') AS \"Area\", state_numeric AS \"Battery %\", ts AS \"Last Seen\" FROM telemetry.ha_sensors WHERE device_class='battery' AND state_numeric IS NOT NULL AND ts > now() - interval '24 hours' ORDER BY entity_id, ts DESC) q WHERE q.\"Battery %\" < 25 ORDER BY q.\"Battery %\" ASC",
      "refId": "A"
     }
    ],
@@ -501,67 +501,6 @@
         "value": [
          {
           "options": {
-           "locked": {
-            "color": "green"
-           },
-           "unlocked": {
-            "color": "red"
-           }
-          },
-          "type": "value"
-         }
-        ]
-       }
-      ]
-     }
-    ]
-   },
-   "gridPos": {
-    "h": 7,
-    "w": 8,
-    "x": 0,
-    "y": 32
-   },
-   "id": 9,
-   "options": {
-    "showHeader": true
-   },
-   "targets": [
-    {
-     "format": "table",
-     "rawQuery": true,
-     "rawSql": "SELECT DISTINCT ON (entity_id) friendly_name AS \"Lock\", COALESCE(area,'-') AS \"Area\", COALESCE(state_text, CASE WHEN state_numeric=0 THEN 'locked' WHEN state_numeric=1 THEN 'unlocked' END) AS \"State\", ts AS \"Last Seen\" FROM telemetry.ha_sensors WHERE domain='lock' OR device_class='lock' ORDER BY entity_id, ts DESC",
-     "refId": "A"
-    }
-   ],
-   "title": "Lock States (latest)",
-   "type": "table"
-  },
-  {
-   "datasource": {
-    "type": "grafana-postgresql-datasource",
-    "uid": "nova-ops-pg"
-   },
-   "fieldConfig": {
-    "defaults": {},
-    "overrides": [
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "State"
-      },
-      "properties": [
-       {
-        "id": "custom.cellOptions",
-        "value": {
-         "type": "color-text"
-        }
-       },
-       {
-        "id": "mappings",
-        "value": [
-         {
-          "options": {
            "off": {
             "color": "dark-gray"
            },
@@ -579,8 +518,8 @@
    },
    "gridPos": {
     "h": 7,
-    "w": 16,
-    "x": 8,
+    "w": 24,
+    "x": 0,
     "y": 32
    },
    "id": 10,
@@ -597,7 +536,7 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT DISTINCT ON (entity_id) friendly_name AS \"Entity\", domain AS \"Domain\", COALESCE(area,'-') AS \"Area\", COALESCE(state_text,'') AS \"State\", state_numeric AS \"Brightness\", ts AS \"Last Seen\" FROM telemetry.ha_sensors WHERE domain IN ('light','switch') ORDER BY entity_id, ts DESC",
+     "rawSql": "SELECT DISTINCT ON (entity_id) friendly_name AS \"Entity\", domain AS \"Domain\", COALESCE(area,'-') AS \"Area\", COALESCE(state_text,'') AS \"State\", state_numeric AS \"Brightness\", ts AS \"Last Seen\" FROM telemetry.ha_sensors WHERE domain IN ('light','switch') AND ts > now() - interval '6 hours' ORDER BY entity_id, ts DESC",
      "refId": "A"
     }
    ],
@@ -864,7 +803,7 @@
    },
    "gridPos": {
     "h": 4,
-    "w": 6,
+    "w": 12,
     "x": 0,
     "y": 53
    },
@@ -896,42 +835,6 @@
     "uid": "nova-ops-pg"
    },
    "fieldConfig": {
-    "defaults": {},
-    "overrides": []
-   },
-   "gridPos": {
-    "h": 4,
-    "w": 6,
-    "x": 6,
-    "y": 53
-   },
-   "id": 28,
-   "options": {
-    "reduceOptions": {
-     "calcs": [
-      "lastNotNull"
-     ],
-     "fields": "/Activity/"
-    },
-    "textMode": "value"
-   },
-   "targets": [
-    {
-     "format": "table",
-     "rawQuery": true,
-     "rawSql": "SELECT state AS \"Activity\" FROM telemetry.activity WHERE person = 'jordan' ORDER BY ts DESC LIMIT 1",
-     "refId": "A"
-    }
-   ],
-   "title": "Current Activity",
-   "type": "stat"
-  },
-  {
-   "datasource": {
-    "type": "grafana-postgresql-datasource",
-    "uid": "nova-ops-pg"
-   },
-   "fieldConfig": {
     "defaults": {
      "unit": "short"
     },
@@ -939,7 +842,7 @@
    },
    "gridPos": {
     "h": 4,
-    "w": 6,
+    "w": 12,
     "x": 12,
     "y": 53
    },
@@ -1025,7 +928,7 @@
    },
    "gridPos": {
     "h": 8,
-    "w": 6,
+    "w": 12,
     "x": 12,
     "y": 57
    },
@@ -1046,45 +949,6 @@
    ],
    "title": "Presence Signals by Method (6h)",
    "type": "barchart"
-  },
-  {
-   "datasource": {
-    "type": "grafana-postgresql-datasource",
-    "uid": "nova-ops-pg"
-   },
-   "fieldConfig": {
-    "defaults": {
-     "custom": {
-      "fillOpacity": 80
-     }
-    },
-    "overrides": []
-   },
-   "gridPos": {
-    "h": 8,
-    "w": 6,
-    "x": 18,
-    "y": 57
-   },
-   "id": 32,
-   "options": {
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
-    },
-    "mergeValues": true,
-    "showValue": "auto"
-   },
-   "targets": [
-    {
-     "format": "time_series",
-     "rawQuery": true,
-     "rawSql": "SELECT ts AS time, 'Activity' AS metric, state FROM telemetry.activity WHERE person = 'jordan' AND $__timeFilter(ts) ORDER BY ts",
-     "refId": "A"
-    }
-   ],
-   "title": "Activity Timeline (Jordan)",
-   "type": "state-timeline"
   }
  ],
  "refresh": "1m",

@@ -98,7 +98,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT voc AS \"VOC (ug/m3)\" FROM telemetry.air_quality WHERE voc IS NOT NULL ORDER BY ts DESC LIMIT 1",
+     "rawSql": "SELECT voc AS \"VOC (ug/m3)\" FROM telemetry.air_quality WHERE voc IS NOT NULL AND $__timeFilter(ts) ORDER BY ts DESC LIMIT 1",
      "refId": "A"
     }
    ],
@@ -149,7 +149,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT temp_f FROM telemetry.climate WHERE source='homekit' AND room='office' AND temp_f IS NOT NULL ORDER BY ts DESC LIMIT 1",
+     "rawSql": "SELECT temp_f FROM telemetry.climate WHERE source='homekit' AND room='server_rack' AND temp_f IS NOT NULL AND $__timeFilter(ts) ORDER BY ts DESC LIMIT 1",
      "refId": "A"
     }
    ],

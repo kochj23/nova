@@ -26,11 +26,11 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT DISTINCT ON (room) room AS \"Room\", person AS \"Person\", round(confidence::numeric,2) AS \"Confidence\", method AS \"Method\", ts AS \"Last Seen\" FROM telemetry.presence WHERE method = 'mmwave' AND confidence > 0 AND ts > now() - interval '5 minutes' ORDER BY room, ts DESC;",
+     "rawSql": "SELECT DISTINCT ON (room) room AS \"Room\", CASE WHEN confidence > 0 THEN 'occupied' ELSE 'vacant' END AS \"State\", round(confidence::numeric,2) AS \"Confidence\", method AS \"Method\", ts AS \"Last Report\" FROM telemetry.presence WHERE method = 'mmwave' AND ts > now() - interval '3 hours' ORDER BY room, ts DESC;",
      "refId": "A"
     }
    ],
-   "title": "Current Room Occupancy (FP300 mmWave, last 5m)",
+   "title": "Current Room Occupancy (FP300 mmWave, latest report per room)",
    "type": "table"
   },
   {

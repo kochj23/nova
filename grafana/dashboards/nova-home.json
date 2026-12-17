@@ -860,11 +860,11 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT DISTINCT ON (room) room AS \"Room\", person AS \"Person\", round(confidence::numeric,2) AS \"Confidence\", method AS \"Method\", ts AS \"Last Seen\" FROM telemetry.presence WHERE method = 'mmwave' AND confidence > 0 AND ts > now() - interval '5 minutes' ORDER BY room, ts DESC;",
+     "rawSql": "SELECT DISTINCT ON (room) room AS \"Room\", CASE WHEN confidence > 0 THEN 'occupied' ELSE 'vacant' END AS \"State\", round(confidence::numeric,2) AS \"Confidence\", method AS \"Method\", ts AS \"Last Report\" FROM telemetry.presence WHERE method = 'mmwave' AND ts > now() - interval '3 hours' ORDER BY room, ts DESC;",
      "refId": "A"
     }
    ],
-   "title": "Current Room Occupancy (FP300 mmWave, last 5m)",
+   "title": "Current Room Occupancy (FP300 mmWave, latest report per room)",
    "type": "table"
   },
   {
@@ -1289,7 +1289,7 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT DISTINCT ON (entity_id) friendly_name AS metric, state_numeric AS value FROM telemetry.ha_sensors WHERE device_class='battery' AND state_numeric IS NOT NULL ORDER BY entity_id, ts DESC LIMIT 1",
+     "rawSql": "SELECT metric, value FROM (SELECT DISTINCT ON (entity_id) friendly_name AS metric, state_numeric AS value FROM telemetry.ha_sensors WHERE device_class='battery' AND state_numeric IS NOT NULL AND ts > now() - interval '24 hours' ORDER BY entity_id, ts DESC) q ORDER BY value ASC LIMIT 1",
      "refId": "A"
     }
    ],
@@ -1373,7 +1373,7 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT DISTINCT ON (entity_id) friendly_name AS \"Device\", COALESCE(area,'-') AS \"Area\", state_numeric AS \"Battery %\", ts AS \"Last Seen\" FROM telemetry.ha_sensors WHERE device_class='battery' AND state_numeric IS NOT NULL ORDER BY entity_id, ts DESC",
+     "rawSql": "SELECT DISTINCT ON (entity_id) friendly_name AS \"Device\", COALESCE(area,'-') AS \"Area\", state_numeric AS \"Battery %\", ts AS \"Last Seen\" FROM telemetry.ha_sensors WHERE device_class='battery' AND state_numeric IS NOT NULL AND ts > now() - interval '24 hours' ORDER BY entity_id, ts DESC",
      "refId": "A"
     }
    ],
@@ -1444,7 +1444,7 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT * FROM (SELECT DISTINCT ON (entity_id) friendly_name AS \"Device\", COALESCE(area,'-') AS \"Area\", state_numeric AS \"Battery %\", ts AS \"Last Seen\" FROM telemetry.ha_sensors WHERE device_class='battery' AND state_numeric IS NOT NULL ORDER BY entity_id, ts DESC) q WHERE q.\"Battery %\" < 25 ORDER BY q.\"Battery %\" ASC",
+     "rawSql": "SELECT * FROM (SELECT DISTINCT ON (entity_id) friendly_name AS \"Device\", COALESCE(area,'-') AS \"Area\", state_numeric AS \"Battery %\", ts AS \"Last Seen\" FROM telemetry.ha_sensors WHERE device_class='battery' AND state_numeric IS NOT NULL AND ts > now() - interval '24 hours' ORDER BY entity_id, ts DESC) q WHERE q.\"Battery %\" < 25 ORDER BY q.\"Battery %\" ASC",
      "refId": "A"
     }
    ],
@@ -1733,67 +1733,6 @@
         "value": [
          {
           "options": {
-           "locked": {
-            "color": "green"
-           },
-           "unlocked": {
-            "color": "red"
-           }
-          },
-          "type": "value"
-         }
-        ]
-       }
-      ]
-     }
-    ]
-   },
-   "gridPos": {
-    "h": 7,
-    "w": 8,
-    "x": 0,
-    "y": 115
-   },
-   "id": 38,
-   "options": {
-    "showHeader": true
-   },
-   "targets": [
-    {
-     "format": "table",
-     "rawQuery": true,
-     "rawSql": "SELECT DISTINCT ON (entity_id) friendly_name AS \"Lock\", COALESCE(area,'-') AS \"Area\", COALESCE(state_text, CASE WHEN state_numeric=0 THEN 'locked' WHEN state_numeric=1 THEN 'unlocked' END) AS \"State\", ts AS \"Last Seen\" FROM telemetry.ha_sensors WHERE domain='lock' OR device_class='lock' ORDER BY entity_id, ts DESC",
-     "refId": "A"
-    }
-   ],
-   "title": "Lock States (latest)",
-   "type": "table"
-  },
-  {
-   "datasource": {
-    "type": "grafana-postgresql-datasource",
-    "uid": "nova-ops-pg"
-   },
-   "fieldConfig": {
-    "defaults": {},
-    "overrides": [
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "State"
-      },
-      "properties": [
-       {
-        "id": "custom.cellOptions",
-        "value": {
-         "type": "color-text"
-        }
-       },
-       {
-        "id": "mappings",
-        "value": [
-         {
-          "options": {
            "off": {
             "color": "dark-gray"
            },
@@ -1811,11 +1750,11 @@
    },
    "gridPos": {
     "h": 7,
-    "w": 16,
-    "x": 8,
+    "w": 24,
+    "x": 0,
     "y": 115
    },
-   "id": 39,
+   "id": 38,
    "options": {
     "showHeader": true,
     "sortBy": [
@@ -1829,7 +1768,7 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT DISTINCT ON (entity_id) friendly_name AS \"Entity\", domain AS \"Domain\", COALESCE(area,'-') AS \"Area\", COALESCE(state_text,'') AS \"State\", state_numeric AS \"Brightness\", ts AS \"Last Seen\" FROM telemetry.ha_sensors WHERE domain IN ('light','switch') ORDER BY entity_id, ts DESC",
+     "rawSql": "SELECT DISTINCT ON (entity_id) friendly_name AS \"Entity\", domain AS \"Domain\", COALESCE(area,'-') AS \"Area\", COALESCE(state_text,'') AS \"State\", state_numeric AS \"Brightness\", ts AS \"Last Seen\" FROM telemetry.ha_sensors WHERE domain IN ('light','switch') AND ts > now() - interval '6 hours' ORDER BY entity_id, ts DESC",
      "refId": "A"
     }
    ],
@@ -1844,7 +1783,7 @@
     "x": 0,
     "y": 122
    },
-   "id": 40,
+   "id": 39,
    "panels": [],
    "title": "Smart Lighting (Hue) & Energy",
    "type": "row"
@@ -1870,7 +1809,7 @@
     "x": 0,
     "y": 123
    },
-   "id": 41,
+   "id": 40,
    "options": {
     "colorMode": "value",
     "reduceOptions": {
@@ -1911,7 +1850,7 @@
     "x": 4,
     "y": 123
    },
-   "id": 42,
+   "id": 41,
    "options": {
     "colorMode": "value",
     "reduceOptions": {
@@ -1964,7 +1903,7 @@
     "x": 8,
     "y": 123
    },
-   "id": 43,
+   "id": 42,
    "options": {
     "colorMode": "background",
     "reduceOptions": {
@@ -2001,7 +1940,7 @@
     "x": 12,
     "y": 123
    },
-   "id": 44,
+   "id": 43,
    "options": {
     "legend": {
      "displayMode": "table",
@@ -2043,7 +1982,7 @@
     "x": 0,
     "y": 127
    },
-   "id": 45,
+   "id": 44,
    "options": {
     "showHeader": true
    },
@@ -2066,7 +2005,7 @@
     "x": 0,
     "y": 135
    },
-   "id": 46,
+   "id": 45,
    "panels": [],
    "title": "JARVIS Presence & Activity",
    "type": "row"
@@ -2096,11 +2035,11 @@
    },
    "gridPos": {
     "h": 4,
-    "w": 6,
+    "w": 12,
     "x": 0,
     "y": 136
    },
-   "id": 47,
+   "id": 46,
    "options": {
     "colorMode": "background",
     "reduceOptions": {
@@ -2128,42 +2067,6 @@
     "uid": "nova-ops-pg"
    },
    "fieldConfig": {
-    "defaults": {},
-    "overrides": []
-   },
-   "gridPos": {
-    "h": 4,
-    "w": 6,
-    "x": 6,
-    "y": 136
-   },
-   "id": 48,
-   "options": {
-    "reduceOptions": {
-     "calcs": [
-      "lastNotNull"
-     ],
-     "fields": "/Activity/"
-    },
-    "textMode": "value"
-   },
-   "targets": [
-    {
-     "format": "table",
-     "rawQuery": true,
-     "rawSql": "SELECT state AS \"Activity\" FROM telemetry.activity WHERE person = 'jordan' ORDER BY ts DESC LIMIT 1",
-     "refId": "A"
-    }
-   ],
-   "title": "Current Activity",
-   "type": "stat"
-  },
-  {
-   "datasource": {
-    "type": "grafana-postgresql-datasource",
-    "uid": "nova-ops-pg"
-   },
-   "fieldConfig": {
     "defaults": {
      "unit": "short"
     },
@@ -2171,11 +2074,11 @@
    },
    "gridPos": {
     "h": 4,
-    "w": 6,
+    "w": 12,
     "x": 12,
     "y": 136
    },
-   "id": 49,
+   "id": 47,
    "options": {
     "reduceOptions": {
      "calcs": [
@@ -2217,7 +2120,7 @@
     "x": 0,
     "y": 140
    },
-   "id": 50,
+   "id": 48,
    "options": {
     "legend": {
      "calcs": [
@@ -2257,11 +2160,11 @@
    },
    "gridPos": {
     "h": 8,
-    "w": 6,
+    "w": 12,
     "x": 12,
     "y": 140
    },
-   "id": 51,
+   "id": 49,
    "options": {
     "legend": {
      "showLegend": false
@@ -2280,45 +2183,6 @@
    "type": "barchart"
   },
   {
-   "datasource": {
-    "type": "grafana-postgresql-datasource",
-    "uid": "nova-ops-pg"
-   },
-   "fieldConfig": {
-    "defaults": {
-     "custom": {
-      "fillOpacity": 80
-     }
-    },
-    "overrides": []
-   },
-   "gridPos": {
-    "h": 8,
-    "w": 6,
-    "x": 18,
-    "y": 140
-   },
-   "id": 52,
-   "options": {
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
-    },
-    "mergeValues": true,
-    "showValue": "auto"
-   },
-   "targets": [
-    {
-     "format": "time_series",
-     "rawQuery": true,
-     "rawSql": "SELECT ts AS time, 'Activity' AS metric, state FROM telemetry.activity WHERE person = 'jordan' AND $__timeFilter(ts) ORDER BY ts",
-     "refId": "A"
-    }
-   ],
-   "title": "Activity Timeline (Jordan)",
-   "type": "state-timeline"
-  },
-  {
    "type": "row",
    "title": "HomeKit Sensors \u2014 Climate, Air, Battery",
    "collapsed": false,
@@ -2329,7 +2193,7 @@
     "w": 24,
     "h": 1
    },
-   "id": 53
+   "id": 50
   },
   {
    "datasource": {
@@ -2366,7 +2230,7 @@
     "x": 0,
     "y": 149
    },
-   "id": 54,
+   "id": 51,
    "options": {
     "displayMode": "gradient",
     "orientation": "horizontal"
@@ -2421,7 +2285,7 @@
     "x": 8,
     "y": 149
    },
-   "id": 55,
+   "id": 52,
    "targets": [
     {
      "datasource": {
@@ -2429,7 +2293,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT voc AS \"VOC (ug/m3)\" FROM telemetry.air_quality WHERE voc IS NOT NULL ORDER BY ts DESC LIMIT 1",
+     "rawSql": "SELECT voc AS \"VOC (ug/m3)\" FROM telemetry.air_quality WHERE voc IS NOT NULL AND $__timeFilter(ts) ORDER BY ts DESC LIMIT 1",
      "refId": "A"
     }
    ],
@@ -2472,7 +2336,7 @@
     "x": 16,
     "y": 149
    },
-   "id": 56,
+   "id": 53,
    "targets": [
     {
      "datasource": {
@@ -2480,7 +2344,7 @@
       "uid": "nova-ops-pg"
      },
      "format": "table",
-     "rawSql": "SELECT temp_f FROM telemetry.climate WHERE source='homekit' AND room='office' AND temp_f IS NOT NULL ORDER BY ts DESC LIMIT 1",
+     "rawSql": "SELECT temp_f FROM telemetry.climate WHERE source='homekit' AND room='server_rack' AND temp_f IS NOT NULL AND $__timeFilter(ts) ORDER BY ts DESC LIMIT 1",
      "refId": "A"
     }
    ],
@@ -2508,7 +2372,7 @@
     "x": 0,
     "y": 156
    },
-   "id": 57,
+   "id": 54,
    "targets": [
     {
      "datasource": {
@@ -2544,7 +2408,7 @@
     "x": 12,
     "y": 156
    },
-   "id": 58,
+   "id": 55,
    "targets": [
     {
      "datasource": {
@@ -2580,7 +2444,7 @@
     "x": 0,
     "y": 164
    },
-   "id": 59,
+   "id": 56,
    "targets": [
     {
      "datasource": {
@@ -2616,7 +2480,7 @@
     "x": 12,
     "y": 164
    },
-   "id": 60,
+   "id": 57,
    "targets": [
     {
      "datasource": {
@@ -2642,7 +2506,7 @@
     "w": 24,
     "h": 1
    },
-   "id": 61
+   "id": 58
   },
   {
    "datasource": {
@@ -2664,7 +2528,7 @@
     "x": 0,
     "y": 173
    },
-   "id": 62,
+   "id": 59,
    "targets": [
     {
      "datasource": {
@@ -2699,7 +2563,7 @@
     "x": 6,
     "y": 173
    },
-   "id": 63,
+   "id": 60,
    "targets": [
     {
      "datasource": {
@@ -2751,7 +2615,7 @@
     "x": 12,
     "y": 173
    },
-   "id": 64,
+   "id": 61,
    "targets": [
     {
      "datasource": {
@@ -2801,7 +2665,7 @@
     "x": 18,
     "y": 173
    },
-   "id": 65,
+   "id": 62,
    "targets": [
     {
      "datasource": {
@@ -2839,7 +2703,7 @@
     "x": 0,
     "y": 178
    },
-   "id": 66,
+   "id": 63,
    "targets": [
     {
      "datasource": {
@@ -2878,7 +2742,7 @@
     "x": 16,
     "y": 178
    },
-   "id": 67,
+   "id": 64,
    "targets": [
     {
      "datasource": {
@@ -2942,7 +2806,7 @@
     "x": 0,
     "y": 188
    },
-   "id": 68,
+   "id": 65,
    "targets": [
     {
      "datasource": {
@@ -2968,7 +2832,7 @@
     "w": 24,
     "h": 1
    },
-   "id": 69
+   "id": 66
   },
   {
    "datasource": {
@@ -3009,7 +2873,7 @@
     "x": 0,
     "y": 200
    },
-   "id": 70,
+   "id": 67,
    "targets": [
     {
      "datasource": {
@@ -3063,7 +2927,7 @@
     "x": 4,
     "y": 200
    },
-   "id": 71,
+   "id": 68,
    "targets": [
     {
      "datasource": {
@@ -3117,7 +2981,7 @@
     "x": 8,
     "y": 200
    },
-   "id": 72,
+   "id": 69,
    "targets": [
     {
      "datasource": {
@@ -3171,7 +3035,7 @@
     "x": 12,
     "y": 200
    },
-   "id": 73,
+   "id": 70,
    "targets": [
     {
      "datasource": {
@@ -3225,7 +3089,7 @@
     "x": 18,
     "y": 200
    },
-   "id": 74,
+   "id": 71,
    "targets": [
     {
      "datasource": {
@@ -3321,7 +3185,7 @@
     "x": 0,
     "y": 205
    },
-   "id": 75,
+   "id": 72,
    "targets": [
     {
      "datasource": {
@@ -3362,7 +3226,7 @@
     "x": 12,
     "y": 205
    },
-   "id": 76,
+   "id": 73,
    "targets": [
     {
      "datasource": {
@@ -3398,7 +3262,7 @@
     "x": 0,
     "y": 214
    },
-   "id": 77,
+   "id": 74,
    "targets": [
     {
      "datasource": {
@@ -3433,7 +3297,7 @@
     "w": 24,
     "h": 1
    },
-   "id": 78
+   "id": 75
   },
   {
    "datasource": {
@@ -3493,7 +3357,7 @@
    ],
    "title": "Fridge Temp (now)",
    "type": "stat",
-   "id": 79
+   "id": 76
   },
   {
    "datasource": {
@@ -3541,7 +3405,7 @@
    ],
    "title": "Fridge Humidity (now)",
    "type": "stat",
-   "id": 80
+   "id": 77
   },
   {
    "datasource": {
@@ -3593,7 +3457,7 @@
    ],
    "title": "Sensor Battery",
    "type": "stat",
-   "id": 81
+   "id": 78
   },
   {
    "datasource": {
@@ -3650,7 +3514,7 @@
    ],
    "title": "Fridge Temperature (\u00b0F)",
    "type": "timeseries",
-   "id": 82
+   "id": 79
   },
   {
    "datasource": {
@@ -3683,7 +3547,7 @@
    ],
    "title": "Fridge Humidity (%)",
    "type": "timeseries",
-   "id": 83
+   "id": 80
   },
   {
    "type": "row",
@@ -3696,7 +3560,7 @@
     "w": 24,
     "h": 1
    },
-   "id": 84
+   "id": 81
   },
   {
    "datasource": {
@@ -3718,7 +3582,7 @@
     "x": 0,
     "y": 238
    },
-   "id": 85,
+   "id": 82,
    "targets": [
     {
      "datasource": {
@@ -3753,7 +3617,7 @@
     "x": 8,
     "y": 238
    },
-   "id": 86,
+   "id": 83,
    "targets": [
     {
      "datasource": {
@@ -3788,7 +3652,7 @@
     "x": 16,
     "y": 238
    },
-   "id": 87,
+   "id": 84,
    "targets": [
     {
      "datasource": {
@@ -3818,7 +3682,7 @@
     "x": 0,
     "y": 243
    },
-   "id": 88,
+   "id": 85,
    "targets": [
     {
      "datasource": {
@@ -3855,7 +3719,7 @@
     "x": 12,
     "y": 243
    },
-   "id": 89,
+   "id": 86,
    "targets": [
     {
      "datasource": {
@@ -3885,7 +3749,7 @@
     "x": 0,
     "y": 254
    },
-   "id": 90,
+   "id": 87,
    "targets": [
     {
      "datasource": {
@@ -3911,7 +3775,7 @@
     "w": 24,
     "h": 1
    },
-   "id": 91
+   "id": 88
   },
   {
    "datasource": {
@@ -3966,7 +3830,7 @@
    ],
    "title": "Outlets ON now",
    "type": "stat",
-   "id": 92
+   "id": 89
   },
   {
    "datasource": {
@@ -4021,7 +3885,7 @@
    ],
    "title": "Outlets in use now",
    "type": "stat",
-   "id": 93
+   "id": 90
   },
   {
    "datasource": {
@@ -4076,7 +3940,7 @@
    ],
    "title": "Outlets tracked",
    "type": "stat",
-   "id": 94
+   "id": 91
   },
   {
    "datasource": {
@@ -4131,7 +3995,7 @@
    ],
    "title": "Rooms",
    "type": "stat",
-   "id": 95
+   "id": 92
   },
   {
    "datasource": {
@@ -4185,7 +4049,7 @@
    ],
    "title": "Outlets in use over time",
    "type": "timeseries",
-   "id": 96
+   "id": 93
   },
   {
    "datasource": {
@@ -4233,7 +4097,7 @@
    ],
    "title": "In-use by room",
    "type": "piechart",
-   "id": 97
+   "id": 94
   },
   {
    "datasource": {
@@ -4266,7 +4130,7 @@
    ],
    "title": "Current outlet state",
    "type": "table",
-   "id": 98
+   "id": 95
   },
   {
    "datasource": {
@@ -4299,7 +4163,7 @@
    ],
    "title": "Power events",
    "type": "table",
-   "id": 99
+   "id": 96
   },
   {
    "type": "row",
@@ -4312,7 +4176,7 @@
     "w": 24,
     "h": 1
    },
-   "id": 100
+   "id": 97
   },
   {
    "datasource": {
@@ -4367,7 +4231,7 @@
    ],
    "title": "Lights On now",
    "type": "stat",
-   "id": 101
+   "id": 98
   },
   {
    "datasource": {
@@ -4422,7 +4286,7 @@
    ],
    "title": "Est. power now (W)",
    "type": "stat",
-   "id": 102
+   "id": 99
   },
   {
    "datasource": {
@@ -4477,7 +4341,7 @@
    ],
    "title": "Avg color temp now (K)",
    "type": "stat",
-   "id": 103
+   "id": 100
   },
   {
    "datasource": {
@@ -4532,7 +4396,7 @@
    ],
    "title": "Est. cost (range)",
    "type": "stat",
-   "id": 104
+   "id": 101
   },
   {
    "datasource": {
@@ -4586,7 +4450,7 @@
    ],
    "title": "Color Temperature (K) \u2014 circadian",
    "type": "timeseries",
-   "id": 105
+   "id": 102
   },
   {
    "datasource": {
@@ -4644,7 +4508,7 @@
    ],
    "title": "Estimated Power (W) by room \u2014 stacked",
    "type": "timeseries",
-   "id": 106
+   "id": 103
   },
   {
    "datasource": {
@@ -4698,7 +4562,7 @@
    ],
    "title": "Lights On over time",
    "type": "timeseries",
-   "id": 107
+   "id": 104
   },
   {
    "datasource": {
@@ -4746,7 +4610,7 @@
    ],
    "title": "Color usage (on bulbs: white vs color)",
    "type": "piechart",
-   "id": 108
+   "id": 105
   },
   {
    "datasource": {
@@ -4790,7 +4654,7 @@
    ],
    "title": "Duty cycle \u2014 % of time on (range)",
    "type": "bargauge",
-   "id": 109
+   "id": 106
   },
   {
    "datasource": {
@@ -4823,7 +4687,7 @@
    ],
    "title": "Current state (per bulb)",
    "type": "table",
-   "id": 110
+   "id": 107
   },
   {
    "datasource": {
@@ -4856,7 +4720,7 @@
    ],
    "title": "Reachability / health",
    "type": "table",
-   "id": 111
+   "id": 108
   },
   {
    "type": "row",
@@ -4869,10 +4733,10 @@
     "w": 24,
     "h": 1
    },
-   "id": 112
+   "id": 109
   },
   {
-   "id": 113,
+   "id": 110,
    "type": "table",
    "title": "WOPR standings: Elo per game (AI marks: Easy 800 \u00b7 Medium 1100 \u00b7 Hard 1400 \u00b7 Nova 1700)",
    "datasource": {
@@ -4898,7 +4762,7 @@
    ]
   },
   {
-   "id": 114,
+   "id": 111,
    "type": "stat",
    "title": "WOPR games played (app + Slack)",
    "datasource": {
@@ -4921,7 +4785,7 @@
    ]
   },
   {
-   "id": 115,
+   "id": 112,
    "type": "stat",
    "title": "Slack/Signal games open now",
    "datasource": {
