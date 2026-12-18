@@ -148,5 +148,25 @@ class TestFrame(unittest.TestCase):
         self.assertEqual(r.stdout.strip(), "True")
 
 
+
+class TvBrain(unittest.TestCase):
+    def test_block_lists_verdicts_and_forbids_quoting(self):
+        b = nv._tv_brain_block([("Gunsmoke", "likes the slow burn"), ("", "x"), ("Cops", None)])
+        self.assertIn("- Gunsmoke: likes the slow burn", b)
+        self.assertNotIn("Cops", b)
+        self.assertIn("never quote dialogue", b)
+
+    def test_block_empty_when_nothing_watched(self):
+        self.assertEqual(nv._tv_brain_block([]), "")
+
+    def test_fails_open_without_db(self):
+        with patch.dict(sys.modules, {"psycopg2": None}):
+            self.assertEqual(nv._tv_brain(), "")
+
+    def test_unseasoned_prompt_gets_no_tv(self):
+        with patch.object(nv, "_tv_brain", return_value="TVROT"):
+            self.assertNotIn("TVROT", nv.system_prompt("x", flavor=False))
+
+
 if __name__ == "__main__":
     unittest.main()

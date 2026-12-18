@@ -180,7 +180,8 @@ def _gather_candidates(oc, mc):
                                   "kind": r[2], "summary": r[3]}
     # a thread that caught her from the last day's ingest
     mc.execute("SELECT text, source FROM memories WHERE created_at > now() - interval '30 hours' "
-               "AND source IN ('television','fishbowl','local_news','reddit','episodic','scanner_digest') "
+               "AND (source IN ('television','fishbowl','local_news','reddit','episodic','scanner_digest') "
+               "     OR metadata->>'type' IN ('tv_transcript','video_transcript','youtube_transcript')) "
                "AND length(text) > 200 ORDER BY random() LIMIT 1")
     row = mc.fetchone()
     if row:

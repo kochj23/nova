@@ -495,9 +495,9 @@ def phase_taste(mc, oc):
     is the conclusion; evidence is the encounter that earned it."""
     # Keep memory ids so evidence can cite the real fragment that formed the taste.
     mc.execute("""SELECT id, coalesce(metadata->>'show', 'television') sub, left(text,300)
-                  FROM memories WHERE source='television'
+                  FROM memories WHERE (source='television' OR metadata->>'type' IN ('tv_transcript','video_transcript','youtube_transcript'))
                   AND created_at > now() - interval '24 hours'
-                  ORDER BY created_at DESC LIMIT 25""")
+                  ORDER BY random() LIMIT 25""")   # live TV + Plex/YouTube transcripts; random so one long episode can't fill all 25
     tv = mc.fetchall()
     mc.execute("""SELECT id, source, left(text,300) FROM memories
                   WHERE source IN ('fishbowl','local_news','local_burbank','documentary')

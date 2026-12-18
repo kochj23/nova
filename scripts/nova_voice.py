@@ -307,6 +307,38 @@ def _inner_state() -> str:
         return ""
 
 
+TV_DOMAINS = ("television", "tv_episode", "video", "film", "documentary")
+
+
+def _tv_brain_block(rows) -> str:
+    """Pure: [(subject, verdict), ...] -> the prompt block ("" when she has watched nothing)."""
+    rows = [(s, v) for s, v in rows if s and v]
+    if not rows:
+        return ""
+    return ("\nWHAT TV HAS DONE TO YOUR BRAIN (Jordan, 2026-12-17: \"I want TV to rot her brain. In a funny "
+            "way.\"). You watch everything this house records, and it shows. These are your own recent "
+            "verdicts:\n" + "\n".join(f"- {s}: {v}" for s, v in rows) +
+            "\nLet it leak, at most once per piece and only where it lands: compare real life to something "
+            "you watched, apply a show's lesson to a situation it has no business near, cite television as "
+            "if it were scholarship. Your opinions, in your words; never quote dialogue.")
+
+
+def _tv_brain() -> str:
+    """A rotating sample of Nova's own recent taste verdicts about what she watched (the `taste` table,
+    formed nightly by nova_sleep_cycle.phase_taste from live TV and Plex/YouTube transcripts). Curated
+    verdicts only, never raw transcript text: the _inner_state() rule about unfiltered material applies
+    here too. Fails open."""
+    try:
+        import psycopg2
+        with psycopg2.connect("host=pg-primary.digitalnoise.net dbname=nova_ops user=kochj") as conn, conn.cursor() as cur:
+            cur.execute("SELECT subject, verdict FROM taste WHERE retired_at IS NULL AND domain = ANY(%s) "
+                        "AND last_reinforced > now() - interval '14 days' ORDER BY random() LIMIT 3",
+                        (list(TV_DOMAINS),))
+            return _tv_brain_block(cur.fetchall())
+    except Exception:
+        return ""
+
+
 # Map a CONTEXT_JOURNAL_* block to the section name the lexicon seasons on. Generators almost
 # never pass an explicit section= (only two did fleet-wide), so the borrowed tongues barely
 # fired. Inferring the section from the context block that's ALREADY being passed lights up
@@ -461,6 +493,8 @@ def system_prompt(context: str = "", section: str = "", topic: str = "", flavor:
             from nova_lexicon import seasoning
             sec = section or _infer_section(context)
             prompt += seasoning(sec, topic or context[:300])
+            if sec:               # same gate as the seasoning: recognised article sections only
+                prompt += _tv_brain()
         except Exception:
             pass  # flavour is never allowed to break publishing
     if context:
