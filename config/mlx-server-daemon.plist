@@ -6,20 +6,25 @@
   <key>UserName</key><string>kochj</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/opt/homebrew/bin/mlx_lm.server</string>
-    <string>--model</string><string>/Users/kochj/mlx-models/qwen2.5-32b-4bit</string>
+    <!-- mlx_server_guard.py = mlx_lm.server that exits when its generation thread dies, so KeepAlive
+         restarts it (2026-11-12 outage: the thread died on a Metal OOM, the process stayed up, deaf).
+         Install: copy scripts/mlx_server_guard.py to __HOME__/.openclaw/scripts/, replace __HOME__ with
+         the service user's home, place in /Library/LaunchDaemons, then launchctl bootstrap system. -->
+    <string>/opt/homebrew/opt/python@3.14/bin/python3.14</string>
+    <string>__HOME__/.openclaw/scripts/mlx_server_guard.py</string>
+    <string>--model</string><string>__HOME__/mlx-models/qwen2.5-32b-4bit</string>
     <string>--host</string><string>0.0.0.0</string>
     <string>--port</string><string>5050</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key><string>/opt/homebrew/bin:/usr/bin:/bin</string>
-    <key>HOME</key><string>/Users/kochj</string>
+    <key>HOME</key><string>__HOME__</string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>30</integer>
-  <key>StandardOutPath</key><string>/Users/kochj/.openclaw/logs/mlx-server.log</string>
-  <key>StandardErrorPath</key><string>/Users/kochj/.openclaw/logs/mlx-server-error.log</string>
+  <key>StandardOutPath</key><string>__HOME__/.openclaw/logs/mlx-server.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/.openclaw/logs/mlx-server-error.log</string>
 </dict>
 </plist>
