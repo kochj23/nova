@@ -292,7 +292,7 @@ tasks:
     overlap: skip
 
   nas_localdiff_reverse:               # UNAS-primary cutover 2026-09-10: REVERSE mirror UNAS->Synology, nightly FULL diff (layer 3). Self-defers (exit 0, no writes) while the Synology RAID resyncs. Additive. 2026-10-17: records real files/bytes (was files=list size, bytes=0); skips files modified <60 s ago; exits 1 on a failed copy. The ~100k files/night it used to report were real new data (frigate NVR ~92k segments/day + pg WAL/dumps), now copied during the day by layers 1-2.
-    enabled: true
+    enabled: false                     # paused 2026-12-17 (Jordan): Synology is a cold replica, off except ~monthly. Re-enable (or run synology_cycle) when it is powered on.
     script: nova_nas_localdiff_reverse.py
     args: ["--apply"]
     schedule: cron 0 5 * * *
@@ -300,7 +300,7 @@ tasks:
     overlap: skip
 
   nas_reverse_incremental:             # layer 2 (2026-10-17): UNAS->Synology incremental every 15 min, both shares. UNAS find at nice 19/ionice idle (~5.5 min on nas). Marker advances only on success. Quiet in Slack unless it fails.
-    enabled: true
+    enabled: false                     # paused 2026-12-17 (Jordan): Synology is a cold replica, off except ~monthly. Re-enable (or run synology_cycle) when it is powered on.
     script: nova_nas_localdiff_reverse.py
     args: ["--mode", "incremental", "--apply"]
     schedule: every 15m
