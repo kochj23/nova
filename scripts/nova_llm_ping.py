@@ -55,8 +55,7 @@ ENDPOINTS = [
     ("nova-core8/.6",   "mlx",      "http://192.168.1.6:5050"),
     ("nova-core10/.77", "mlx",      "http://192.168.1.77:5050"),
     ("nova-core9/.7",   "mlx",      "http://192.168.1.7:5050"),    # 2026-10-05: Qwen3-8B-4bit, LaunchAgent net.digitalnoise.mlx-server
-    # llama.cpp (.6:11435) retired 2026-12-04 (inference-router front door; launchd job stopped on purpose) — not
-    # pinged, or the board shows a server nobody runs as "LLM DOWN". Re-add this row if llama-server is ever started again.
+    ("nova-core8/.6",   "llamacpp", "http://192.168.1.6:11435"),   # back 2026-12-18 (Jordan); was retired 2026-12-04
 ]
 
 

@@ -172,9 +172,9 @@ class TestRemoteHosts(unittest.TestCase):
         self.assertFalse([c["name"] for c in cm.COMPONENTS if c.get("host") in ("127.0.0.1", "localhost")])
         self.assertTrue(all(c.get("host") or c.get("node") for c in cm.COMPONENTS))
 
-    def test_retired_llama_server_is_not_a_component(self):
-        self.assertNotIn("llama_server", [c["name"] for c in cm.COMPONENTS])   # retired 2026-12-04; was a permanent "down"
-        self.assertFalse([c["name"] for c in cm.COMPONENTS if c.get("port") == 11435])
+    def test_llama_server_is_a_component_again(self):
+        ports = [c["port"] for c in cm.COMPONENTS if c["name"] == "llama_server"]   # brought back 2026-12-18
+        self.assertEqual(ports, [11435])
 
     def test_remote_process_only_component_judged_by_fresh_data(self):
         comps = [{"name": "poller", "node": "192.168.1.250", "proc": "p.py", "write_sql": "SELECT 1", "stale_sla_s": 60}]

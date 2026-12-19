@@ -125,7 +125,8 @@ COMPONENTS = [
     # ── Inference backends ──
     {"name": "ollama", "host": STUDIO, "port": 11434, "health_path": "/api/version",
      "proc": "Ollama.app/Contents/Resources/ollama serve"},
-    # llama_server (.6:11435) retired 2026-12-04 with the inference-router front door (launchd job stopped on purpose)
+    {"name": "llama_server", "host": STUDIO, "port": 11435, "health_path": "/v1/models",   # back 2026-12-18
+     "proc": "llama-server"},
     {"name": "mlx_server", "host": STUDIO, "port": 5050, "health_path": "/v1/models",
      "proc": "mlx"},
 
