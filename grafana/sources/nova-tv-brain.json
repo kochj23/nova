@@ -1,0 +1,248 @@
+{
+ "uid": "nova-tv-brain",
+ "title": "What TV did to Nova's brain this week",
+ "tags": [
+  "nova",
+  "generated"
+ ],
+ "editable": true,
+ "refresh": "5m",
+ "schemaVersion": 39,
+ "timezone": "browser",
+ "time": {
+  "from": "now-7d",
+  "to": "now"
+ },
+ "panels": [
+  {
+   "id": 1,
+   "type": "stat",
+   "title": "Recordings she sat through this week",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 14,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "purple"
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT count(*) FILTER (WHERE kind = 'TV') AS \"TV\", count(*) FILTER (WHERE kind = 'YouTube') AS \"YouTube\", count(*) FILTER (WHERE kind = 'Film') AS \"Film\", count(*) FILTER (WHERE kind = 'Other') AS \"Other\", coalesce(sum(words), 0) AS \"Words absorbed\" FROM (SELECT CASE WHEN split_part(substr(file_path, 26), '/', 1) IN ('TVShows') THEN 'TV' WHEN split_part(substr(file_path, 26), '/', 1) IN ('youtube', 'yt', 'Liked', 'Youtube Music Videos') THEN 'YouTube' WHEN split_part(substr(file_path, 26), '/', 1) IN ('Ripped Movies', 'Documentary', 'Comedy') THEN 'Film' ELSE 'Other' END AS kind, show, words, source_vector FROM media_ingest_state WHERE status = 'ingested' AND processed_at > now() - interval '7 days') w",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value_and_name"
+   }
+  },
+  {
+   "id": 2,
+   "type": "stat",
+   "title": "Opinions nobody asked for",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "gridPos": {
+    "x": 14,
+    "y": 0,
+    "w": 10,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "purple"
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT count(*) FILTER (WHERE formed_at > now() - interval '7 days') AS \"New verdicts\", count(*) FILTER (WHERE formed_at <= now() - interval '7 days') AS \"Reinforced\" FROM taste WHERE retired_at IS NULL AND domain IN ('television', 'tv_episode', 'video', 'film', 'documentary') AND last_reinforced > now() - interval '7 days' AND subject !~* '\\y(sex|sexy|sexual\\w*|porn\\w*|nud(e|es|ity)|naked|erotic\\w*|xxx|nsfw|fetish\\w*|orgasm\\w*|strip(per|pers|tease)|onlyfans|hentai|milfs?|boobs?|tits|horny|kink\\w*|lingerie|masturbat\\w*|blowjobs?|handjobs?|hookers?|escorts?|bdsm|thirst trap\\w*)\\y' AND verdict !~* '\\y(sex|sexy|sexual\\w*|porn\\w*|nud(e|es|ity)|naked|erotic\\w*|xxx|nsfw|fetish\\w*|orgasm\\w*|strip(per|pers|tease)|onlyfans|hentai|milfs?|boobs?|tits|horny|kink\\w*|lingerie|masturbat\\w*|blowjobs?|handjobs?|hookers?|escorts?|bdsm|thirst trap\\w*)\\y'",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value_and_name"
+   }
+  },
+  {
+   "id": 3,
+   "type": "table",
+   "title": "What was on",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 4,
+    "w": 9,
+    "h": 10
+   },
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "cellOptions": {
+       "type": "auto",
+       "wrapText": true
+      }
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT kind AS \"Kind\", show AS \"Show\", count(*) AS \"Recordings\", coalesce(sum(words), 0) AS \"Words\" FROM (SELECT CASE WHEN split_part(substr(file_path, 26), '/', 1) IN ('TVShows') THEN 'TV' WHEN split_part(substr(file_path, 26), '/', 1) IN ('youtube', 'yt', 'Liked', 'Youtube Music Videos') THEN 'YouTube' WHEN split_part(substr(file_path, 26), '/', 1) IN ('Ripped Movies', 'Documentary', 'Comedy') THEN 'Film' ELSE 'Other' END AS kind, show, words, source_vector FROM media_ingest_state WHERE status = 'ingested' AND processed_at > now() - interval '7 days') w WHERE kind <> 'Other' AND show IS NOT NULL AND show !~* '\\y(sex|sexy|sexual\\w*|porn\\w*|nud(e|es|ity)|naked|erotic\\w*|xxx|nsfw|fetish\\w*|orgasm\\w*|strip(per|pers|tease)|onlyfans|hentai|milfs?|boobs?|tits|horny|kink\\w*|lingerie|masturbat\\w*|blowjobs?|handjobs?|hookers?|escorts?|bdsm|thirst trap\\w*)\\y' GROUP BY 1, 2 ORDER BY 3 DESC, 2 LIMIT 25",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "cellHeight": "sm",
+    "showHeader": true
+   }
+  },
+  {
+   "id": 4,
+   "type": "table",
+   "title": "Her verdicts (formed or reinforced this week)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "gridPos": {
+    "x": 9,
+    "y": 4,
+    "w": 15,
+    "h": 10
+   },
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "cellOptions": {
+       "type": "auto",
+       "wrapText": true
+      }
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT subject AS \"Watched\", verdict AS \"Verdict\", domain AS \"Domain\", round(valence::numeric, 1) AS \"Valence\", CASE WHEN formed_at > now() - interval '7 days' THEN 'new' ELSE 'reinforced' END AS \"This week\", last_reinforced AS \"When\" FROM taste WHERE retired_at IS NULL AND domain IN ('television', 'tv_episode', 'video', 'film', 'documentary') AND last_reinforced > now() - interval '7 days' AND subject !~* '\\y(sex|sexy|sexual\\w*|porn\\w*|nud(e|es|ity)|naked|erotic\\w*|xxx|nsfw|fetish\\w*|orgasm\\w*|strip(per|pers|tease)|onlyfans|hentai|milfs?|boobs?|tits|horny|kink\\w*|lingerie|masturbat\\w*|blowjobs?|handjobs?|hookers?|escorts?|bdsm|thirst trap\\w*)\\y' AND verdict !~* '\\y(sex|sexy|sexual\\w*|porn\\w*|nud(e|es|ity)|naked|erotic\\w*|xxx|nsfw|fetish\\w*|orgasm\\w*|strip(per|pers|tease)|onlyfans|hentai|milfs?|boobs?|tits|horny|kink\\w*|lingerie|masturbat\\w*|blowjobs?|handjobs?|hookers?|escorts?|bdsm|thirst trap\\w*)\\y' ORDER BY abs(valence) DESC, last_reinforced DESC LIMIT 40",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "cellHeight": "sm",
+    "showHeader": true
+   }
+  },
+  {
+   "id": 5,
+   "type": "table",
+   "title": "Threads she is pulling on that TV fed this week",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 14,
+    "w": 24,
+    "h": 6
+   },
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "cellOptions": {
+       "type": "auto",
+       "wrapText": true
+      }
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "SELECT t.topic AS \"Thread\", t.kind AS \"Kind\", t.wakes AS \"Times returned\", m.n AS \"Recordings this week\" FROM pursuit_threads t JOIN (SELECT source_vector, count(*) AS n FROM media_ingest_state WHERE status = 'ingested' AND processed_at > now() - interval '7 days' GROUP BY 1) m ON m.source_vector = replace(lower(t.topic), ' ', '_') WHERE t.updated_at > now() - interval '7 days' AND t.topic !~* '\\y(sex|sexy|sexual\\w*|porn\\w*|nud(e|es|ity)|naked|erotic\\w*|xxx|nsfw|fetish\\w*|orgasm\\w*|strip(per|pers|tease)|onlyfans|hentai|milfs?|boobs?|tits|horny|kink\\w*|lingerie|masturbat\\w*|blowjobs?|handjobs?|hookers?|escorts?|bdsm|thirst trap\\w*)\\y' ORDER BY m.n DESC LIMIT 10",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "cellHeight": "sm",
+    "showHeader": true
+   }
+  }
+ ],
+ "description": "Generated by scripts/nova_tv_brain_report.py --write-dashboard. Edit QUERIES there."
+}

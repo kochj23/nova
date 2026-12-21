@@ -39,7 +39,7 @@ PAGES = [   # (uid, title, default range, [source uids in order])
      ["data-platform", "nova-postgres", "storage-unas", "snmp-storage", "nova-nas-backup", "nova-backup-service",
       "nas-dedup", "media-gardener"]),
     ("nova-mind", "Nova — Mind", "now-7d",
-     ["nova-brain", "nova-interior", "nova-governance", "nova-tools-self", "nova-tools-watch"]),
+     ["nova-brain", "nova-interior", "nova-governance", "nova-tools-self", "nova-tools-watch", "nova-tv-brain"]),
     ("nova-work", "Nova — Work", "now-7d",
      ["nova-activity", "nova-tools-ops-safety", "nova-tools-media-ingest", "web-analytics"]),
 ]
