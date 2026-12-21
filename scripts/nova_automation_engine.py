@@ -294,7 +294,9 @@ NOVAHOMEKIT_POWER = "http://127.0.0.1:37433/api/accessories/power"
 PRESENCE_DEVICE_ZONES = {
     # Both zones gate on the Zigbee mmWave sensors (metadata source 'fp300'); the HomeKit
     # FP2s false-positive "occupied" when the room is empty, so they can't be trusted for OFF.
-    "patio":  {"devices": ["Bug Zapper", "TV, Stereo, Apple TV"], "source": "fp300"},
+    # "TV, Stereo, Apple TV" outlet removed 2026-12-21 (Jordan): the sensor loses a still viewer, so the
+    # 15-min OFF cut power mid-viewing (22 on/off cycles in 3 days once the bridge could write again).
+    "patio":  {"devices": ["Bug Zapper"], "source": "fp300"},
     # office devices are lamps — only auto-on when it's genuinely dark (#680 lux gate),
     # so presence at the desk in daylight doesn't switch the lamps on.
     "office": {"devices": ["Office Corner", "Office - Lamp", "Office accent", "Office Torcherie", "Server closet"], "source": "fp300", "dark_only": True},
