@@ -31,9 +31,18 @@ class TestSweepFleet(unittest.TestCase):
         self.assertEqual(run.call_count, len(pg.FLEET_MACS) - 1)
         self.assertFalse([c for c in run.call_args_list if "192.168.1.252" in c[0][0]])
 
-    def test_unscheduled_outage_still_counts_broken(self):
+    def test_unreachable_mac_is_not_counted_broken(self):   # it got this guard quarantined before the 2026-12-14 outage
         with patch.object(pg, "scheduled_off", return_value=None), patch.object(pg.subprocess, "run", side_effect=_ssh), \
                 patch("sys.stderr"):
+            self.assertEqual(pg.sweep_fleet({"--quiet"}), 0)
+        with patch.object(pg, "scheduled_off", return_value=None), patch("sys.stderr"), \
+                patch.object(pg.subprocess, "run", side_effect=pg.subprocess.TimeoutExpired("ssh", 600)):
+            self.assertEqual(pg.sweep_fleet({"--quiet"}), 0)
+
+    def test_reachable_mac_with_broken_python_counts(self):
+        bad = SimpleNamespace(returncode=1, stdout="", stderr="BROKEN: python3 -> 3.15")
+        with patch.object(pg, "scheduled_off", return_value=None), patch("sys.stderr"), \
+                patch.object(pg.subprocess, "run", side_effect=lambda cmd, **kw: bad if "192.168.1.77" in cmd else OK):
             self.assertEqual(pg.sweep_fleet({"--quiet"}), 1)
 
     def test_scheduled_off_matches_name_or_ip_and_fails_open(self):

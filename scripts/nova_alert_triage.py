@@ -69,7 +69,8 @@ _VERDICTS = {"real_actionable", "known_self_healing", "expected_change",
 # Written by Jordan Koch (via Claude).
 TIER0_RE = re.compile(
     r"(postgres(ql)?\b|\bpg[ _-]?(primary|bouncer)|pgbouncer|nova_ops\b|memory[ _-]?(server|roundtrip|recall)|"
-    r"\bgateway\b|nova[ _-]?gateway|\bchat\b|inference[ _-]?(vantage|router))", re.I)
+    r"\bgateway\b|nova[ _-]?gateway|\bchat\b|inference[ _-]?(vantage|router)|"
+    r"keystone down: ?scheduler)", re.I)   # 2026-12-21 (Jordan): the 42 h scheduler outage was ticketed 1,263 times
 TIER0_BAD_RE = re.compile(r"\b(down|unreachable|offline|dead|fail(ed|ing|ure)?|refus\w*|crash\w*|"
                           r"not responding|timed? ?out|lost|= ?down|stale)\b", re.I)
 HOUSE_RE = re.compile(

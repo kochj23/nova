@@ -150,14 +150,17 @@ def sweep_fleet(flags: set[str]) -> int:
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
             out = " ".join((r.stdout + r.stderr).split())
-            if r.returncode != 0:
+            if r.returncode == 255:   # ssh itself failed: the Mac is unreachable, which says nothing about its python.
+                # Not counted: one silent Mac failed this task 10x, the scheduler quarantined it, and the Studio's
+                # own python3 then moved unrepaired (42 h scheduler outage, 2026-12-14).
+                print(f"[{node}] unreachable (not counted): {out[:200]}", file=sys.stderr)
+            elif r.returncode != 0:
                 broken += 1
                 print(f"[{node}] {out[:300]}", file=sys.stderr)
             elif "--quiet" not in flags:
                 print(f"[{node}] {out[:200]}")
         except Exception as e:
-            broken += 1
-            print(f"[{node}] unreachable: {type(e).__name__}: {e}", file=sys.stderr)
+            print(f"[{node}] unreachable (not counted): {type(e).__name__}: {e}", file=sys.stderr)
     return broken
 
 

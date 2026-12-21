@@ -330,7 +330,9 @@ class TestRuleCPageClass(unittest.TestCase):
                   "Keystone DOWN: PgBouncer", "Keystone DOWN: Inference router"):
             self.assertEqual(tri.page_class(t, "critical", "core-liveness")[0], "page", t)
         self.assertEqual(tri.page_class("Gateway config reloaded", "warning", "fleet")[0], "ticket")
-        self.assertEqual(tri.page_class("Keystone DOWN: Scheduler", "critical", "core-liveness")[0], "ticket")
+        # 2026-12-21 (Jordan): the scheduler keystone pages too, after a 42 h outage that was only ever ticketed
+        self.assertEqual(tri.page_class("Keystone DOWN: Scheduler", "critical", "core-liveness")[0], "page")
+        self.assertEqual(tri.page_class("Scheduler task foo failed", "warning", "scheduler")[0], "ticket")
 
     def test_house_impact_pages_but_world_news_and_freeways_do_not(self):
         self.assertEqual(tri.page_class("Smoke alarm: kitchen", "critical", "home")[0], "page")
