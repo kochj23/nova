@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the Nova scheduler-silent watchdog every 2 minutes (independent of both schedulers)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

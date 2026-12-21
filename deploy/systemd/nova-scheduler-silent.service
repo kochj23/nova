@@ -1,0 +1,17 @@
+[Unit]
+Description=Nova scheduler-silent watchdog — page when a scheduler has started no run for 20 minutes
+Documentation=https://nova.digitalnoise.net
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/nova
+
+[Service]
+Type=oneshot
+User=kochj
+WorkingDirectory=/nova/scripts
+ExecStart=/usr/bin/python3 /nova/scripts/nova_scheduler_silent.py
+# exit 1 means "a scheduler is silent" (paged), which is a finding, not a unit failure.
+SuccessExitStatus=0 1
+TimeoutStartSec=90
+StandardOutput=journal
+StandardError=journal
