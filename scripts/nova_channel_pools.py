@@ -24,6 +24,7 @@ NOVA_NEWS_CHANNELS = (
     "CNN", "NBC News", "MS NOW", "Associated Press", "VICE", "VICE TV", "The Bulwark", "The Lincoln Project",
     "The Damage Report", "Pod Save America", "Pod Save the World", "Lovett or Leave It", "What A Day",
     "Offline with Jon Favreau", "More Perfect Union", "Intelligence Squared", "WIRED Investigations", "InfoWars",
+    "Hysteria", "JimmyTheGiant",   # Jordan 2026-12-21
 )
 NOVA_BUSINESS_CHANNELS = (
     "The Diary Of A CEO", "The Diary Of A CEO Clips", "Patrick Boyle", "Slidebean", "StephentheInvestor",
@@ -32,6 +33,7 @@ NOVA_BUSINESS_CHANNELS = (
 LA_LOCAL_CHANNELS = (
     "ABC7", "KTLA 5", "NBCLA", "CBS LA", "FOX 11 Los Angeles", "KQED", "California Weather Watch",
     "Los Angeles Police Department", "ConcreteJungle LosAngeles", "LIVING IN LOS ANGELES AND THE SOUTH BAY",
+    "80s Life",   # Jordan 2026-12-21
 )
 POOLS = {"news": NOVA_NEWS_CHANNELS, "business": NOVA_BUSINESS_CHANNELS, "la_local": LA_LOCAL_CHANNELS}
 

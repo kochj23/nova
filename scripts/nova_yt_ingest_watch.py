@@ -92,6 +92,9 @@ CHANNELS = [
     {"key": "cultivatedcollector", "url": "https://www.youtube.com/@thecultivatedcollector/videos", "vector": "horology", "name": "The Cultivated Collector"},  # Jordan 2026-10-19
     {"key": "nicoleonard", "url": "https://www.youtube.com/@NicoLeonard/videos", "vector": "fishbowl", "name": "Nico Leonard"},
     {"key": "nicoleonard_mk2", "url": "https://www.youtube.com/@NicoLeonardMK2/videos", "vector": "fishbowl", "name": "Nico Leonard MK2"},
+    {"key": "iamcasa", "url": "https://www.youtube.com/@IamCasaYT/videos", "vector": "horology", "name": "IamCasa by Andrea Casalegno"},  # Jordan 2026-12-21
+    {"key": "masonmignanelli", "url": "https://www.youtube.com/@MasonMignanelli/videos", "vector": "horology", "name": "Mason Mignanelli"},  # Jordan 2026-12-21 (jewellery trade; nearest section)
+    {"key": "reemsoltan", "url": "https://www.youtube.com/@reemthedreemm/videos", "vector": "horology", "name": "Reem Soltan"},  # Jordan 2026-12-21
 ]
 
 

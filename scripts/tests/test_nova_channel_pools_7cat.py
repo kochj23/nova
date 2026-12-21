@@ -236,9 +236,9 @@ class TestIntegration(unittest.TestCase):
 
 class TestFunctional(unittest.TestCase):
     def test_pools_are_jordans_lists(self):
-        self.assertEqual(len(ncp.NOVA_NEWS_CHANNELS), 18)
+        self.assertEqual(len(ncp.NOVA_NEWS_CHANNELS), 20)   # +Hysteria, JimmyTheGiant 2026-12-21
         self.assertEqual(len(ncp.NOVA_BUSINESS_CHANNELS), 10)
-        self.assertEqual(len(ncp.LA_LOCAL_CHANNELS), 10)
+        self.assertEqual(len(ncp.LA_LOCAL_CHANNELS), 11)   # +80s Life 2026-12-21
         self.assertIn("InfoWars", ncp.NOVA_NEWS_CHANNELS)
         self.assertEqual(ncp.CLAIMS_ONLY_CHANNELS, ("InfoWars",))
 
