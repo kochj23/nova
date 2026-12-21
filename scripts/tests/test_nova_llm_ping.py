@@ -139,6 +139,48 @@ class TestRetry(unittest.TestCase):
         self.assertIn("refused", r["error"])
 
 
+class TestDeaf(unittest.TestCase):
+    """2026-12-21: a server that lists its models but never completes is 'deaf', reported apart from 'down'
+    (the mac-mini MLX server answered /v1/models for nine days with a dead generation thread)."""
+
+    def test_mlx_models_answer_but_completion_hangs_is_deaf(self):
+        with patch.object(lp, "_get", return_value={"data": [{"id": "/Vol/qwen2.5-32b-4bit"}]}), \
+                patch.object(lp, "_post", side_effect=TimeoutError("timed out")):
+            r = lp.probe(("n", "mlx", "http://n"))
+        self.assertEqual((r["status"], r["ok"], r["latency_ms"]), ("deaf", False, None))
+        self.assertIn("timed out", r["error"])
+
+    def test_llamacpp_gets_a_real_one_token_completion(self):
+        with patch.object(lp, "_get", return_value={"data": [{"id": "gguf-model"}]}), \
+                patch.object(lp, "_post", return_value={}) as p:
+            r = lp.probe(("n", "llamacpp", "http://n"))
+        self.assertEqual(r["status"], "up")
+        self.assertTrue(p.call_args.args[0].endswith("/v1/chat/completions"))
+        self.assertLessEqual(p.call_args.args[1]["max_tokens"], 4)
+
+    def test_ollama_tags_answer_but_no_generation_is_deaf(self):
+        g, p = _ollama([{"name": "only", "size": 1}], post=MagicMock(side_effect=OSError("reset")))
+        with g, p, patch.dict(lp.PLACEMENT, {}, clear=True):
+            r = lp.probe(("n", "ollama", "http://n"))
+        self.assertEqual(r["status"], "deaf")
+
+    def test_no_answer_at_all_stays_down(self):
+        with patch.object(lp, "_get", side_effect=OSError("refused")):
+            self.assertEqual(lp.probe(("n", "llamacpp", "http://n"))["status"], "down")
+
+    def test_deaf_ranks_below_slow_above_down_and_is_never_up(self):
+        rk = lp.rank([R("dn", "mlx", "down", None), R("df", "mlx", "deaf", None), R("sl", "mlx", "slow", 9000), R("u", "mlx", "up")])
+        self.assertEqual([x["node"] for x in rk["mlx"]], ["u", "sl", "df", "dn"])
+
+    def test_sustained_deaf_alerts_with_its_own_title(self):
+        prev = json.dumps({"mlx": [{"node": "a", "status": "deaf", "bad_runs": 1}]})
+        _, cur, notify, _ = TestFunctional()._main([dict(R("a", "mlx", "deaf", None), error="timed out")], prev=prev)
+        self.assertEqual([c.kwargs["title"] for c in notify.call_args_list], ["LLM DEAF: mlx on a"])
+        self.assertIn("returned no completion", notify.call_args.kwargs["body"])
+        hc = [p for s, p in cur.stmts if "INSERT INTO health_checks" in s]
+        self.assertEqual(hc[0][3], "deaf")
+
+
 class TestUnit(unittest.TestCase):
     def test_selftest(self):
         with redirect_stdout(io.StringIO()) as out:

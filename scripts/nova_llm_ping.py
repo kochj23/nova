@@ -12,7 +12,12 @@ keeps models warm (keep_alive) so the first real chat isn't a cold load.
 
 Writes: health_checks (service_name='llm:<node>', checked_by='nova_llm_ping'),
         service_config (service='nova_llm_ping', key='ranking'),
-        telemetry.events via nova_notify on down/slow (dedup 'llm-ping:<node>') + recovery.
+        telemetry.events via nova_notify on down/deaf/slow (dedup 'llm-ping:<node>') + recovery.
+
+Statuses: up | slow | deaf | down. "deaf" (2026-12-21) = the server lists its models but a completion never
+comes back. The mac-mini MLX server did exactly that from 2026-11-12: its generation thread had died while
+the process went on answering /v1/models, so every liveness check passed. Deaf is as unusable as down (the
+router only takes "up"), but it names a different fault: the process is there and needs a restart.
 
   nova_llm_ping.py            # probe all, write ranking + health rows
   nova_llm_ping.py --dry-run  # probe, print, write nothing
@@ -38,7 +43,9 @@ DEAD_MS = 30000
 # 2026-10-07 (coagency #145): page only on a SUSTAINED problem. nova-core7/.125 is CPU-only; a single busy
 # moment made qwen3:8b take 8-21 s for one token, which raised SLOW, then the next run (130 ms) sent
 # "LLM recovered" — 60 recovery posts in 3 days for blips the gateway had already routed around.
+BAD = ("down", "deaf", "slow")
 ALERT_AFTER_RUNS = 2   # consecutive non-up runs (every 5 min) before a warning; recovery only follows a warning
+REASON = {"down": "no answer: ", "deaf": "lists its models but returned no completion (restart the server): "}
 TAGS_TIMEOUT = 5
 GEN_TIMEOUT = 35
 
@@ -92,9 +99,10 @@ def _post(url, payload, timeout):
 
 
 # ── pure logic (covered by --selftest) ─────────────────────────────────────────
-def classify(ok: bool, latency_ms: int | None) -> str:
+def classify(ok: bool, latency_ms: int | None, listed: bool = False) -> str:
+    """listed: the model list answered. With no completion after that the server is deaf, not down."""
     if not ok or latency_ms is None:
-        return "down"
+        return "deaf" if listed else "down"
     if latency_ms >= DEAD_MS:
         return "down"
     if latency_ms >= SLOW_MS:
@@ -104,12 +112,12 @@ def classify(ok: bool, latency_ms: int | None) -> str:
 
 def rank(results: list) -> dict:
     """results: dicts with node, kind, url, status, latency_ms, has_chat_model, loaded.
-    Ranking per kind: up before slow before down; then chat-model-capable first; then fastest."""
-    order = {"up": 0, "slow": 1, "down": 2}
+    Ranking per kind: up before slow before deaf before down; then chat-model-capable first; then fastest."""
+    order = {"up": 0, "slow": 1, "deaf": 2, "down": 3}
     out = {}
     for kind in sorted({r["kind"] for r in results}):
         rows = [r for r in results if r["kind"] == kind]
-        rows.sort(key=lambda r: (order.get(r["status"], 3), not r.get("has_chat_model", False),
+        rows.sort(key=lambda r: (order.get(r["status"], 4), not r.get("has_chat_model", False),
                                  r.get("latency_ms") if r.get("latency_ms") is not None else 10**9))
         out[kind] = [{k: r.get(k) for k in ("node", "url", "status", "latency_ms", "has_chat_model", "model", "loaded", "bad_runs")} for r in rows]
     return out
@@ -194,9 +202,11 @@ def probe(ep):
     node, kind, url = ep
     r = {"node": node, "kind": kind, "url": url, "ok": False, "latency_ms": None,
          "has_chat_model": False, "model": None, "loaded": [], "error": ""}
+    listed = False   # the model list answered: from here on a failure is "deaf", not "down"
     try:
         if kind == "ollama":
             tags = _get(f"{url}/api/tags", TAGS_TIMEOUT).get("models", [])
+            listed = True
             try:
                 ps = _get(f"{url}/api/ps", TAGS_TIMEOUT).get("models", [])
             except Exception:
@@ -233,6 +243,7 @@ def probe(ep):
         else:
             models = _get(f"{url}/v1/models", TAGS_TIMEOUT).get("data", [])
             ids = [m.get("id") for m in models]
+            listed = True
             # 2026-10-04: probe the model the server was STARTED with, not models[0]. mlx_lm.server lists every
             # HF-cached model too; pinging a different one forced a full model swap every 10 min and wedged chat.
             model = next((i for i in ids if MLX_CHAT_MATCH in (i or "")), ids[0] if ids else None)
@@ -245,7 +256,7 @@ def probe(ep):
             r["latency_ms"] = int((time.time() - t0) * 1000); r["ok"] = True
     except Exception as e:  # noqa: BLE001
         r["error"] = str(e)[:160]
-    r["status"] = classify(r["ok"], r["latency_ms"])
+    r["status"] = classify(r["ok"], r["latency_ms"], listed)
     return r
 
 
@@ -280,8 +291,8 @@ def main():
         prev = load_prev(cur)
     for r in results:  # consecutive non-up runs, carried in the ranking row (pre-#145 rows lack it: a bad prev = 1)
         p = prev.get((r["kind"], r["node"])) or {}
-        p_bad = p.get("bad_runs", 1 if p.get("status") in ("down", "slow") else 0) or 0
-        r["bad_runs"] = p_bad + 1 if r["status"] in ("down", "slow") else 0
+        p_bad = p.get("bad_runs", 1 if p.get("status") in BAD else 0) or 0
+        r["bad_runs"] = p_bad + 1 if r["status"] in BAD else 0
         r["prev_bad_runs"] = p_bad
     ranking = rank(results); ranking["ts"] = datetime.now().isoformat(timespec="seconds"); ranking["chat_model"] = CHAT_MODEL
     if args.dry_run:
@@ -299,7 +310,7 @@ def main():
             key = f"llm-ping:{r['kind']}:{r['node']}"
             if r["bad_runs"] >= ALERT_AFTER_RUNS:
                 nova_notify.notify(title=f"LLM {r['status'].upper()}: {r['kind']} on {r['node']}",
-                                   body=f"{r['url']} — {'no answer: '+r['error'] if r['status']=='down' else str(r['latency_ms'])+' ms for one token'} (model {r['model']}). The gateway will route around it.",
+                                   body=f"{r['url']} — {REASON.get(r['status'], '') + r['error'] if r['status'] in REASON else str(r['latency_ms'])+' ms for one token'} (model {r['model']}). The gateway will route around it.",
                                    level="warning", category="fleet", source=CHECKED_BY, dedup_key=key)
             elif r["bad_runs"] == 0 and r["prev_bad_runs"] >= ALERT_AFTER_RUNS:
                 nova_notify.notify(title=f"LLM recovered: {r['kind']} on {r['node']}", body=f"{r['latency_ms']} ms for one token (model {r['model']})",
@@ -313,6 +324,7 @@ def main():
 
 def demo():
     assert classify(True, 500) == "up" and classify(True, 9000) == "slow" and classify(True, 31000) == "down" and classify(False, None) == "down"
+    assert classify(False, None, listed=True) == "deaf" and classify(True, 500, listed=True) == "up"
     res = [{"node": "cpu", "kind": "ollama", "url": "u1", "status": "up", "latency_ms": 5000, "has_chat_model": True},
            {"node": "gpu", "kind": "ollama", "url": "u2", "status": "up", "latency_ms": 300, "has_chat_model": True},
            {"node": "tiny", "kind": "ollama", "url": "u3", "status": "up", "latency_ms": 100, "has_chat_model": False},
@@ -321,7 +333,7 @@ def demo():
     rk = rank(res)
     assert [x["node"] for x in rk["ollama"]] == ["gpu", "cpu", "tiny", "dead"], rk
     assert rk["mlx"][0]["node"] == "m"
-    assert pick_model([{"name": "qwen3:8b", "size": 5}, {"name": "x", "size": 1}], []) == "qwen3:8b"
+    assert pick_model([{"name": CHAT_MODEL, "size": 5}, {"name": "x", "size": 1}], []) == CHAT_MODEL   # the chat model is configuration since 2026-12-02
     assert pick_model([{"name": "big", "size": 50}, {"name": "small", "size": 1}], [{"name": "big"}]) == "big"
     assert pick_model([{"name": "big", "size": 50}, {"name": "small", "size": 1}], []) == "small"
     assert pick_model([], []) is None

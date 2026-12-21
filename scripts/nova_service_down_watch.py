@@ -3,7 +3,7 @@
 nova_service_down_watch.py — alert on services down >2h (scheduler: service_down_watch).
 
 Scans nova_ops.health_checks for (service_name, node_name) pairs whose LATEST
-check is 'down' and whose last 'up' was more than 2 hours ago (or never in the
+check is 'down' (or 'deaf') and whose last 'up' was more than 2 hours ago (or never in the
 lookback window). Posts ONE warning per service per 12 hours via the central
 notify() bus; last-alert times persist in telemetry.service_down_alerts so
 restarts don't re-flood.
@@ -53,7 +53,7 @@ SELECT l.service_name, l.node_name, l.error_message,
              now() - interval '%(lookback)s days'))) / 3600.0, 1) AS down_hours
   FROM latest l
   LEFT JOIN last_up u USING (service_name, node_name)
- WHERE l.status = 'down'
+ WHERE l.status IN ('down', 'deaf')   -- deaf (nova_llm_ping, 2026-12-21): lists models, never completes
    AND coalesce(u.last_up_at, now() - interval '%(lookback)s days')
        < now() - interval '%(down_after)s hours'
 """ % {"lookback": LOOKBACK_DAYS, "down_after": DOWN_AFTER_HOURS}

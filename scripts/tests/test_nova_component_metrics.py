@@ -197,6 +197,118 @@ class TestRemoteHosts(unittest.TestCase):
                 self.assertEqual(cm.collect(_Conn())[0][3], 0)
 
 
+class TestRealChecks(unittest.TestCase):
+    """2026-12-21: 'up' is not 'working' — each silent failure of the last weeks, as a check."""
+
+    def _comp(self, name):
+        return next(c for c in cm.COMPONENTS if c["name"] == name)
+
+    def _collect_real(self, got, up=1):
+        comps = [{"name": "mem", "host": "192.168.1.250", "port": 9, "health_path": "/health",
+                  "real": ("/recall?q=x+{bucket}&n=1", "memories", 1)}]
+        with patch.object(cm, "COMPONENTS", comps), patch.object(cm, "snapshot_processes", return_value=[]), \
+             patch.object(cm, "http_probe", return_value=(up, None)), patch.object(cm, "tcp_probe", return_value=up), \
+             patch.object(cm, "real_probe", return_value=got) as rp:
+            return cm.collect(_Conn())[0], rp
+
+    def test_up_but_real_query_returns_nothing_is_unhealthy_deaf(self):
+        for got in (0, None):
+            row, _ = self._collect_real(got)
+            self.assertEqual((row[3], row[8]), (1, 0))
+            self.assertIn("DEAF", row[9]); self.assertIn("/recall", row[9])
+
+    def test_real_query_answering_is_healthy_and_a_down_component_is_not_asked(self):
+        row, rp = self._collect_real(1)
+        self.assertEqual((row[3], row[8], row[9]), (1, 1, None))
+        row, rp = self._collect_real(1, up=0)
+        rp.assert_not_called(); self.assertEqual(row[8], 0)
+
+    def test_real_probe_counts_items_and_changes_its_query(self):
+        resp = MagicMock(); resp.__enter__.return_value.read.return_value = b'{"memories": [{"id": 1}], "count": 1}'
+        with patch("urllib.request.urlopen", return_value=resp) as u, patch.object(cm.time, "time", return_value=600.0):
+            self.assertEqual(cm.real_probe("h", 1, "/recall?q=x+{bucket}", "memories"), 1)
+            self.assertEqual(cm.real_probe("h", 1, "/recall?q=x+{bucket}", "count"), 1)
+        self.assertEqual(u.call_args.args[0], "http://h:1/recall?q=x+2")      # 600 s / REAL_BUCKET_S
+        self.assertLessEqual(u.call_args.kwargs["timeout"], 10)
+        with patch("urllib.request.urlopen", side_effect=OSError("refused")):
+            self.assertIsNone(cm.real_probe("h", 1, "/recall", "memories"))
+
+    def test_memory_server_gets_a_real_recall(self):
+        path, key, need = self._comp("memory_server")["real"]
+        self.assertTrue(path.startswith("/recall?")); self.assertIn("n=1", path)
+        self.assertEqual((key, need), ("memories", 1))
+
+    def test_llm_backends_read_the_last_real_completion(self):
+        for name, kind in (("ollama", "ollama"), ("llama_server", "llamacpp"), ("mlx_server", "mlx")):
+            c = self._comp(name)
+            self.assertIn(f"service_name='llm:{kind}'", c["write_sql"])
+            self.assertIn("status='up'", c["write_sql"]); self.assertIn("checked_by='nova_llm_ping'", c["write_sql"])
+            self.assertEqual(c["stale_sla_s"], 900)
+
+    def test_ble_monitor_counts_only_ble_rows_from_its_own_observer(self):
+        sql = self._comp("ble_monitor")["write_sql"]     # 0 BLE devices for 3 days kept max(ts) fresh
+        self.assertIn("observer='mac-studio'", sql); self.assertIn("device_type='ble_device'", sql)
+
+    def test_homekit_bridge_needs_a_recent_poll_with_enough_reachable(self):
+        c = self._comp("novahomekit")
+        self.assertIn("service_name='novahomekit_accessories'", c["write_sql"]); self.assertIn("status='up'", c["write_sql"])
+        self.assertEqual(c["stale_sla_s"], 900)
+
+    def test_scheduler_staleness_is_no_longer_the_whole_runs_table(self):
+        sql = self._comp("scheduler")["write_sql"]       # nova-core's runs kept max(started_at) fresh for 42 h
+        self.assertNotIn("scheduler_runs", sql)
+        self.assertIn("checked_by='nova_scheduler_silent'", sql); self.assertIn("node_name='mac-studio'", sql)
+
+    def test_good_row_queries_are_bounded(self):
+        for c in cm.COMPONENTS:
+            if "health_checks" in (c.get("write_sql") or "") or c["name"] == "ble_monitor":
+                self.assertIn("interval '1 day'", c["write_sql"], c["name"])
+
+
+class TestAlerting(unittest.TestCase):
+    """Until 2026-12-21 telemetry.nova_components fed dashboards only."""
+
+    def _alert(self, run_length, healthy=0, note="STALE: last write 999s > 900s SLA"):
+        conn = MagicMock(); conn.cursor.return_value.__enter__.return_value.fetchone.return_value = (run_length,)
+        notify = MagicMock()
+        row = (None, "ble_monitor", "h", 1, None, None, None, 999.0, healthy, note)
+        return cm.alert_unhealthy(conn, [row], notify=notify), notify, conn
+
+    def test_first_cycles_are_silent_then_one_notification(self):
+        for n in range(1, cm.ALERT_AFTER):
+            told, notify, _ = self._alert(n)
+            self.assertEqual(told, []); notify.assert_not_called()
+        told, notify, _ = self._alert(cm.ALERT_AFTER)
+        self.assertEqual(told, ["ble_monitor"])
+        kw = notify.call_args.kwargs
+        self.assertEqual(notify.call_args.args[0], "Component unhealthy: ble_monitor")
+        self.assertEqual((kw["level"], kw["category"], kw["dedup_key"]), ("warning", "fleet", "component-unhealthy:ble_monitor"))
+        self.assertIn("STALE", kw["body"])
+
+    def test_repeats_only_every_realert_cycle(self):
+        fired = [n for n in range(cm.ALERT_AFTER + 1, 3 * cm.REALERT_EVERY + 1) if self._alert(n)[0]]
+        self.assertEqual(fired, [cm.REALERT_EVERY, 2 * cm.REALERT_EVERY, 3 * cm.REALERT_EVERY])
+
+    def test_healthy_component_costs_no_query_and_no_notification(self):
+        told, notify, conn = self._alert(99, healthy=1, note=None)
+        self.assertEqual(told, []); notify.assert_not_called(); conn.cursor.assert_not_called()
+
+    def test_uses_the_shared_notify_path_and_never_raises(self):
+        self.assertIn("from nova_notify import notify", SRC)
+        self.assertNotIn("slack.com", SRC); self.assertNotIn("INSERT INTO telemetry.events", SRC)
+        conn = MagicMock(); conn.cursor.side_effect = RuntimeError("pg gone")
+        row = (None, "x", "h", 0, None, None, None, None, 0, None)
+        self.assertEqual(cm.alert_unhealthy(conn, [row], notify=MagicMock()), [])
+        conn.rollback.assert_called_once()
+
+    def test_main_alerts_after_collecting(self):
+        conn = _Conn()
+        with patch.object(cm.psycopg2, "connect", return_value=conn), patch.object(cm, "collect", return_value=[]) as c, \
+             patch.object(cm, "alert_unhealthy") as a, patch.object(sys, "argv", ["x"]):
+            cm.main()
+        c.assert_called_once(); a.assert_called_once_with(conn, [])
+
+
 class TestFunctional(unittest.TestCase):
     def test_stale_and_empty_tables_flagged(self):
         comps = [{"name": "stale", "proc": "a", "write_sql": "SELECT 1", "stale_sla_s": 60},

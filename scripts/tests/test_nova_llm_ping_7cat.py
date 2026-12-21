@@ -51,8 +51,9 @@ def _main(results, prev=None, connect=None):
 
 
 class TestSecurity(unittest.TestCase):
-    def test_retired_llamacpp_is_not_pinged(self):
-        self.assertFalse([e for e in lp.ENDPOINTS if e[1] == "llamacpp" or ":11435" in e[2]])
+    def test_llamacpp_is_pinged_again(self):
+        # retired 2026-12-04, back 2026-12-18 (51f7dd2); this test still asserted the retirement
+        self.assertEqual([e[2] for e in lp.ENDPOINTS if e[1] == "llamacpp"], ["http://192.168.1.6:11435"])
 
     def test_embed_only_node_is_not_pinged(self):
         url = "http://192.168.1.10:11434"

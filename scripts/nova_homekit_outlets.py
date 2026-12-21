@@ -19,6 +19,12 @@ Outlet In Use characteristic (Jordan / #630). This ingester already stores in_us
 as a nullable column, so every socket's In Use lands automatically the moment the
 app is rebuilt — no change here required.
 
+Bridge health (2026-12-21): the bridge once answered HTTP with 1 of 64 accessories reachable and every
+check on it passed. This poll already reads the full accessory list, so each run also writes one
+health_checks row (service 'novahomekit_accessories'): 'up' when at least REACHABLE_MIN_SHARE of the
+accessories are reachable, else 'down', with the count as the detail. nova_component_metrics reads the age
+of the newest 'up' row; nova_service_down_watch alerts on a lasting 'down'.
+
 Usage:
   nova_homekit_outlets.py            # poll once, ingest
   nova_homekit_outlets.py --alert    # also evaluate left-on alerts
@@ -47,6 +53,7 @@ import nova_dsn as _nova_dsn  # noqa: E402
 DSN = _nova_dsn.pg_dsn("nova_ops")
 OUTLET_SERVICE_TYPE = "00000047-0000-1000-8000-0026BB765291"  # HMServiceTypeOutlet
 POLL_INTERVAL = 300
+REACHABLE_MIN_SHARE = 0.75   # 56-57 of 64 answer on a normal day (battery sensors come and go); 1 of 64 on the bad one
 
 # Left-on alerts (optional, OFF by default — empty watchlist = no alerts).
 # Map a socket name -> max continuous ON hours before alerting. Populate as
@@ -82,6 +89,22 @@ def outlets_from(accessories):
                 _tb(ch.get("Outlet In Use", {}).get("value")),
                 _tb(ch.get("Status Active", {}).get("value")),
             )
+
+
+def reachability(accessories, min_share=REACHABLE_MIN_SHARE):
+    """-> (status, detail) for the bridge's health_checks row. Pure. An empty list is 'down'."""
+    total = len(accessories)
+    ok = sum(1 for a in accessories if a.get("reachable"))
+    return ("up" if total and ok >= total * min_share else "down"), f"{ok}/{total} accessories reachable"
+
+
+def record_reachability(cur, accessories, latency_ms=None):
+    status, detail = reachability(accessories)
+    cur.execute(
+        """INSERT INTO health_checks (service_name, node_name, checked_by, status, latency_ms, error_message)
+           VALUES ('novahomekit_accessories', 'mac-studio', 'nova_homekit_outlets', %s, %s, %s)""",
+        (status, latency_ms, detail))
+    return status, detail
 
 
 def ensure_table(cur):
@@ -155,20 +178,23 @@ def left_on_alerts(cur):
 
 
 def run_once(do_alert):
+    t0 = time.time()
     accessories = fetch()
+    fetch_ms = int((time.time() - t0) * 1000)
     rows = list(outlets_from(accessories))
     conn = psycopg2.connect(DSN)
     cur = conn.cursor()
     ensure_table(cur)
     conn.commit()
     n = ingest(cur, rows)
+    status, detail = record_reachability(cur, accessories, fetch_ms)
     conn.commit()
     have_inuse = sum(1 for r in rows if r[4] is not None)
     fired = left_on_alerts(cur) if do_alert else 0
     conn.commit()
     conn.close()
     print(f"[hk-outlets] ingested {n} sockets ({have_inuse} with In Use value), "
-          f"{fired} left-on alert(s)", flush=True)
+          f"{fired} left-on alert(s); bridge {status}: {detail}", flush=True)
 
 
 def main(argv=None):

@@ -149,6 +149,10 @@ class TestRetry(unittest.TestCase):
 
 
 class TestUnit(unittest.TestCase):
+    def test_deaf_counts_as_down(self):
+        # nova_llm_ping 2026-12-21: 'deaf' = lists its models, never completes. A lasting deaf must still alert.
+        self.assertIn("l.status IN ('down', 'deaf')", sw.DOWN_QUERY)
+
     def test_queries_encode_the_documented_thresholds(self):
         self.assertIn("interval '2 hours'", sw.DOWN_QUERY)
         self.assertEqual(sw.DOWN_QUERY.count("interval '7 days'"), 4)

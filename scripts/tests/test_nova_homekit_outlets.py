@@ -107,7 +107,7 @@ class TestSecurity(unittest.TestCase):
         self.assertIsNone(re.search(r'execute\(\s*f"', SRC))
         self.assertIsNone(re.search(r'execute\([^)]*%\s*\(', SRC))
         writes = {m.group(1) for m in re.finditer(r"\b(?:INSERT INTO|UPDATE|DELETE FROM)\s+([\w.]+)", SRC)}
-        self.assertEqual(writes, {"telemetry.homekit_outlets"})
+        self.assertEqual(writes, {"telemetry.homekit_outlets", "health_checks"})   # + the bridge reachability row (2026-12-21)
         inj = "Office'; DR" "OP TABLE telemetry.homekit_outlets; --"
         cur = _Cur()
         hk.ingest(cur, list(hk.outlets_from([_acc(room=inj)])))
@@ -251,7 +251,8 @@ class TestFunctional(unittest.TestCase):
 
     def test_empty_accessory_list_writes_nothing(self):
         cur, conn, out, pg = _run_once([])
-        self.assertEqual(cur.ran("INSERT INTO"), []); self.assertIn("ingested 0 sockets", out)
+        self.assertEqual(cur.ran("INSERT INTO telemetry.homekit_outlets"), []); self.assertIn("ingested 0 sockets", out)
+        self.assertEqual(cur.ran("INSERT INTO health_checks")[0][1][0], "down")   # an empty bridge is not a healthy one
 
     def test_error_path_pg_failure_escapes_in_single_shot_mode(self):
         with patch.object(hk, "fetch", return_value=[_acc()]), patch.object(hk.psycopg2, "connect", side_effect=OSError("pg")):
