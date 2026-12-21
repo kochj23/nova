@@ -190,6 +190,15 @@ def action_cooldown(action_key: str, cooldown_s: int = 600) -> bool:
     return False
 
 
+def _record(rule: str, action: str, **extra) -> None:
+    """One rule firing: kept in memory for /status AND written to the engine log as a 'FIRED {json}'
+    line, the durable record nova_automation_digest.py counts every week. Rules that write to a
+    device pass writes / confirmed / failed so a write that did not take is never invisible."""
+    rec = {"ts": datetime.now().isoformat(), "rule": rule, **extra, "action": action}
+    _rule_history.append(rec)
+    log("FIRED " + json.dumps(rec, ensure_ascii=False))
+
+
 # ── Rule: BLE Presence → Automation (#159) ───────────────────────────────────
 
 ROOM_LIGHTS = {
@@ -254,8 +263,6 @@ async def rule_presence_lights():
     if not is_home:
         return
 
-    now = datetime.now()
-
     # Lux-gate: only auto-light when it's genuinely dark outside (real outdoor
     # illuminance, not the clock) — handles dark stormy afternoons + bright winter
     # evenings instead of a fixed 17:00 cutoff. #680.
@@ -272,17 +279,14 @@ async def rule_presence_lights():
     lights = ROOM_LIGHTS.get(room, [])
     brightness = ROOM_BRIGHTNESS.get(room, 180)
 
-    for light_id in lights:
-        await hue_set_light(light_id, on=True, brightness=brightness)
+    ok = [await hue_set_light(light_id, on=True, brightness=brightness) for light_id in lights]
 
     if lights:
-        _rule_history.append({
-            "ts": now.isoformat(),
-            "rule": "presence_lights",
-            "room": room,
-            "action": f"lights_on ({len(lights)} lights, bri={brightness})",
-        })
-        log(f"RULE presence_lights: {room} → lights on (confidence={confidence})")
+        # Hue writes are not read back (confirmed stays 0): accepted ones count as unverified.
+        _record("presence_lights", f"lights_on ({len(lights)} lights, bri={brightness})", room=room,
+                writes=len(ok), confirmed=0, failed=ok.count(False))
+        log(f"RULE presence_lights: {room} → lights on (confidence={confidence}, "
+            f"{ok.count(True)}/{len(ok)} writes accepted, not read back)")
 
 
 # ── Rule: Presence-driven device power — patio + office (Jordan 2026-06-22) ───
@@ -296,7 +300,9 @@ PRESENCE_DEVICE_ZONES = {
     # FP2s false-positive "occupied" when the room is empty, so they can't be trusted for OFF.
     # "TV, Stereo, Apple TV" outlet removed 2026-12-21 (Jordan): the sensor loses a still viewer, so the
     # 15-min OFF cut power mid-viewing (22 on/off cycles in 3 days once the bridge could write again).
-    "patio":  {"devices": ["Bug Zapper"], "source": "fp300"},
+    # It is back as a SHADOW entry only: the fused rule below is evaluated and logged, never actuated.
+    "patio":  {"devices": ["Bug Zapper"], "source": "fp300",
+               "shadow": {"device": "TV, Stereo, Apple TV", "media_player": "media_player.outside"}},
     # office devices are lamps — only auto-on when it's genuinely dark (#680 lux gate),
     # so presence at the desk in daylight doesn't switch the lamps on.
     "office": {"devices": ["Office Corner", "Office - Lamp", "Office accent", "Office Torcherie", "Server closet"], "source": "fp300", "dark_only": True},
@@ -310,8 +316,35 @@ PRESENCE_FRESH_S = 5 * 60        # a positive reading within this window counts 
 SOURCE_ALIVE_S = 30 * 60
 _zone_on = {}                    # zone -> bool: are its devices currently commanded ON
 
+VERIFY_READS = 3                 # after a power write, read the device back up to this many times...
+VERIFY_WAIT_S = 1.0              # ...this far apart (the bridge acks the POST before HomeKit has written)
+HK_POWER_UUID = "00000025-0000-1000-8000-0026BB765291"       # HomeKit Power State
+EVE_WATTS_UUID = "E863F10D-079E-48FF-8F27-9C2605A29F52"      # Eve "Consumption" (W): one value per STRIP, not per outlet
+
+
+def _hk_read(name: str) -> dict:
+    """What the bridge reports for the accessory/outlet called `name` (matched like the power
+    endpoint: accessory OR service name): {"power": True/False, or None if unknown or mixed,
+    "watts": draw of the whole strip the outlet sits on, or None}. Raises when the bridge is down."""
+    from nova_homekit_client import get_json
+    target, states, watts = name.casefold(), [], None
+    for acc in get_json("/api/accessories", timeout=6, retries=1):
+        services = acc.get("services", [])
+        mine = [s for s in services
+                if target in ((acc.get("name") or "").casefold(), (s.get("name") or "").casefold())]
+        if not mine:
+            continue
+        states += [c.get("value") for s in mine for c in s.get("characteristics", [])
+                   if c.get("uuid") == HK_POWER_UUID]
+        for c in (c for s in services for c in s.get("characteristics", [])):
+            if c.get("uuid", "").upper() == EVE_WATTS_UUID and isinstance(c.get("value"), (int, float)):
+                watts = float(c["value"])
+    power = bool(states[0]) if states and None not in states and len({bool(v) for v in states}) == 1 else None
+    return {"power": power, "watts": watts}
+
 
 def _hk_power(name: str, on: bool) -> bool:
+    """Power a HomeKit device and verify it. True only when the read-back matches the command."""
     if not _actuation_ok(f"power {name} {'on' if on else 'off'}"):
         return False
     import urllib.request, urllib.parse
@@ -322,10 +355,117 @@ def _hk_power(name: str, on: bool) -> bool:
         _with_retry(lambda: urllib.request.urlopen(urllib.request.Request(
             url, method="POST", data=b"", headers=_hk_auth()), timeout=6).read(),
             f"hk_power '{name}'")
-        return True
     except Exception as e:
         log(f"hk_power '{name}'={on} failed after {RETRY_ATTEMPTS} attempts: {e}", "WARN")
         return False
+    # The bridge answers 200 before HomeKit has written anything, so a 200 proves nothing:
+    # read the device back and say, in one line, whether the write took.
+    seen = "nothing read"
+    for _ in range(VERIFY_READS):
+        time.sleep(VERIFY_WAIT_S)
+        try:
+            seen = _hk_read(name)["power"]
+        except Exception as e:
+            seen = f"read failed: {e}"
+        if seen is on:
+            break
+    want = "ON" if on else "OFF"
+    if seen is on:
+        log(f"VERIFY power '{name}': commanded {want} → confirmed")
+    else:
+        got = {True: "ON", False: "OFF", None: "unknown"}.get(seen, seen)
+        log(f"VERIFY power '{name}': commanded {want} → NOT confirmed (bridge reports {got})", "WARN")
+    return seen is on
+
+
+async def _source_alive(pool, src) -> bool:
+    """Dead-man check (P8): has the presence source reported anything at all within SOURCE_ALIVE_S?"""
+    async with pool.acquire() as conn:
+        return await conn.fetchval(
+            "SELECT extract(epoch from max(ts)) FROM telemetry.presence "
+            "WHERE ($1::text IS NULL OR metadata->>'source' = $1) AND ts > now() - make_interval(secs => $2)",
+            src, float(SOURCE_ALIVE_S)) is not None
+
+
+# ── Fused "zone is really empty" rule: SHADOW mode (Jordan 2026-12-21) ────────
+# The mmWave sensor alone loses a person sitting still, so before calling a zone empty the fused
+# rule also wants the outlet's strip to have dropped to standby draw and the Apple TV not to be
+# playing. A shadow outlet is evaluated and logged ("SHADOW would turn OFF ...") with the signal
+# values, and is NEVER actuated: nothing in this section calls _hk_power.
+SHADOW_IDLE_WATTS = 25.0         # strip draw below this = everything on it is in standby (first guess: tune from the shadow log)
+SHADOW_EVAL_S = 60               # re-evaluate a shadow outlet at most this often
+_shadow_last = {}                # zone -> the last "would ..." logged, so only changes are logged
+
+
+def fused_verdict(age: float, alive: bool, sig: dict) -> tuple:
+    """What the fused rule would do with an outlet: ("ON" | "OFF" | "HOLD", why). OFF needs every
+    signal to agree the zone is empty; a signal that could not be read is never evidence of that."""
+    if age <= PRESENCE_FRESH_S:
+        return "ON", "presence seen"
+    if age < PRESENCE_OFF_DELAY_S:
+        return "HOLD", "inside the off delay"
+    if not alive:
+        return "HOLD", "presence source silent"
+    if sig.get("tv") is None:
+        return "HOLD", "Apple TV state unknown"
+    if sig["tv"] == "playing":
+        return "HOLD", "Apple TV playing"
+    if sig.get("watts") is None:
+        return "HOLD", "no power reading"
+    if sig["watts"] >= SHADOW_IDLE_WATTS:
+        return "HOLD", "strip still drawing power"
+    return "OFF", "no presence, Apple TV not playing, strip at standby draw"
+
+
+def _shadow_signals(sh: dict) -> dict:
+    """Blocking reads for a shadow outlet: its power state + strip watts from the bridge, and the
+    Apple TV state from Home Assistant (the apple_tv integration nova_door_chime already uses).
+    A read that fails stays None and is logged, at most once an hour per signal."""
+    import urllib.request
+    sig = {"power": None, "watts": None, "tv": None}
+    try:
+        sig.update(_hk_read(sh["device"]))
+    except Exception as e:
+        if not action_cooldown("shadow_warn:bridge", 3600):
+            log(f"SHADOW bridge read failed for '{sh['device']}': {e}", "WARN")
+    try:
+        import nova_ha_metrics as ha
+        req = urllib.request.Request(f"{ha.HA_URL}/api/states/{sh['media_player']}",
+                                     headers={"Authorization": f"Bearer {ha.get_ha_token()}"})
+        sig["tv"] = json.loads(urllib.request.urlopen(req, timeout=5).read())["state"]
+    except Exception as e:
+        if not action_cooldown("shadow_warn:ha", 3600):
+            log(f"SHADOW Apple TV state read failed ({sh['media_player']}): {e}", "WARN")
+    return sig
+
+
+async def _shadow_eval(zone: str, cfg: dict, age: float, pool) -> None:
+    """Log what the fused rule WOULD do with the zone's shadow outlet. Never actuates, never raises."""
+    if action_cooldown(f"shadow:{zone}", SHADOW_EVAL_S):
+        return
+    try:
+        sh = cfg["shadow"]
+        alive = age < PRESENCE_OFF_DELAY_S or await _source_alive(pool, cfg["source"])
+        sig = await asyncio.to_thread(_shadow_signals, sh)
+        verdict, why = fused_verdict(age, alive, sig)
+        mmwave_only = "ON" if age <= PRESENCE_FRESH_S else "OFF" if age >= PRESENCE_OFF_DELAY_S and alive else "HOLD"
+        would = None                                     # only a change to the outlet's real state is worth a line
+        if verdict == "ON" and sig["power"] is False:
+            would = "turn ON"
+        elif verdict == "OFF" and sig["power"] is True:
+            would = "turn OFF"
+        elif verdict == "HOLD" and mmwave_only == "OFF" and sig["power"] is True:
+            would = "HOLD ON"                            # where the fused rule and the old rule disagree
+        if would and would != _shadow_last.get(zone):
+            seen = f"{int(age / 60)}m ago" if age < 1e8 else "never"
+            signals = {"presence": seen, "strip_watts": sig["watts"], "apple_tv": sig["tv"],
+                       "outlet": {True: "ON", False: "OFF"}[sig["power"]], "mmwave_only_rule": mmwave_only}
+            log(f"SHADOW would {would} '{sh['device']}' ({zone}): {why} | "
+                + ", ".join(f"{k}={v}" for k, v in signals.items()) + " | not actuated")
+            _record("presence_devices_shadow", f"would {would}: {sh['device']}", room=zone, why=why, **signals)
+        _shadow_last[zone] = would
+    except Exception as e:
+        log(f"SHADOW eval failed for {zone}: {e}", "WARN")
 
 
 async def rule_presence_devices():
@@ -344,33 +484,29 @@ async def rule_presence_devices():
         last_seen = float(row["ep"]) if row and row["ep"] is not None else 0.0
         age = (now - last_seen) if last_seen else 1e9   # seconds since the zone last saw anyone
 
+        if cfg.get("shadow"):
+            await _shadow_eval(zone, cfg, age, pool)
+
         if age <= PRESENCE_FRESH_S:                      # a recent positive reading -> occupied
             if not _zone_on.get(zone):                   # arrival edge -> power ON
                 if cfg.get("dark_only") and not await is_dark():
                     continue                             # daylight — don't auto-on a light zone (#680)
-                for d in devices:
-                    await asyncio.to_thread(_hk_power, d, True)
+                ok = [await asyncio.to_thread(_hk_power, d, True) for d in devices]
                 _zone_on[zone] = True
                 log(f"RULE presence_devices: {zone} occupied → ON ({', '.join(devices)})")
-                _rule_history.append({"ts": datetime.now().isoformat(),
-                    "rule": "presence_devices_on", "room": zone, "action": f"on: {', '.join(devices)}"})
+                _record("presence_devices_on", f"on: {', '.join(devices)}", room=zone,
+                        writes=len(ok), confirmed=ok.count(True), failed=ok.count(False))
         elif _zone_on.get(zone) and age >= PRESENCE_OFF_DELAY_S:   # no presence for OFF_DELAY -> power OFF
-            async with pool.acquire() as conn:
-                alive = await conn.fetchval(
-                    "SELECT extract(epoch from max(ts)) FROM telemetry.presence "
-                    "WHERE ($1::text IS NULL OR metadata->>'source' = $1) AND ts > now() - make_interval(secs => $2)",
-                    src, float(SOURCE_ALIVE_S))
-            if alive is None:
+            if not await _source_alive(pool, src):
                 if not action_cooldown(f"presence_hold:{zone}", 3600):
                     log(f"RULE presence_devices: {zone} source '{src}' silent >{SOURCE_ALIVE_S // 60}m — "
                         f"HOLDING devices on (a dead sensor is not an empty room)", "WARN")
                 continue
-            for d in devices:
-                await asyncio.to_thread(_hk_power, d, False)
+            ok = [await asyncio.to_thread(_hk_power, d, False) for d in devices]
             _zone_on[zone] = False
             log(f"RULE presence_devices: {zone} no presence {int(age/60)}m → OFF ({', '.join(devices)})")
-            _rule_history.append({"ts": datetime.now().isoformat(),
-                "rule": "presence_devices_off", "room": zone, "action": f"off: {', '.join(devices)}"})
+            _record("presence_devices_off", f"off: {', '.join(devices)}", room=zone,
+                    writes=len(ok), confirmed=ok.count(True), failed=ok.count(False))
 
 
 # ── Rule: Climate Intelligence (#141) ────────────────────────────────────────
@@ -407,11 +543,7 @@ async def rule_climate_alerts():
                     f"(feels like {weather['feels_like_f'] or temp}°F). "
                     f"Humidity: {weather['humidity']}%"
                 )
-                _rule_history.append({
-                    "ts": datetime.now().isoformat(),
-                    "rule": "climate_outdoor_high",
-                    "action": f"alert: {temp}°F",
-                })
+                _record("climate_outdoor_high", f"alert: {temp}°F")
 
     for row in indoor:
         room = row["room"]
@@ -422,12 +554,7 @@ async def rule_climate_alerts():
             key = f"climate:indoor:{room}:high"
             if not action_cooldown(key, 3600):
                 log(f"RULE climate: {room} too hot ({temp}°F)")
-                _rule_history.append({
-                    "ts": datetime.now().isoformat(),
-                    "rule": "climate_indoor_high",
-                    "room": room,
-                    "action": f"alert: {temp}°F",
-                })
+                _record("climate_indoor_high", f"alert: {temp}°F", room=room)
 
 
 # ── Rule: Energy Anomaly Detection (#140) ────────────────────────────────────
@@ -455,12 +582,7 @@ async def rule_energy_anomalies():
         key = f"energy:high:{a['device_name']}"
         if not action_cooldown(key, 3600):
             log(f"RULE energy: {a['device_name']} drawing {a['watts']}W")
-            _rule_history.append({
-                "ts": datetime.now().isoformat(),
-                "rule": "energy_anomaly",
-                "device": a["device_name"],
-                "action": f"alert: {a['watts']}W",
-            })
+            _record("energy_anomaly", f"alert: {a['watts']}W", device=a["device_name"])
 
 
 # ── Rule: Guest Mode (#143) ──────────────────────────────────────────────────
@@ -514,11 +636,7 @@ async def rule_guest_detection():
         if not action_cooldown("guest:detected", 3600):
             names = ", ".join(d["name"] for d in unknown[:5])
             log(f"RULE guest_mode: {len(unknown)} unknown devices detected: {names}")
-            _rule_history.append({
-                "ts": datetime.now().isoformat(),
-                "rule": "guest_detected",
-                "action": f"{len(unknown)} unknown: {names}",
-            })
+            _record("guest_detected", f"{len(unknown)} unknown: {names}")
     elif not unknown and _guest_state["active"]:
         _guest_state["active"] = False
         _guest_state["since"] = None
@@ -586,11 +704,7 @@ async def rule_predictive_scenes():
     if expected_room == "bedroom" and 22 <= hour <= 23:
         if not action_cooldown("predictive:goodnight", 86400):
             log(f"PREDICTIVE: Jordan typically in bedroom at {hour}:00 — suggesting goodnight scene")
-            _rule_history.append({
-                "ts": now.isoformat(),
-                "rule": "predictive_goodnight",
-                "action": "suggest goodnight scene (pattern-based)",
-            })
+            _record("predictive_goodnight", "suggest goodnight scene (pattern-based)")
 
 
 # ── Main Evaluation Loop ─────────────────────────────────────────────────────
@@ -678,6 +792,8 @@ async def handle_rules(request):
     """GET /rules — list all rules and their last fire time."""
     rules = {
         "presence_lights": "Turn on room lights when Jordan enters (after dark)",
+        "presence_devices": "Zone devices ON with presence, OFF 15 min after; every write read back",
+        "presence_devices_shadow": "Fused empty-zone rule for the patio TV outlet: logged, never actuated",
         "climate_alerts": "Alert on extreme indoor/outdoor temps",
         "energy_anomalies": "Detect high power draw from Eve strips",
         "guest_detection": "Spot unknown WiFi devices (possible guests)",

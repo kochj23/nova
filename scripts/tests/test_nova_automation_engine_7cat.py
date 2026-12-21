@@ -32,6 +32,7 @@ def _load():
         spec.loader.exec_module(mod)
     mod.LOG_FILE = TMP / "automation.log"
     mod._report_block = MagicMock()          # never write restraint_ledger / post Slack
+    mod._shadow_signals = MagicMock(return_value={"power": None, "watts": None, "tv": None})   # shadow reads nothing
     return mod
 
 
@@ -94,7 +95,7 @@ class TestSecurity(_Base):
 
     def test_device_name_cannot_inject_query_params(self):
         self.ae._hk_power("Lamp&on=true", False)
-        req = self.urlopen.call_args[0][0]
+        req = self.urlopen.call_args_list[0][0][0]   # the write; later calls are the read-back
         url = req.full_url                       # NovaHomeKit 51e7a91: a POST Request with the Bearer token
         self.assertEqual(req.get_method(), "POST")
         self.assertTrue(req.get_header("Authorization", "").startswith("Bearer ") or
@@ -209,7 +210,7 @@ class TestIntegration(_Base):
 
     def test_live_sensor_vacancy_powers_off_through_guard_and_http(self):
         self._zone_run(3600, time.time() - 60)
-        url = self.urlopen.call_args[0][0].full_url
+        url = self.urlopen.call_args_list[0][0][0].full_url   # the write; later calls are the read-back
         self.assertIn("name=Bug%20Zapper", url)
         self.assertIn("on=false", url)
         self.assertFalse(self.ae._zone_on["patio"])

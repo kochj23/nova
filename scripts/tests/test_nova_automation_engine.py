@@ -37,6 +37,30 @@ ae.hue_set_light = AsyncMock(return_value=True)
 ae._hk_power = MagicMock(return_value=True)
 ae.run_scene = AsyncMock(return_value=True)
 ae.get_pool = AsyncMock(side_effect=OSError("offline: pool stubbed"))
+NO_SIGNALS = {"power": None, "watts": None, "tv": None}
+ae._shadow_signals = MagicMock(return_value=dict(NO_SIGNALS))   # no bridge / Home Assistant read from any test
+
+POWER, WATTS = ae.HK_POWER_UUID, ae.EVE_WATTS_UUID
+
+
+def _strip(tv_on=True, zapper_on=False, watts=159.8):
+    """A power strip as the bridge reports it: two named outlets + one strip-wide Eve watts value."""
+    def outlet(name, on):
+        return {"name": name, "characteristics": [{"type": "Power State", "uuid": POWER, "value": on},
+                                                  {"type": "Outlet In Use", "uuid": "x", "value": True}]}
+    return [{"name": "Strip A", "services": [outlet("TV Outlet", tv_on), outlet("Zapper", zapper_on),
+            {"name": "Strip A", "characteristics": [{"type": "Custom", "uuid": WATTS, "value": watts}]}]},
+            {"name": "Lamp", "services": [{"name": "Lamp", "characteristics": [{"uuid": POWER, "value": 1}]}]}]
+
+
+def _fresh_power(readback):
+    """A fresh engine whose POST succeeds and whose read-back yields `readback` (list of dicts / errors)."""
+    fresh = _load()
+    fresh.LOG_FILE = TMP / "verify.log"
+    fresh.LOG_FILE.write_text("")
+    fresh._actuation_ok = MagicMock(return_value=True)
+    fresh._hk_read = MagicMock(side_effect=readback)
+    return fresh
 
 
 class _Conn:
@@ -65,6 +89,8 @@ class _Pool:
 def _reset():
     ae._last_actions.clear(); ae._rule_history.clear(); ae._zone_on.clear(); ae._patterns.clear()
     ae._guest_state.update({"active": False, "unknown_devices": [], "since": None})
+    ae._shadow_last.clear()
+    ae._shadow_signals.reset_mock(); ae._shadow_signals.return_value = dict(NO_SIGNALS)
     ae.hue_set_light.reset_mock(); ae._hk_power.reset_mock()
 
 
@@ -136,6 +162,39 @@ class TestRetry(unittest.TestCase):
 
 
 class TestUnit(unittest.TestCase):
+    def test_hk_read_matches_outlet_and_reports_strip_watts(self):
+        import nova_homekit_client as hkc
+        with patch.object(hkc, "get_json", return_value=_strip()) as gj:
+            self.assertEqual(ae._hk_read("tv outlet"), {"power": True, "watts": 159.8})
+            self.assertEqual(ae._hk_read("Zapper"), {"power": False, "watts": 159.8})
+            self.assertEqual(ae._hk_read("Strip A"), {"power": None, "watts": 159.8})   # outlets disagree
+            self.assertEqual(ae._hk_read("Lamp"), {"power": True, "watts": None})       # 1 -> True, no watts
+            self.assertEqual(ae._hk_read("No Such"), {"power": None, "watts": None})
+        self.assertEqual(gj.call_args[0][0], "/api/accessories")
+
+    def test_fused_verdict_needs_every_signal_to_agree(self):
+        gone = ae.PRESENCE_OFF_DELAY_S + 60
+        idle = {"power": True, "watts": 4.0, "tv": "idle"}
+        self.assertEqual(ae.fused_verdict(10, True, idle)[0], "ON")
+        self.assertEqual(ae.fused_verdict(ae.PRESENCE_FRESH_S + 1, True, idle)[0], "HOLD")
+        self.assertEqual(ae.fused_verdict(gone, True, idle)[0], "OFF")
+        self.assertEqual(ae.fused_verdict(gone, False, idle), ("HOLD", "presence source silent"))
+        self.assertEqual(ae.fused_verdict(gone, True, {**idle, "tv": "playing"}), ("HOLD", "Apple TV playing"))
+        self.assertEqual(ae.fused_verdict(gone, True, {**idle, "watts": 160.0})[1], "strip still drawing power")
+        # a signal that could not be read is never evidence of an empty zone
+        self.assertEqual(ae.fused_verdict(gone, True, {**idle, "tv": None})[0], "HOLD")
+        self.assertEqual(ae.fused_verdict(gone, True, {**idle, "watts": None})[0], "HOLD")
+
+    def test_record_keeps_history_and_writes_a_durable_line(self):
+        _reset()
+        ae.LOG_FILE.write_text("")
+        ae._record("presence_devices_off", "off: Zapper", room="patio", writes=1, confirmed=0, failed=1)
+        self.assertEqual(ae._rule_history[-1]["failed"], 1)
+        line = [l for l in ae.LOG_FILE.read_text().splitlines() if "] FIRED " in l][0]
+        rec = json.loads(line.split("] FIRED ", 1)[1])
+        self.assertEqual((rec["rule"], rec["room"], rec["writes"], rec["confirmed"]),
+                         ("presence_devices_off", "patio", 1, 0))
+
     def test_action_cooldown(self):
         _reset()
         self.assertFalse(ae.action_cooldown("x", 600))
@@ -180,6 +239,89 @@ class TestIntegration(unittest.TestCase):
 
 
 class TestFunctional(unittest.TestCase):
+    def test_power_write_is_read_back_and_confirmed(self):
+        import urllib.request
+        fresh = _fresh_power([{"power": False, "watts": None}, {"power": True, "watts": None}])
+        with patch.object(urllib.request, "urlopen"), patch.object(fresh.time, "sleep"):
+            self.assertTrue(fresh._hk_power("Zapper", True))
+        self.assertEqual(fresh._hk_read.call_count, 2)            # stopped re-reading once it matched
+        lines = [l for l in fresh.LOG_FILE.read_text().splitlines() if "VERIFY" in l]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("commanded ON → confirmed", lines[0])
+
+    def test_power_write_that_did_not_take_is_logged_not_confirmed(self):
+        import urllib.request
+        fresh = _fresh_power([{"power": True, "watts": None}, OSError("bridge down"), {"power": True, "watts": None}])
+        with patch.object(urllib.request, "urlopen"), patch.object(fresh.time, "sleep"):
+            self.assertFalse(fresh._hk_power("Zapper", False))    # 200 from the bridge, device still ON
+        self.assertEqual(fresh._hk_read.call_count, fresh.VERIFY_READS)
+        lines = [l for l in fresh.LOG_FILE.read_text().splitlines() if "VERIFY" in l]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("[WARN]", lines[0])
+        self.assertIn("commanded OFF → NOT confirmed (bridge reports ON)", lines[0])
+
+    def test_rule_firing_records_confirmed_and_failed_writes(self):
+        _reset()
+        ae._zone_on["patio"] = True
+        ae._hk_power.return_value = False                          # every write unconfirmed
+        stale = {"ep": time.time() - ae.PRESENCE_OFF_DELAY_S - 60}
+        try:
+            with patch.object(ae, "get_pool", AsyncMock(return_value=_Pool(_Conn(fetchrow=stale, fetchval=time.time())))):
+                asyncio.run(ae.rule_presence_devices())
+        finally:
+            ae._hk_power.return_value = True
+        rec = [r for r in ae._rule_history if r["rule"] == "presence_devices_off"][-1]
+        n = len(ae.PRESENCE_DEVICE_ZONES["patio"]["devices"])
+        self.assertEqual((rec["writes"], rec["confirmed"], rec["failed"]), (n, 0, n))
+
+    def _shadow_run(self, age, signals):
+        _reset()
+        ae.LOG_FILE.write_text("")
+        ae._shadow_signals.return_value = signals
+        ae._zone_on["office"] = ae._zone_on["patio"] = False       # live zones idle: nothing to switch
+        row = {"ep": time.time() - age}
+        with patch.object(ae, "get_pool", AsyncMock(return_value=_Pool(_Conn(fetchrow=row, fetchval=time.time())))):
+            asyncio.run(ae.rule_presence_devices())
+        return [l for l in ae.LOG_FILE.read_text().splitlines() if "SHADOW would" in l]
+
+    def test_shadow_outlet_is_logged_and_never_switched(self):
+        tv = ae.PRESENCE_DEVICE_ZONES["patio"]["shadow"]["device"]
+        self.assertNotIn(tv, [d for z in ae.PRESENCE_DEVICE_ZONES.values() for d in z["devices"]])
+        lines = self._shadow_run(3600, {"power": True, "watts": 6.0, "tv": "idle"})
+        self.assertEqual(len(lines), 1)
+        self.assertIn(f"SHADOW would turn OFF '{tv}' (patio)", lines[0])
+        self.assertIn("strip_watts=6.0", lines[0])
+        self.assertIn("apple_tv=idle", lines[0])
+        self.assertIn("not actuated", lines[0])
+        self.assertNotIn(tv, [c.args[0] for c in ae._hk_power.call_args_list])
+        rec = ae._rule_history[-1]
+        self.assertEqual((rec["rule"], rec["action"]), ("presence_devices_shadow", f"would turn OFF: {tv}"))
+        self.assertNotIn("writes", rec)                            # a shadow firing writes nothing
+
+    def test_shadow_holds_where_the_mmwave_only_rule_would_cut_power(self):
+        lines = self._shadow_run(3600, {"power": True, "watts": 160.0, "tv": "playing"})
+        self.assertIn("SHADOW would HOLD ON", lines[0])
+        self.assertIn("Apple TV playing", lines[0])
+        self.assertIn("mmwave_only_rule=OFF", lines[0])
+        ae._hk_power.assert_not_called()
+
+    def test_shadow_logs_a_change_once_and_survives_a_failed_read(self):
+        sig = {"power": False, "watts": 0.0, "tv": "unavailable"}
+        self.assertIn("SHADOW would turn ON", self._shadow_run(5, sig)[0])
+        ae._zone_on.clear(); ae._last_actions.clear(); ae._zone_on.update(patio=True, office=True)
+        ae.LOG_FILE.write_text("")
+        with patch.object(ae, "get_pool", AsyncMock(return_value=_Pool(_Conn(fetchrow={"ep": time.time() - 5})))):
+            asyncio.run(ae.rule_presence_devices())                # same verdict again -> no second line
+            ae._last_actions.clear()
+            ae._shadow_signals.side_effect = RuntimeError("boom")
+            try:
+                asyncio.run(ae.rule_presence_devices())            # a broken shadow never breaks the live rule
+            finally:
+                ae._shadow_signals.side_effect = None
+        log_text = ae.LOG_FILE.read_text()
+        self.assertNotIn("SHADOW would", log_text)
+        self.assertIn("SHADOW eval failed for patio: boom", log_text)
+
     def test_presence_lights_golden_path(self):
         _reset()
         import urllib.request
@@ -212,7 +354,8 @@ class TestFunctional(unittest.TestCase):
         with patch.object(ae, "get_pool", AsyncMock(return_value=_Pool(_Conn(fetchrow=stale, fetchval=time.time())))):
             asyncio.run(ae.rule_presence_devices())
         self.assertFalse(ae._zone_on["patio"])
-        self.assertEqual([c.args[1] for c in ae._hk_power.call_args_list].count(False), 2)
+        self.assertEqual([c.args[1] for c in ae._hk_power.call_args_list].count(False),
+                         len(ae.PRESENCE_DEVICE_ZONES["patio"]["devices"]))
 
     def test_presence_devices_hold_when_sensor_dead(self):
         # P8 dead-man: a silent presence source is not an empty room — never power OFF on it
