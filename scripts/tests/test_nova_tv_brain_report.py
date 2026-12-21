@@ -70,6 +70,12 @@ class TestSecurity(unittest.TestCase):
         for key in ("shows", "verdicts", "pursuits"):                # and the LAN panels filter in SQL too
             self.assertIn("!~*", tv.QUERIES[key][2], key)
 
+    def test_lan_verdict_panel_also_drops_verdicts_that_quote_speech(self):
+        self.assertIn(tv._QUOTE_PG, tv.QUERIES["verdicts"][2])
+        rx = re.compile(tv._QUOTE_PG)                                # same syntax in Python and PostgreSQL
+        self.assertTrue(rx.search(RAW["verdicts"][1]["Verdict"]))
+        self.assertFalse(rx.search('A "cozy little" bar comedy.'))
+
     def test_unlisted_kinds_are_counted_but_never_named(self):
         self.assertNotIn("Home Movies", json.dumps(tv.curate(RAW)))
 

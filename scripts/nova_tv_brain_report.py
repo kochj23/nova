@@ -61,6 +61,7 @@ _ADDRESS_RE = re.compile(r"\b\d{2,5}\s+(?:[NSEW]\.?\s+)?[A-Z][a-z]+(?:\s[A-Z][a-
                          r"(?:St|Street|Ave|Avenue|Blvd|Boulevard|Dr|Drive|Rd|Road|Ln|Lane|Way|Ct|Court|Pl|Place)\b")
 _EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 QUOTE_WORDS = 6     # a quoted span this long that is not one of the week's titles reads as dialogue
+_QUOTE_PG = '["“]([^"“” ]+ +){%d}[^"“”]*["”]' % (QUOTE_WORDS - 1)    # the same rule for the panel SQL
 
 
 def _kind_case() -> str:
@@ -74,7 +75,7 @@ _WATCHED = (f"(SELECT {_kind_case()} AS kind, show, words, source_vector FROM me
             f"WHERE status = 'ingested' AND processed_at > {WEEK}) w")
 _DOMAINS = ", ".join(f"'{d}'" for d in TV_DOMAINS)
 _TASTE = (f"FROM taste WHERE retired_at IS NULL AND domain IN ({_DOMAINS}) AND last_reinforced > {WEEK} "
-          f"AND subject !~* '{_NSFW_PG}' AND verdict !~* '{_NSFW_PG}'")
+          f"AND subject !~* '{_NSFW_PG}' AND verdict !~* '{_NSFW_PG}' AND verdict !~ '{_QUOTE_PG}'")
 
 # key -> (panel type, panel title, SQL). Constant SQL: no values are interpolated at run time.
 QUERIES = {
