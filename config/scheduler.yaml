@@ -1437,6 +1437,18 @@ tasks:
     schedule: cron 5 8 * * *
     timeout: 900
     overlap: skip
+  automation_digest:               # weekly Sun 18:10: per-rule firings + writes confirmed / failed, from the engine's FIRED log lines (local to .6)
+    script: nova_automation_digest.py
+    schedule: cron 10 18 * * 0
+    timeout: 120
+    overlap: skip
+  tv_brain_weekly:                 # weekly Sun 18:30 — "what TV did to Nova's brain" column, gated and HELD in nova-drafts/tv-brain (never published); Slack line says where
+    script: nova_tv_brain_report.py
+    args: ["--draft", "--notify"]
+    schedule: cron 30 18 * * 0
+    timeout: 900
+    overlap: skip
+    group: llm
   bedroom_quiet_on:                # daily 21:30 — master-bedroom quiet window ON (Jordan 2026-10-22: "I don't want to hear the fans cycling on and off all night"). Measured cause: macOS relaunched com.apple.mediaanalysisd.photos.full 11x overnight on a ~67 min cycle on .77/nova-core10, re-analysing a 251 GB Photos library at 74-95 % CPU (stale embedding version 1 vs 5). Two levers: Low Power Mode on .77 (the only bedroom box that supports it; .252 answers "not supported on AC Power") + media_reingest/exclude_nodes for the bedroom whisper minions. THROTTLES, never stops: ollama still answers, every other task still runs.
     script: nova_bedroom_quiet.py
     args: ["on"]
