@@ -6,8 +6,22 @@ For each person: pull their fishbowl memories (their channels + anything that me
 them), have Nova write/refresh a dossier (who they are, allies/beefs, recent drama),
 store the current version in nova_ops.fishbowl_people, save a recallable copy into the
 fishbowl vector, and post it to #nova-info. Run on a schedule so they stay current.
+
+2026-12-22 rebuild (Jordan: "you must have new information now"): a dossier used to be written from the 40 newest
+memories whose text contained the name anywhere ("Ali" matched "quality", "Curl" matched "Curly"), so it described
+last night's chat and nothing else, and one person could hold three rows. Now:
+  * evidence() matches whole words across EVERY stream on file, reports mentions / streams / first and last date /
+    home channels, and samples excerpts from the whole timeline (newest first, then evenly spread back to the start);
+  * the model must first rule on the name: PERSON, NOT_A_PERSON (a brand, a celebrity, a first name several people
+    share) or ALIAS_OF another roster name. The row's kind records the ruling ('ignored', 'alias'), so junk and
+    duplicates leave the roster and stay out. An alias row is a tombstone: its name is searched as part of the person
+    it points to. To undo a ruling, set the row's kind back to 'guest';
+  * a name seen fewer than MIN_MENTIONS times or in fewer than MIN_STREAMS streams gets no dossier;
+  * a dossier is rewritten only when streams newer than it mention the person (--all rewrites everything).
 """
+import argparse
 import re
+from concurrent.futures import ThreadPoolExecutor
 import sys
 from pathlib import Path
 
@@ -37,6 +51,9 @@ PEOPLE = [
      "channels": ["@TheFranchiseClub", "@theFranchiseClubs"]},
     {"name": "TP Gentleman", "aliases": ["tp gentleman", "tpgentleman", "tp gent"],
      "channels": ["r/TheTpGentleman"]},
+    # Curly hosts the Franchise Club streams (Jordan's ground truth names him in that crew; chat addresses the
+    # streams to him). A host seldom says his own name, so without this entry he reads as a guest.
+    {"name": "Curly", "aliases": ["curly", "uncle curly"], "channels": ["@TheFranchiseClub (host)"]},
     {"name": "Watch Hangout", "aliases": ["watch hangout", "watchhangout"],
      "channels": ["@WatchHangout"]},
     {"name": "Mookie", "aliases": ["mookie", "mookieverse", "the mookieverse"],
@@ -128,6 +145,15 @@ def slack(m):
         log(f"slack: {e}")
 
 
+SIGNATURES = [
+    ("Watch Nicholas", "watch nicholas, nicholas", "@WatchNicholasLivestream1, @watchnicholasstreams",
+     "Very distinctive voice/cadence; repeats catchphrases constantly, esp. \"It's Hard\"."),
+    ("Curly", "curly, uncle curly", "@TheFranchiseClub (host)",
+     "Host voice of The Franchise Club streams: reads super chats aloud (\"Super chat reads...\"), starts sentences "
+     "with \"Listen,\" and \"You know what?\", shrugs with \"What can I do?\"."),
+]
+
+
 def ensure_people(cur):
     cur.execute("CREATE TABLE IF NOT EXISTS fishbowl_people ("
                 "name text PRIMARY KEY, aliases text, channels text, summary text, "
@@ -138,18 +164,64 @@ def ensure_people(cur):
     cur.execute("CREATE TABLE IF NOT EXISTS fishbowl_scanned ("
                 "video_id text PRIMARY KEY, scanned_at timestamptz DEFAULT now())")
     # seed known speech signatures (text-based speaker ID — no voice diarization needed)
-    cur.execute("INSERT INTO fishbowl_people (name,aliases,channels,kind,signature) VALUES "
-                "(%s,%s,%s,'cast',%s) ON CONFLICT (name) DO UPDATE SET signature=EXCLUDED.signature",
-                ("Watch Nicholas", "watch nicholas, nicholas",
-                 "@WatchNicholasLivestream1, @watchnicholasstreams",
-                 "Very distinctive voice/cadence; repeats catchphrases constantly, esp. \"It's Hard\"."))
+    for row in SIGNATURES:
+        cur.execute("INSERT INTO fishbowl_people (name,aliases,channels,kind,signature) VALUES "
+                    "(%s,%s,%s,'cast',%s) ON CONFLICT (name) DO UPDATE SET signature=EXCLUDED.signature, kind='cast'", row)
 
 
-def gather(memcur, aliases):
-    conds = " OR ".join(["text ILIKE %s"] * len(aliases))
-    memcur.execute(f"SELECT text FROM memories WHERE source='fishbowl' AND ({conds}) "
-                   f"ORDER BY created_at DESC LIMIT 40", [f"%{a}%" for a in aliases])
-    return [r[0] for r in memcur.fetchall()]
+MIN_MENTIONS, MIN_STREAMS = 15, 3     # below either, there is not enough on file to describe anyone
+RECENT, SPREAD, WINDOW = 40, 50, 380  # excerpts: newest N + N spread over the older ones; chars kept each side of the name
+STREAMS = "source='fishbowl' AND metadata->>'type'='fishbowl_stream' AND superseded_by IS NULL"
+
+
+def alias_pattern(aliases):
+    """One case-insensitive whole-word pattern for all of a person's names. The same text works in PostgreSQL and
+    in Python once \\m/\\M are swapped for \\b, so SQL finds the rows and Python cuts the excerpt."""
+    parts = []
+    for a in sorted({a.strip() for a in aliases if a and a.strip()}, key=len, reverse=True):
+        body = re.sub(r"[^\w\s]", lambda m: "\\" + m.group(0), a)            # escape punctuation only
+        body = re.sub(r"\s+", r"\\s+", body)
+        parts.append((r"\m" if a[0].isalnum() else "") + body + (r"\M" if a[-1].isalnum() else ""))
+    return "(" + "|".join(parts) + ")"
+
+
+def excerpt(text, pattern):
+    """The part of a transcript/chat chunk around the first mention, on one line."""
+    m = re.search(pattern.replace(r"\m", r"\b").replace(r"\M", r"\b"), text, re.I)
+    at = m.start() if m else 0
+    cut = text[max(0, at - WINDOW):at + WINDOW]
+    return ("…" if at > WINDOW else "") + re.sub(r"\s+", " ", cut).strip() + "…"
+
+
+def evidence(memcur, aliases):
+    """Everything on file about one person: counts across all streams, plus excerpts sampled from the whole timeline.
+    Returns None when the name never appears."""
+    pat = alias_pattern(aliases)
+    memcur.execute(f"SELECT count(*), count(DISTINCT metadata->>'video_id'), min(created_at), max(created_at) "
+                   f"FROM memories WHERE {STREAMS} AND text ~* %s", (pat,))
+    n, streams, first, last = memcur.fetchone() or (0, 0, None, None)
+    if not n:
+        return None
+    memcur.execute(f"SELECT metadata->>'channel', count(DISTINCT metadata->>'video_id') FROM memories "
+                   f"WHERE {STREAMS} AND text ~* %s GROUP BY 1 ORDER BY 2 DESC LIMIT 6", (pat,))
+    channels = [(c or "unknown", k) for c, k in memcur.fetchall()]
+    memcur.execute(f"WITH m AS (SELECT text, created_at, metadata->>'channel' ch, metadata->>'part' part, "
+                   f"row_number() OVER (ORDER BY created_at DESC) rn, count(*) OVER () n "
+                   f"FROM memories WHERE {STREAMS} AND text ~* %s) "
+                   f"SELECT created_at, ch, part, text FROM m "
+                   f"WHERE rn <= %s OR (rn - %s) %% GREATEST((n - %s) / %s, 1) = 0 "
+                   f"ORDER BY created_at DESC LIMIT %s", (pat, RECENT, RECENT, RECENT, SPREAD, RECENT + SPREAD))
+    rows = [f"[{d:%Y-%m-%d} · {ch or 'unknown'} · {part or 'transcript'}] {excerpt(t, pat)}"
+            for d, ch, part, t in memcur.fetchall()]
+    return {"mentions": n, "streams": streams, "first": first, "last": last, "channels": channels, "excerpts": rows}
+
+
+JUNK_NAME = re.compile(r"transcript|identified|excerpt|labell?ed|mentions|referenced|\bwait\b|[\"“”:;!?]|\.\.\.|—", re.I)
+
+
+def plausible_name(n):
+    """A guest name the extractor may add: up to four words, no sentence fragments ("None identified in this excerpt.")."""
+    return 1 < len(n) <= 40 and len(n.split()) <= 4 and not JUNK_NAME.search(n)
 
 
 def extract_names(blob, channel):
@@ -163,7 +235,7 @@ def extract_names(blob, channel):
     raw = nj.call_openrouter(system, user, max_tokens=120, temperature=0.1)
     if not raw:
         return []
-    return [n.strip() for n in re.split(r"[,\n]", raw) if 1 < len(n.strip()) <= 40][:15]
+    return [n.strip() for n in re.split(r"[,\n]", raw) if plausible_name(n.strip())][:15]
 
 
 def discover_guests(memcur, opscur):
@@ -208,21 +280,79 @@ def remember_dossier(name, summary):
         log(f"remember dossier {name}: {e}")
 
 
-def summarize(name, channels, mems, signature=None):
-    context = "\n\n---\n\n".join(m[:1200] for m in mems[:25])
-    ctx = ("You are writing a concise DOSSIER on one person in the online watch-community "
-           "'fishbowl' drama scene, drawn from Nova's own memories (transcripts, live chat, "
-           "reddit). Cover: who they are, their channel(s), their allies and beefs with the "
-           "other fishbowl people, the most recent drama, AND their distinctive speaking "
-           "patterns / catchphrases — the verbal tics they repeat (this is how we tell "
-           "speakers apart without voice ID, so call out any signature phrases). Be factual "
-           "and observational. This community is toxic (slurs, attacks, threats over "
-           "superchats) — report it plainly as data, do not endorse or sanitize. 150-250 words.")
+def summarize(name, channels, ev, signature=None, roster=()):
+    """Ask for a ruling on the name and, if it is one person, a dossier built on all the evidence."""
+    home = ", ".join(f"{c} ({k})" for c, k in ev["channels"])
+    ctx = ("You are writing a DOSSIER on one name from the online watch-community 'fishbowl' drama scene, drawn from "
+           "Nova's own records of its live streams (speech transcripts and live chat). The excerpts below were sampled "
+           "from EVERY stream on file that mentions the name, newest first and then spread back to the oldest, each "
+           "tagged [date · channel · transcript|chat]. Transcripts are machine-made: no speaker labels, misheard words.\n\n"
+           "FIRST LINE of your reply, exactly one of:\n"
+           "PERSON\n"
+           "NOT_A_PERSON: <short reason>   (a brand, a model, a word, a celebrity or public figure who is only talked "
+           "about, or a first name the excerpts clearly use for several different people)\n"
+           "ALIAS_OF: <name copied exactly from the ROSTER>   (only when the excerpts show this is another spelling, "
+           "handle or nickname of that roster entry; if unsure, answer PERSON)\n\n"
+           "A channel's host seldom says their own name: when chat on one channel keeps greeting, thanking or "
+           "addressing the name, that person is probably hosting, and the unlabeled first-person speech in that "
+           "channel's transcripts is probably theirs.\n\n"
+           "After PERSON, go straight into the dossier (do not restate the ruling or address the reader about it), "
+           "220-340 words, plain paragraphs, covering: who they are and their role "
+           "(host, panelist, caller, chat regular) and which channels they live on; allies and beefs with other scene "
+           "people; how their story has moved over the months, with dates for the turning points; the most recent "
+           "drama; and their speaking patterns or catchphrases (how to tell them apart without voice ID). "
+           "Every claim must rest on the excerpts or the stats. Attribute accusations to whoever made them ('chat "
+           "claims', 'X said on air') and never state them as fact. Do not repeat slurs, sexual insults, health or "
+           "family details. Say plainly what the record does not show. This community is toxic: report it as "
+           "data, do not endorse or sanitize.")
     system = nova_voice.system_prompt(ctx + "\n\n" + KNOWN_FACTS)
     sigline = f"\nKnown speech signature: {signature}" if signature else ""
-    user = (f"PERSON: {name}\nChannels: {', '.join(channels)}{sigline}\n\n"
-            f"--- MEMORIES ---\n{context}\n\nWrite the dossier on {name}.")
-    return nj.call_openrouter(system, user, max_tokens=700, temperature=0.4)
+    stats = (f"STATS: {ev['mentions']} mentions in {ev['streams']} streams, first {ev['first']:%Y-%m-%d}, "
+             f"last {ev['last']:%Y-%m-%d}. Streams by channel: {home}.")
+    user = (f"NAME: {name}\nListed channels: {', '.join(channels)}{sigline}\n{stats}\n\n"
+            f"ROSTER (other names on file): {', '.join(r for r in roster if r != name)}\n\n"
+            f"--- EXCERPTS ---\n" + "\n\n".join(ev["excerpts"]) + f"\n\nRule on the name {name}, then write.")
+    return nj.call_openrouter(system, user, max_tokens=900, temperature=0.3)
+
+
+def parse_ruling(raw, roster=()):
+    """('person', None, dossier) | ('ignored', reason, '') | ('alias', roster_name, ''). An ALIAS_OF that names
+    nobody on the roster is not trusted: the reply is kept as a person's dossier if it has one."""
+    text = (raw or "").strip()
+    first, _, rest = text.partition("\n")
+    m = re.match(r"\s*\**(PERSON|NOT_A_PERSON|ALIAS_OF)\**\s*:?\s*(.*)", first)
+    if not m:
+        return "person", None, text
+    verdict, arg, rest = m.group(1), m.group(2).strip(" .*"), rest.strip()
+    if verdict == "NOT_A_PERSON":
+        return "ignored", arg or "not one person", ""
+    if verdict == "ALIAS_OF":
+        target = next((r for r in roster if r.lower() == arg.lower()), None)
+        if target:
+            return "alias", target, ""
+    return "person", None, rest
+
+
+ALIAS_ARROW = "→ "   # an alias row's channels column: "→ <the person it belongs to>"
+
+
+def build_roster(opscur):
+    """The cast (PEOPLE) plus every guest row, each with its own aliases and the alias tombstones that point at it.
+    Rows ruled 'ignored' or 'alias' are not on the roster."""
+    opscur.execute("SELECT name, channels FROM fishbowl_people WHERE kind='alias'")
+    extra = {}
+    for alias, target in opscur.fetchall():
+        extra.setdefault((target or "").removeprefix(ALIAS_ARROW).lower(), []).append(alias)
+    roster = {}
+    for p in PEOPLE:                                         # "TP Gentleman" is listed twice: merge the entries
+        r = roster.setdefault(p["name"].lower(), {"name": p["name"], "aliases": [], "channels": [], "kind": "cast"})
+        r["aliases"] += p["aliases"]; r["channels"] += p["channels"]
+    opscur.execute("SELECT name FROM fishbowl_people WHERE kind='guest'")
+    for (g,) in opscur.fetchall():
+        roster.setdefault(g.lower(), {"name": g, "aliases": [g], "channels": ["guest appearances"], "kind": "guest"})
+    for key, r in roster.items():
+        r["aliases"] = list(dict.fromkeys(r["aliases"] + [r["name"]] + extra.get(key, [])))
+    return list(roster.values())
 
 
 def _connect(dsn, attempts=3):
@@ -238,43 +368,79 @@ def _connect(dsn, attempts=3):
             time.sleep(5 * 2 ** attempt)
 
 
-def main():
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Refresh the Fishbowl dossiers in nova_ops.fishbowl_people.")
+    ap.add_argument("--all", action="store_true", help="rewrite every dossier, not only those with new streams")
+    ap.add_argument("--only", action="append", default=[], help="a roster name to refresh (repeatable)")
+    ap.add_argument("--workers", type=int, default=3, help="LLM calls in flight")
+    ap.add_argument("--no-discover", action="store_true", help="skip scanning new streams for guest names")
+    a = ap.parse_args([] if argv is None else argv)
     memc = _connect(MEM_DSN); memc.autocommit = True; memcur = memc.cursor()
     opsc = _connect(OPS_DSN); opsc.autocommit = True; opscur = opsc.cursor()
     ensure_people(opscur)
-    discover_guests(memcur, opscur)          # catch guests from who's speaking
-    roster = [dict(p) for p in PEOPLE]
-    opscur.execute("SELECT name FROM fishbowl_people WHERE kind='guest'")
-    for (gname,) in opscur.fetchall():
-        roster.append({"name": gname, "aliases": [gname], "channels": ["guest appearances"]})
-    done = 0
+    if not a.no_discover:
+        discover_guests(memcur, opscur)          # catch guests from who's speaking
+    roster = build_roster(opscur)
+    names = [p["name"] for p in roster]
+    only = {n.lower() for n in a.only}
+    todo, seen = [], 0
     for p in roster:
-        mems = gather(memcur, p["aliases"])
-        if not mems:
+        if only and p["name"].lower() not in only:
             continue
-        opscur.execute("SELECT signature FROM fishbowl_people WHERE name=%s", (p["name"],))
-        srow = opscur.fetchone()
-        summary = summarize(p["name"], p["channels"], mems, srow[0] if srow else None)
-        if not summary:
-            log(f"{p['name']}: LLM produced nothing"); continue
-        summary = summary.strip()
-        opscur.execute(
-            "INSERT INTO fishbowl_people (name,aliases,channels,summary,n_mem,updated_at) "
-            "VALUES (%s,%s,%s,%s,%s,now()) ON CONFLICT (name) DO UPDATE SET "
-            "summary=EXCLUDED.summary, n_mem=EXCLUDED.n_mem, channels=EXCLUDED.channels, updated_at=now()",
-            (p["name"], ", ".join(p["aliases"]), ", ".join(p["channels"]), summary, len(mems)))
-        # Dossiers are now WORKING DATA ONLY (fishbowl_people table), consumed by the single
-        # living opinions article (nova_fishbowl_daily). Per Jordan 2026-08-11: stop spamming
-        # each dossier into vector memory (poisoned the corpus + flooded the hourly scanner) and
-        # stop posting each one to Slack. One evergreen article, updated as the cast changes —
-        # not N individual dossiers. (remember_dossier + per-person slack removed here.)
-        log(f"{p['name']}: dossier refreshed in fishbowl_people ({len(mems)} mems)")
-        done += 1
-    if done == 0:
+        ev = evidence(memcur, p["aliases"])
+        if not ev:
+            continue
+        seen += 1
+        opscur.execute("SELECT signature, updated_at, summary FROM fishbowl_people WHERE name=%s", (p["name"],))
+        sig, updated, old = opscur.fetchone() or (None, None, None)
+        if ev["mentions"] < MIN_MENTIONS or ev["streams"] < MIN_STREAMS:
+            if old:                                  # a dossier written from a handful of lines is not kept
+                opscur.execute("UPDATE fishbowl_people SET summary=NULL, n_mem=%s WHERE name=%s",
+                               (ev["mentions"], p["name"]))
+            log(f"{p['name']}: {ev['mentions']} mentions in {ev['streams']} streams, too few for a dossier")
+            continue
+        if old and updated and ev["last"] <= updated and not (a.all or only):
+            continue                                 # nothing new has been said since the dossier was written
+        todo.append((p, ev, sig))
+    done = 0
+    with ThreadPoolExecutor(max(1, a.workers)) as pool:      # the LLM calls run side by side; PG stays on this thread
+        replies = pool.map(lambda t: summarize(t[0]["name"], t[0]["channels"], t[1], t[2], names), todo)
+        for (p, ev, _sig), raw in zip(todo, replies):
+            if not raw or not raw.strip():
+                log(f"{p['name']}: LLM produced nothing"); continue
+            ruling, arg, summary = parse_ruling(raw, [n for n in names if n != p["name"]])
+            if ruling == "person" and not summary:
+                log(f"{p['name']}: LLM produced nothing"); continue
+            if ruling != "person" and p["kind"] == "cast":   # the cast list is Jordan's: a ruling cannot remove it
+                log(f"{p['name']}: ruling {ruling} ({arg}) ignored for a cast member"); continue
+            if ruling == "ignored":
+                opscur.execute("UPDATE fishbowl_people SET kind='ignored', summary=%s, n_mem=%s, updated_at=now() "
+                               "WHERE name=%s", (arg, ev["mentions"], p["name"]))
+                log(f"{p['name']}: not a person ({arg})"); continue
+            if ruling == "alias":
+                opscur.execute("UPDATE fishbowl_people SET kind='alias', channels=%s, summary=NULL, n_mem=%s, "
+                               "updated_at=now() WHERE name=%s", (ALIAS_ARROW + arg, ev["mentions"], p["name"]))
+                log(f"{p['name']}: alias of {arg}"); continue
+            channels = p["channels"] if p["kind"] == "cast" else [c for c, _ in ev["channels"][:3]]
+            opscur.execute(
+                "INSERT INTO fishbowl_people (name,aliases,channels,summary,n_mem,kind,updated_at) "
+                "VALUES (%s,%s,%s,%s,%s,%s,now()) ON CONFLICT (name) DO UPDATE SET "
+                "summary=EXCLUDED.summary, n_mem=EXCLUDED.n_mem, channels=EXCLUDED.channels, "
+                "aliases=EXCLUDED.aliases, kind=EXCLUDED.kind, updated_at=now()",
+                (p["name"], ", ".join(p["aliases"]), ", ".join(channels), summary, ev["mentions"], p["kind"]))
+            # Dossiers are WORKING DATA ONLY (fishbowl_people table), consumed by the single
+            # living opinions article (nova_fishbowl_daily). Per Jordan 2026-08-11: stop spamming
+            # each dossier into vector memory (poisoned the corpus + flooded the hourly scanner) and
+            # stop posting each one to Slack. One evergreen article, updated as the cast changes —
+            # not N individual dossiers. (remember_dossier + per-person slack removed here.)
+            log(f"{p['name']}: dossier refreshed in fishbowl_people ({ev['mentions']} mentions, {ev['streams']} streams)")
+            done += 1
+    if seen == 0:
         slack(":hourglass: *Fishbowl dossiers* — no per-person memories yet; "
               "crawls are still filling. Will refresh as content lands.")
+    log(f"done: {done} dossiers written, {len(todo) - done} other rulings or failures, {len(roster)} on the roster")
     memc.close(); opsc.close()
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

@@ -37,6 +37,12 @@ def _load():
 fs = _load()
 
 
+def _ev(n=40, streams=6, excerpts=("[2026-12-01 · c · chat] mem",)):
+    import datetime as dt
+    return {"mentions": n, "streams": streams, "first": dt.datetime(2026, 7, 1), "last": dt.datetime(2026, 12, 1),
+            "channels": [("The Franchise Club", 4), ("ARCHIELUXURY", 2)], "excerpts": list(excerpts)}
+
+
 class _Quiet(unittest.TestCase):
     def setUp(self):
         r = redirect_stdout(io.StringIO()); r.__enter__(); self.addCleanup(r.__exit__, None, None, None)
@@ -46,23 +52,29 @@ class _Quiet(unittest.TestCase):
 class TestSecurity(_Quiet):
     def test_dossier_prompt_carries_ground_truth(self):
         fs.nj.call_openrouter.reset_mock()
-        fs.summarize("Anthony Farrer", ["@Thetimepiecegentleman"], ["mem"])
+        fs.summarize("Anthony Farrer", ["@Thetimepiecegentleman"], _ev())
         system = fs.nj.call_openrouter.call_args.args[0]
         self.assertIn("ARCHIVE footage", system)
         self.assertIn("never describe him as currently dealing", system)
 
     def test_memory_context_bounded(self):
         fs.nj.call_openrouter.reset_mock()
-        fs.summarize("X", ["c"], ["m" * 5000] * 100)
+        long_chunk = "m " * 4000 + "X" + " m" * 4000
+        cur = MagicMock(); cur.fetchone.return_value = (9000, 300, _ev()["first"], _ev()["last"])
+        cur.fetchall.side_effect = [[("c", 300)], [(_ev()["last"], "c", "chat", long_chunk)] * (fs.RECENT + fs.SPREAD)]
+        fs.summarize("X", ["c"], fs.evidence(cur, ["X"]))
         user = fs.nj.call_openrouter.call_args.args[1]
-        self.assertLess(len(user), 25 * 1200 + 2000)
+        self.assertLess(len(user), (fs.RECENT + fs.SPREAD) * (2 * fs.WINDOW + 60) + 2000)
+        self.assertEqual(cur.execute.call_args.args[1][-1], fs.RECENT + fs.SPREAD)      # the sample itself is capped in SQL
 
     def test_alias_search_binds_values_not_sql(self):
         cur = MagicMock(); cur.fetchall.return_value = []
-        fs.gather(cur, ["x' OR 1=1 --", "y"])
+        cur.fetchone.return_value = (0, 0, None, None)
+        fs.evidence(cur, ["x' OR 1=1 --", "y"])
         sql, params = cur.execute.call_args.args
         self.assertNotIn("1=1", sql)
-        self.assertEqual(params, ["%x' OR 1=1 --%", "%y%"])
+        self.assertEqual(len(params), 1)
+        self.assertIn("OR", params[0])            # the alias is in the bound value, regex-escaped
 
 
 class TestPerformance(_Quiet):
@@ -95,12 +107,12 @@ class TestRetry(_Quiet):
         conn = MagicMock(); conn.cursor.return_value = cur
         out = io.StringIO()
         with patch.object(fs, "_connect", return_value=conn), patch.object(fs, "discover_guests"), \
-                patch.object(fs, "gather", return_value=["m"]), patch.object(fs, "summarize", return_value=""), \
+                patch.object(fs, "evidence", return_value=_ev()), patch.object(fs, "summarize", return_value=""), \
                 patch.object(fs, "PEOPLE", [{"name": "P", "aliases": ["P"], "channels": ["c"]}]), \
                 patch.object(fs, "slack") as sl, redirect_stdout(out):
             fs.main()
         self.assertIn("P: LLM produced nothing", out.getvalue())
-        sl.assert_called_once()   # nothing refreshed -> the 'still filling' notice
+        sl.assert_not_called()    # the person is on file, so no 'still filling' notice
 
 
 class TestUnit(_Quiet):
@@ -125,16 +137,16 @@ class TestIntegration(_Quiet):
 
 class TestFunctional(_Quiet):
     def test_golden_refreshes_dossier_row(self):
-        cur = MagicMock(); cur.fetchall.return_value = []; cur.fetchone.return_value = ("sig",)
+        cur = MagicMock(); cur.fetchall.return_value = []; cur.fetchone.return_value = ("sig", None, None)
         conn = MagicMock(); conn.cursor.return_value = cur
         with patch.object(fs, "_connect", return_value=conn), patch.object(fs, "discover_guests"), \
-                patch.object(fs, "gather", return_value=["m1", "m2"]), patch.object(fs, "summarize", return_value=" D "), \
+                patch.object(fs, "evidence", return_value=_ev(n=77)), patch.object(fs, "summarize", return_value="PERSON\n D "), \
                 patch.object(fs, "PEOPLE", [{"name": "P", "aliases": ["P"], "channels": ["c"]}]), \
                 patch.object(fs, "slack") as sl:
             fs.main()
         ins = [c for c in cur.execute.call_args_list if c.args[0].startswith("INSERT INTO fishbowl_people (name,aliases,channels,summary")]
         self.assertEqual(ins[0].args[1][3], "D")
-        self.assertEqual(ins[0].args[1][4], 2)
+        self.assertEqual(ins[0].args[1][4], 77)
         sl.assert_not_called()
 
     def test_pg_down_raises(self):
