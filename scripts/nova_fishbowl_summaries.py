@@ -42,8 +42,11 @@ OPS_DSN = _nova_dsn.pg_dsn("nova_ops")
 PEOPLE = [
     {"name": "Watch Nicholas", "aliases": ["watch nicholas", "nicholas"],
      "channels": ["@WatchNicholasLivestream1", "@watchnicholasstreams"]},
-    {"name": "Archie Luxury", "aliases": ["archie luxury", "archieluxury", "archie", "ac3"],
-     "channels": ["@ARCHIELUXURY", "@ArchieLuxuryLivestream"]},
+    # Paul Pluta is Archie's own name and @PaulPlutaPrestige his third channel (its streams are titled "AC3 LIVE"),
+    # so he is one entry, not two.
+    {"name": "Archie Luxury", "aliases": ["archie luxury", "archieluxury", "archie", "ac3", "paul pluta", "paulpluta",
+                                          "pluta"],
+     "channels": ["@ARCHIELUXURY", "@ArchieLuxuryLivestream", "@PaulPlutaPrestige"]},
     {"name": "Marcelo", "aliases": ["marcelo"], "channels": ["@Marcelotime"]},
     {"name": "Oisin O'Malley", "aliases": ["oisin", "o'malley", "omalley"],
      "channels": ["@oisinomalley", "@oisinomalleylive"]},
@@ -76,8 +79,6 @@ PEOPLE = [
      "channels": ["@bearclooneywatches4186"]},
     {"name": "Horology Dungeon", "aliases": ["horology dungeon", "ac3dungeon", "the dungeon"],
      "channels": ["@AC3Dungeon"]},
-    {"name": "Paul Pluta", "aliases": ["paul pluta", "paulpluta", "pluta", "prestige"],
-     "channels": ["@PaulPlutaPrestige"]},
     {"name": "Morty's Diner", "aliases": ["morty's diner", "mortys diner", "morty"],
      "channels": ["@MortysDiner"]},
     {"name": "Watch Trapper", "aliases": ["watch trapper", "watchtrapper"],
@@ -280,7 +281,7 @@ def remember_dossier(name, summary):
         log(f"remember dossier {name}: {e}")
 
 
-def summarize(name, channels, ev, signature=None, roster=()):
+def summarize(name, channels, ev, signature=None, roster=(), cast=False):
     """Ask for a ruling on the name and, if it is one person, a dossier built on all the evidence."""
     home = ", ".join(f"{c} ({k})" for c, k in ev["channels"])
     ctx = ("You are writing a DOSSIER on one name from the online watch-community 'fishbowl' drama scene, drawn from "
@@ -305,6 +306,9 @@ def summarize(name, channels, ev, signature=None, roster=()):
            "claims', 'X said on air') and never state them as fact. Do not repeat slurs, sexual insults, health or "
            "family details. Say plainly what the record does not show. This community is toxic: report it as "
            "data, do not endorse or sanitize.")
+    if cast:                                         # the cast list is curated: a channel or crew gets a dossier too
+        ctx += ("\n\nThis name is on the curated cast list. It may be a person, a channel or a crew. Answer PERSON and "
+                "write the dossier about whoever or whatever it is: for a channel, say who runs it and who appears on it.")
     system = nova_voice.system_prompt(ctx + "\n\n" + KNOWN_FACTS)
     sigline = f"\nKnown speech signature: {signature}" if signature else ""
     stats = (f"STATS: {ev['mentions']} mentions in {ev['streams']} streams, first {ev['first']:%Y-%m-%d}, "
@@ -340,9 +344,15 @@ def build_roster(opscur):
     """The cast (PEOPLE) plus every guest row, each with its own aliases and the alias tombstones that point at it.
     Rows ruled 'ignored' or 'alias' are not on the roster."""
     opscur.execute("SELECT name, channels FROM fishbowl_people WHERE kind='alias'")
+    points = {a: (t or "").removeprefix(ALIAS_ARROW) for a, t in opscur.fetchall()}
+    lower = {a.lower(): a for a in points}
     extra = {}
-    for alias, target in opscur.fetchall():
-        extra.setdefault((target or "").removeprefix(ALIAS_ARROW).lower(), []).append(alias)
+    for alias, target in points.items():
+        for _ in range(5):                                   # "Dubs → T-Dubs → Dubsy": follow the chain to the person
+            if target.lower() not in lower:
+                break
+            target = points[lower[target.lower()]]
+        extra.setdefault(target.lower(), []).append(alias)
     roster = {}
     for p in PEOPLE:                                         # "TP Gentleman" is listed twice: merge the entries
         r = roster.setdefault(p["name"].lower(), {"name": p["name"], "aliases": [], "channels": [], "kind": "cast"})
@@ -404,7 +414,9 @@ def main(argv=None):
         todo.append((p, ev, sig))
     done = 0
     with ThreadPoolExecutor(max(1, a.workers)) as pool:      # the LLM calls run side by side; PG stays on this thread
-        replies = pool.map(lambda t: summarize(t[0]["name"], t[0]["channels"], t[1], t[2], names), todo)
+        replies = pool.map(lambda t: summarize(t[0]["name"], t[0]["channels"], t[1], t[2], names,
+                                               cast=t[0]["kind"] == "cast"), todo)
+        merged, targets = set(), set()               # names made an alias, and names pointed at, in this run
         for (p, ev, _sig), raw in zip(todo, replies):
             if not raw or not raw.strip():
                 log(f"{p['name']}: LLM produced nothing"); continue
@@ -417,7 +429,12 @@ def main(argv=None):
                 opscur.execute("UPDATE fishbowl_people SET kind='ignored', summary=%s, n_mem=%s, updated_at=now() "
                                "WHERE name=%s", (arg, ev["mentions"], p["name"]))
                 log(f"{p['name']}: not a person ({arg})"); continue
+            if ruling == "alias" and (arg in merged or p["name"] in targets):
+                # every ruling was made from the same roster, so "A is B" and "B is A" can both come back:
+                # the first one stands and the other name stays a person until the next run looks again
+                log(f"{p['name']}: alias of {arg} not applied (would point two names at each other)"); continue
             if ruling == "alias":
+                merged.add(p["name"]); targets.add(arg)
                 opscur.execute("UPDATE fishbowl_people SET kind='alias', channels=%s, summary=NULL, n_mem=%s, "
                                "updated_at=now() WHERE name=%s", (ALIAS_ARROW + arg, ev["mentions"], p["name"]))
                 log(f"{p['name']}: alias of {arg}"); continue

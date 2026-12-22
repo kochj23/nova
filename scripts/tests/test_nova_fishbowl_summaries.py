@@ -291,6 +291,38 @@ class TestEvidenceAndRulings(unittest.TestCase):
         hits = [p for s, p in zip(ops.sql, ops.params) if "kind='alias'" in s and s.startswith("UPDATE")]
         self.assertEqual(hits, [("→ Curly", 40, "Rolex")])
 
+    def test_alias_chains_resolve_to_the_person(self):
+        ops = _Cur({"kind='alias'": [("Dubs", "→ T-Dubs"), ("T-Dubs", "→ Dubsy"), ("A", "→ B"), ("B", "→ A")],
+                    "kind='guest'": [("Dubsy",)]})
+        with patch.object(fs, "PEOPLE", []):
+            roster = {r["name"]: r for r in fs.build_roster(ops)}        # the A/B loop must not hang
+        self.assertEqual(roster["Dubsy"]["aliases"], ["Dubsy", "Dubs", "T-Dubs"])
+
+    def test_two_names_cannot_be_made_aliases_of_each_other(self):
+        fs.nj.call_openrouter = MagicMock(side_effect=lambda system, user, **k:
+                                          "ALIAS_OF: Rolex" if "NAME: Curly" in user else "ALIAS_OF: Curly")
+        ops = _Cur({"kind='alias'": [], "kind='guest'": [("Curly",), ("Rolex",)], "SELECT signature": [(None, None, None)]})
+        with patch.object(fs, "_connect", side_effect=[MagicMock(), MagicMock(cursor=MagicMock(return_value=ops))]), \
+                patch.object(fs, "evidence", return_value=_ev()), patch.object(fs, "PEOPLE", []), \
+                patch.object(fs, "ensure_people"), redirect_stdout(io.StringIO()) as out:
+            fs.main(["--no-discover", "--workers", "1"])
+        hits = [p for s, p in zip(ops.sql, ops.params) if "kind='alias'" in s and s.startswith("UPDATE")]
+        self.assertEqual(hits, [("→ Rolex", 40, "Curly")])                 # the first ruling stands, the mirror is dropped
+        self.assertIn("Rolex: alias of Curly not applied", out.getvalue())
+
+    def test_cast_prompt_asks_for_a_dossier_even_for_a_channel(self):
+        fs.nj.call_openrouter = MagicMock(return_value="PERSON\nx")
+        fs.summarize("The Franchise Club", ["@TheFranchiseClub"], _ev(), cast=True)
+        self.assertIn("curated cast list", fs.nj.call_openrouter.call_args[0][0])
+        fs.summarize("Somebody", ["guest appearances"], _ev())
+        self.assertNotIn("curated cast list", fs.nj.call_openrouter.call_args[0][0])
+
+    def test_archie_and_paul_pluta_are_one_entry(self):
+        names = [p["name"] for p in fs.PEOPLE]
+        self.assertNotIn("Paul Pluta", names)
+        archie = next(p for p in fs.PEOPLE if p["name"] == "Archie Luxury")
+        self.assertIn("paul pluta", archie["aliases"]); self.assertIn("@PaulPlutaPrestige", archie["channels"])
+
     def test_cast_member_cannot_be_ruled_out(self):
         ops, out = self._run("NOT_A_PERSON: generic", _ev(), kind="cast")
         self.assertFalse(any("kind='ignored'" in s for s in ops.sql))
