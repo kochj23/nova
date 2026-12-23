@@ -88,7 +88,7 @@ class TestRetry(unittest.TestCase):
 class TestUnit(unittest.TestCase):
     def test_faiths_offered_on_every_seasoned_section_and_never_unseasoned(self):
         with patch.object(lx, "ferengi_rule", return_value=None):
-            self.assertIn("Memento mori", lx.seasoning("burbank-ops"))   # new merged section is on the allowlist
+            self.assertIn("THE WORLD'S FAITHS", lx.seasoning("burbank-ops"))   # new merged section is on the allowlist
             self.assertIn("never preach", lx.seasoning("food"))
             self.assertEqual(lx.seasoning(""), "")                      # emergencies stay unseasoned
 
@@ -164,6 +164,74 @@ class TestDamienBit(unittest.TestCase):
 
     def test_unseasoned_sections_stay_clean(self):
         self.assertEqual(lx.seasoning("", "the backup ran"), "")
+
+
+class TestQuoteRotation(unittest.TestCase):
+    """Jordan 2026-12-23: vary the traditions; stop repeating 'no new thing under the sun'."""
+    from datetime import datetime, timedelta, timezone
+    NOW = datetime(2026, 12, 23, tzinfo=timezone.utc)
+
+    def test_each_verse_is_its_own_item_under_its_tradition(self):
+        items = lx._faith_items()
+        sun = [i for i in items if "under the sun" in i[1]]
+        self.assertEqual(len(sun), 1)
+        self.assertEqual(sun[0][0], "Bible (KJV)")
+        self.assertNotIn("Pride goeth", sun[0][1])
+        self.assertGreaterEqual(len({t for t, _ in items}), 10)
+        self.assertFalse(any("RULES" in i for _, i in items))
+
+    def test_used_line_rests_and_stale_use_returns(self):
+        items = [("Bible (KJV)", "under the sun"), ("Zen", "chop wood")]
+        hist = {("used", "citation", "under the sun"): self.NOW - self.timedelta(days=3)}
+        self.assertEqual([i for _, i in lx._rotate(items, hist, 4, now=self.NOW)], ["chop wood"])
+        hist = {("used", "citation", "under the sun"): self.NOW - self.timedelta(days=40)}
+        self.assertEqual(len(lx._rotate(items, hist, 4, now=self.NOW)), 2)
+
+    def test_least_recently_used_tradition_comes_first(self):
+        items = [("A", "a1"), ("B", "b1"), ("C", "c1")]
+        hist = {("used", "tradition", "A"): self.NOW - self.timedelta(days=50),
+                ("used", "tradition", "B"): self.NOW - self.timedelta(days=90),
+                ("offered", "tradition", "C"): self.NOW - self.timedelta(days=1)}
+        self.assertEqual([t for t, _ in lx._rotate(items, hist, 3, now=self.NOW)], ["C", "B", "A"])
+        self.assertEqual(len(lx._rotate(items, hist, 2, now=self.NOW)), 2)
+
+    def test_block_under_test_touches_no_database_and_offers_a_few(self):
+        with patch.object(lx, "_conn", side_effect=AssertionError("live DB touched")):
+            b = lx.faiths_block("backups")
+        self.assertIn("THE WORLD'S FAITHS", b)
+        self.assertIn("VARY THE SOURCE", b)
+        self.assertIn("NEVER invent", b)
+        offered = [ln for ln in b.splitlines() if ln.startswith("  ")]
+        self.assertEqual(len(offered), lx.FAITH_OFFER)
+
+    def test_note_used_records_a_saying_found_in_the_text(self):
+        conn = MagicMock()
+        cur = conn.cursor.return_value.__enter__.return_value
+        cur.fetchall.return_value = [("Taoism", "Tao Te Ching 8", "The highest good is like water, which benefits all things.")]
+        with patch.object(lx, "_conn", return_value=conn):
+            n = lx.note_used("She wrote: “The highest good is like water, which benefits all things.” "
+                             "And then: there is no new thing under the sun.", "article:tech")
+        self.assertEqual(n, 2)
+        rows = cur.executemany.call_args[0][1]
+        self.assertEqual({r[0] for r in rows}, {"used"})
+        self.assertEqual({r[1] for r in rows}, {"Taoism", "Bible (KJV)"})
+        conn.close.assert_called()
+
+    def test_note_used_never_raises(self):
+        with patch.object(lx, "_conn", side_effect=RuntimeError("pg down")):
+            self.assertEqual(lx.note_used("there is no new thing under the sun"), 0)
+        self.assertEqual(lx.note_used(""), 0)
+
+    def test_scripture_lines_takes_one_line_per_tradition_and_skips_used(self):
+        conn = MagicMock()
+        cur = conn.cursor.return_value.__enter__.return_value
+        cur.fetchall.return_value = [
+            ("[Work One] 12 Patience is the companion of wisdom and the friend of every honest labourer in the field.",)]
+        got = lx.scripture_lines("patience wisdom", {}, n=2, conn=conn)
+        self.assertEqual(len(got), 2)
+        self.assertEqual(len({t for t, _, _ in got}), 2)
+        self.assertTrue(got[0][2].startswith("Patience is"))
+        self.assertEqual(lx.scripture_lines("patience wisdom", {("used", "citation", "Work One"): self.NOW}, n=2, conn=conn), [])
 
 
 if __name__ == "__main__":

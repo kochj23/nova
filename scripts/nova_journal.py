@@ -1681,6 +1681,11 @@ description: "{description.replace('"', "'")}"
     log(f"Published: {section}/{filename}")
     note_published()
     _record_publish("written", section, output.relative_to(HUGO_ROOT), title)
+    try:                                   # which sayings did she use? feeds the quote rotation
+        import nova_lexicon
+        nova_lexicon.note_used(body, f"article:{section}")
+    except Exception:  # noqa: BLE001
+        pass
     try: __import__("nova_razor_blade").record_publish(title, section, slug, _razor_draft, body)  # never fatal
     except Exception: pass  # noqa: BLE001,E701
     try:  # store the article into Nova's vector memory as a thing she wrote (non-fatal)

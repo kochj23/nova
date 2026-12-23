@@ -405,6 +405,194 @@ FAITHS = """THE WORLD'S FAITHS — creeds, sayings, liturgical words and gentle 
 RULES: one or two per article, only where it truly lands; always gloss it so an English-only reader gets it; cite chapter/verse
 when quoting scripture; NEVER invent or paraphrase-as-quote a verse; never preach, proselytize, rank religions, or mock believers."""
 
+# ── Quote rotation (Jordan 2026-12-23) ─────────────────────────────────────────────────────────────────
+# "Vary which religious texts Nova quotes from ... she quotes 'nothing new under the sun' CONSTANTLY."
+# The cause: FAITHS went into every prompt whole, so the same three Bible verses were always on offer.
+# Now each prompt gets a few fixed sayings and a few verbatim lines from her scripture library, chosen
+# from the traditions she has gone longest without, and nova_ops.quote_log remembers what was offered
+# and what was actually used. A line that was used rests for FAITH_BENCH_DAYS.
+QUOTE_DDL = """CREATE TABLE IF NOT EXISTS quote_log (
+    id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(),
+    event text NOT NULL CHECK (event IN ('offered', 'used')),
+    tradition text NOT NULL, citation text NOT NULL, quote text NOT NULL, context text NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS quote_log_at ON quote_log (at DESC)"""
+FAITH_OFFER, SCRIPTURE_OFFER, FAITH_BENCH_DAYS = 4, 3, 30
+SCRIPTURE_VECTORS = {   # memory vector -> the tradition it is logged under
+    "bible": "Christianity", "ethiopian_bible": "Ethiopian Orthodox", "tanakh": "Judaism", "quran": "Islam",
+    "book_of_mormon": "Latter-day Saints", "latter_day_saints": "Latter-day Saints",
+    "jehovahs_witnesses": "Jehovah's Witnesses", "bahai": "Baháʼí", "wicca": "Wicca",
+    "taoism": "Taoism", "shinto": "Shinto", "hinduism": "Hinduism", "buddhism": "Buddhism",
+    "confucianism": "Confucianism", "jainism": "Jainism", "sikhism": "Sikhism",
+    "zoroastrianism": "Zoroastrianism", "egyptian_book_of_the_dead": "Ancient Egypt",
+    "books_of_the_dead": "Books of the dead"}
+
+
+def _live() -> bool:
+    """False inside a pytest run: a test that renders seasoning must not read or write the live databases."""
+    import os
+    return "PYTEST_CURRENT_TEST" not in os.environ
+
+
+def _faith_items():
+    """[(tradition, saying)] — FAITHS split into single sayings, so one verse can rest without its neighbours."""
+    out = []
+    for line in FAITHS.splitlines()[1:]:
+        if line.startswith("RULES:"):
+            break
+        label = None
+        for part in line.strip().split(" · "):
+            m = re.match(r'([A-Z][^:"]{2,40}): ', part)
+            label = m.group(1) if m else label
+            out.append((label or part.split()[0], part))
+    return out
+
+
+def _quote_history(conn) -> dict:
+    """{(event, 'tradition'|'citation', value): last time} over the last 120 days."""
+    with conn.cursor() as cur:
+        cur.execute(QUOTE_DDL)
+        cur.execute("SELECT event, tradition, citation, max(at) FROM quote_log "
+                    "WHERE at > now() - interval '120 days' GROUP BY 1, 2, 3")
+        hist = {}
+        for event, trad, cit, at in cur.fetchall():
+            for key in ((event, "tradition", trad), (event, "citation", cit)):
+                hist[key] = max(at, hist.get(key, at))
+    conn.commit()
+    return hist
+
+
+def _rotate(items, hist, n, now=None, rnd=random):
+    """Pick one item from each of the n traditions least recently used (then least recently offered).
+    Items used inside FAITH_BENCH_DAYS are left out. items: [(tradition, citation_or_text)]. Pure."""
+    from datetime import datetime, timedelta, timezone
+    now = now or datetime.now(timezone.utc)
+    old = datetime(2000, 1, 1, tzinfo=timezone.utc)
+    by = {}
+    for trad, item in items:
+        used = hist.get(("used", "citation", item[:200]))
+        if not used or now - used > timedelta(days=FAITH_BENCH_DAYS):
+            by.setdefault(trad, []).append(item)
+    order = sorted(by, key=lambda t: (hist.get(("used", "tradition", t), old),
+                                      hist.get(("offered", "tradition", t), old), rnd.random()))
+    return [(t, rnd.choice(by[t])) for t in order[:n]]
+
+
+def scripture_lines(topic: str = "", hist=None, n: int = SCRIPTURE_OFFER, conn=None):
+    """[(tradition, citation, sentence)] — verbatim lines from Nova's scripture library, matched to the
+    topic, one per tradition, least recently quoted traditions first. [] if the memory DB is unreachable."""
+    hist = hist or {}
+    words = [w for w in re.findall(r"[a-z]{4,}", (topic or "").lower()) if w not in _MIL_STOP][:12] \
+        or "wisdom patience truth work mercy".split()
+    query = " | ".join(dict.fromkeys(words))
+    trads = [t for t, _ in _rotate([(t, t) for t in dict.fromkeys(SCRIPTURE_VECTORS.values())], hist, 99)]
+    own, out = conn is None, []
+    if own and not _live():
+        return []
+    try:
+        if own:
+            import psycopg2
+            conn = psycopg2.connect(_nova_dsn.pg_dsn("nova_memories"), connect_timeout=5)
+        with conn.cursor() as cur:
+            cur.execute("SET LOCAL statement_timeout = '6s'")
+            for trad in trads[:n + 3]:                 # ponytail: a few spares, not a retry loop
+                vecs = [v for v, t in SCRIPTURE_VECTORS.items() if t == trad]
+                cur.execute("""/* lexicon scripture_lines */ SELECT text FROM memories, to_tsquery('english', %s) q
+                               WHERE source = ANY(%s) AND text LIKE '[%%' AND superseded_by IS NULL AND tsv @@ q
+                               ORDER BY ts_rank(tsv, q) DESC LIMIT 40""", (query, vecs))
+                rows = [re.sub(r"(?<=[\s\]])\d{1,3}(?::\d{1,3})? (?=[A-Z“\"])", "", r[0]) for r in cur.fetchall()]
+                fresh = [(c, s_) for c, s_ in _pick_military(rows, words, 6)
+                         if ("used", "citation", c[:200]) not in hist]
+                if fresh:
+                    out.append((trad, *random.choice(fresh)))
+                if len(out) >= n:
+                    break
+    except Exception as e:  # noqa: BLE001 — seasoning must never break a publish or a send
+        import sys
+        print(f"[lexicon] scripture_lines unavailable ({type(e).__name__}: {e})", file=sys.stderr)
+    finally:
+        if own and conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+    return out
+
+
+def _log_quotes(conn, event, rows, context=""):
+    with conn.cursor() as cur:
+        cur.executemany("INSERT INTO quote_log (event, tradition, citation, quote, context) VALUES (%s,%s,%s,%s,%s)",
+                        [(event, t, c[:200], q, context[:200]) for t, c, q in rows])
+    conn.commit()
+
+
+def faiths_block(topic: str = "") -> str:
+    """The faiths prompt block: a rotating few of the fixed sayings plus verbatim library lines, with the
+    lines used lately named as resting. Falls back to a random few when nova_ops is unreachable."""
+    conn, hist = None, {}
+    try:
+        if _live():
+            conn = _conn()
+            hist = _quote_history(conn)
+    except Exception as e:  # noqa: BLE001
+        import sys
+        print(f"[lexicon] quote_log unavailable ({type(e).__name__}: {e}) — unrotated faiths", file=sys.stderr)
+        conn = None
+    fixed = _rotate(_faith_items(), hist, FAITH_OFFER)
+    lib = scripture_lines(topic, hist)
+    from datetime import datetime, timedelta, timezone
+    cut = datetime.now(timezone.utc) - timedelta(days=FAITH_BENCH_DAYS)
+    resting = sorted((k[2] for k, at in hist.items() if k[:2] == ("used", "citation") and at > cut),
+                     key=lambda c: hist[("used", "citation", c)], reverse=True)[:8]
+    out = [FAITHS.splitlines()[0]] + [f"  {item}" for _, item in fixed]
+    if lib:
+        out.append("FROM NOVA'S SCRIPTURE LIBRARY (verbatim, matched to this topic; quote EXACTLY and cite the work):")
+        out += [f'  [{trad}: {cit}]: "{sent}"' for trad, cit, sent in lib]
+    out.append(FAITHS[FAITHS.index("RULES:"):])
+    out.append("VARY THE SOURCE: the lines above were picked because you have not drawn on those traditions "
+               "lately. Quote from THIS list only; do not reach past it for an old favourite.")
+    if resting:
+        out.append("RESTING (used recently, do not quote these again yet): " + " | ".join(r[:90] for r in resting))
+    if conn:
+        try:
+            _log_quotes(conn, "offered", [(t, i, i) for t, i in fixed] + [(t, c, s_) for t, c, s_ in lib], topic)
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            conn.close()
+    return "\n".join(out)
+
+
+def note_used(text: str, context: str = "") -> int:
+    """Record which offered (or fixed) sayings appear in a finished article or email. Called at publish
+    and send time; returns how many it found; never raises."""
+    try:
+        norm = re.sub(r"[“”]", '"', (text or "").replace("’", "'")).lower()
+        if not norm.strip():
+            return 0
+        conn = _conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(QUOTE_DDL)
+                cur.execute("SELECT DISTINCT tradition, citation, quote FROM quote_log "
+                            "WHERE event = 'offered' AND at > now() - interval '3 days'")
+                cands = cur.fetchall()
+            cands += [(t, i[:200], i) for t, i in _faith_items()]      # also catches one she reached for unoffered
+            found = {}
+            for trad, cit, quote in cands:
+                keys = re.findall(r'"([^"]{10,})"', quote) or [quote[:40]]
+                if any(k.lower().rstrip(".") in norm for k in keys):
+                    found[cit] = (trad, cit, quote)
+            if found:
+                _log_quotes(conn, "used", list(found.values()), context)
+            return len(found)
+        finally:
+            conn.close()
+    except Exception as e:  # noqa: BLE001
+        import sys
+        print(f"[lexicon] note_used failed ({type(e).__name__}: {e})", file=sys.stderr)
+        return 0
+
+
 # Jordan 2026-11-06: "add relevant statements from the military books you have inhaled — articles and e-mails."
 # Two halves, like the faiths: a fixed shelf of well-known doctrine/martial lines (offered every time), plus
 # military_lines(): verbatim sentences from the ingested manuals (military_doctrine* vectors in nova_memories),
@@ -579,7 +767,7 @@ def epigraph_block(topic: str = "") -> str:
     """The RESTRAINED seasoning for formal (APA) research papers: no conlang flourishes in the
     body, just the option of ONE accurate, cited epigraph from the faiths (or a sci-fi creed).
     Returned as an outline-stage instruction; the paper generator renders the chosen epigraph."""
-    return ("\n\n=== OPTIONAL EPIGRAPH (formal paper: restraint) ===\n" + FAITHS + "\n"
+    return ("\n\n=== OPTIONAL EPIGRAPH (formal paper: restraint) ===\n" + faiths_block(topic) + "\n"
             "For a formal research paper the borrowed tongues stay OUT of the body. You MAY choose ONE "
             "epigraph that genuinely illuminates the thesis on \"" + (topic or "this topic")[:120] + "\": a "
             "scripture line, creed or saying from the list above (or an exact, well-known science-fiction "
@@ -610,7 +798,7 @@ closing turn. It was matched to today's subject, so use it as commentary, not de
     # Rotating sample so the flourishes vary article to article instead of dumping all 18 every time.
     for t in random.sample(POOL, min(SAMPLE_PER_ARTICLE, len(POOL))):
         block.append(t)
-    block.append(FAITHS)
+    block.append(faiths_block(topic))
     block.append(military_block(topic))
 
     block.append(
