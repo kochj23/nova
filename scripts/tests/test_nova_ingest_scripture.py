@@ -40,7 +40,10 @@ class TestSecurity(unittest.TestCase):
 
     def test_every_work_has_free_license_and_cache_off_main_ssd(self):
         for w in S.WORKS:
-            self.assertTrue(w["license"].startswith(("Public domain", "CC0")), w["key"])
+            # the Baha'i etexts are the one exception: in copyright, but their owner grants free redistribution
+            free = ("Public domain", "CC0") + (("Copyright Baha'i International Community; free redistribution",)
+                                               if w["tradition"] == "Baháʼí" else ())
+            self.assertTrue(w["license"].startswith(free), w["key"])
         self.assertTrue(str(S.CACHE).startswith("/Volumes/Data/"))
 
     def test_external_and_parent_links_never_followed(self):
@@ -133,7 +136,7 @@ class TestIntegration(unittest.TestCase):
         self.assertIn("import nova_ingest as ni", SRC)
         self.assertEqual({w["vector"] for w in S.WORKS},
                          {"taoism", "shinto", "hinduism", "buddhism", "confucianism", "jainism", "sikhism",
-                          "zoroastrianism"})
+                          "zoroastrianism", "latter_day_saints", "jehovahs_witnesses", "bahai", "wicca"})
         self.assertEqual(len(S.BY_KEY), len(S.WORKS))
 
 
@@ -171,6 +174,27 @@ class TestFrame(unittest.TestCase):
 
     def test_import_never_runs_main(self):
         self.assertIn('if __name__ == "__main__":\n    sys.exit(main())', SRC)
+
+
+class TestNewerReligions(unittest.TestCase):
+    def test_every_newer_tradition_has_its_own_vector(self):
+        vecs = {w["tradition"]: w["vector"] for w in S.WORKS}
+        self.assertEqual([vecs[t] for t in ("Latter-day Saints", "Jehovah's Witnesses", "Baháʼí", "Wicca")],
+                         ["latter_day_saints", "jehovahs_witnesses", "bahai", "wicca"])
+
+    def test_txt_work_drops_file_header_and_page_markers(self):
+        raw = "THE HIDDEN WORDS\n (U.S., 1985 reprint)\n Filedate:  11-19-93\n\n+P3\n\n  1.  O SON OF SPIRIT!\n\n+P4\nMy first counsel\n"
+        with mock.patch.object(S, "fetch_st", return_value=raw):
+            (uid, section, text, extra), = S.units(S.BY_KEY["bahai_hidden_words"])
+        self.assertEqual(uid, "hw")
+        self.assertNotIn("Filedate", text)
+        self.assertNotIn("+P", text)
+        self.assertTrue(text.startswith("1.  O SON OF SPIRIT!"))
+        self.assertIn("free redistribution", S.BY_KEY["bahai_hidden_words"]["license"])
+
+    def test_txt_work_with_no_snapshot_yields_nothing(self):
+        with mock.patch.object(S, "fetch_st", return_value=None):
+            self.assertEqual(list(S.units(S.BY_KEY["bahai_aqdas"])), [])
 
 
 if __name__ == "__main__":

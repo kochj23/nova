@@ -17,6 +17,10 @@ Chunking follows the text's own structure: one sacred-texts page = one hymn / ch
 one bilara file = one sutta. Long units are split into ~1,500-character passages on paragraph boundaries.
 Each memory has a stable metadata uid; units already in memory are skipped, so re-runs resume safely.
 
+Added 2026-12-23, the newer religions: latter_day_saints (Doctrine and Covenants, Pearl of Great Price),
+jehovahs_witnesses (Russell's Studies in the Scriptures), bahai (the Baha'i World Centre etexts, freely
+redistributable, not public domain) and wicca (Leland's Aradia). In-copyright texts are left out; see WORKS.
+
 Usage:
   nova_ingest_scripture.py list
   nova_ingest_scripture.py run [--tradition T ...] [--work KEY ...] [--dry-run] [--max-pages N]
@@ -45,6 +49,8 @@ WAYBACK_STAMPS = ("2022", "2019", "2024")
 CHUNK = 1500
 PD = "Public domain (pre-1929 publication)"
 CC0 = "CC0 1.0 (SuttaCentral)"
+BAHAI = ("Copyright Baha'i International Community; free redistribution, not for sale "
+         "(Baha'i World Centre Etext Server notice, 1997)")
 PG_OPS = "host=localhost dbname=nova_ops user=kochj"
 PG_MEM = "host=localhost dbname=nova_memories user=kochj"
 STATS_URL = "http://127.0.0.1:18790/stats"
@@ -62,7 +68,8 @@ SKIP_TITLE = re.compile(
 def W(key, tradition, work, translator, year, index, expected, unit, **kw):
     vec = {"Taoism": "taoism", "Shinto": "shinto", "Hinduism": "hinduism", "Buddhism": "buddhism",
            "Confucianism": "confucianism", "Jainism": "jainism", "Sikhism": "sikhism",
-           "Zoroastrianism": "zoroastrianism"}[tradition]
+           "Zoroastrianism": "zoroastrianism", "Latter-day Saints": "latter_day_saints",
+           "Jehovah's Witnesses": "jehovahs_witnesses", "Baháʼí": "bahai", "Wicca": "wicca"}[tradition]
     d = dict(key=key, tradition=tradition, vector=vec, work=work, translator=translator, year=year,
              license=kw.pop("license", PD), index=index, expected=expected, unit=unit, kind=kw.pop("kind", "st"))
     d.update(kw)
@@ -151,6 +158,29 @@ WORKS = [
       "zor/sbe23/index.htm", 40, "yasht"),
     W("avesta_yasna", "Zoroastrianism", "Zend-Avesta part 3: Yasna (incl. Gathas), Visparad (SBE 31)", "L. H. Mills", 1887,
       "zor/sbe31/index.htm", 72, "chapter"),
+    # ── Newer religions (Little Mister 2026-12-23) ──
+    # Not here, on purpose: the New World Translation (Watch Tower copyright), Zhuan Falun (Li Hongzhi,
+    # 1994, in copyright), Gardner's Book of Shadows and Valiente's Charge of the Goddess (rights unclear).
+    W("doctrine_covenants", "Latter-day Saints", "Doctrine and Covenants", "Joseph Smith and successors", 1921,
+      "mor/dc/index.htm", 138, "section"),
+    W("pearl_great_price", "Latter-day Saints", "Pearl of Great Price", "Joseph Smith", 1921, "mor/pgp/index.htm", 16, "chapter"),
+    W("russell_studies", "Jehovah's Witnesses", "Studies in the Scriptures, vols. 1-6", "Charles Taze Russell", 1914,
+      "studiesinscriptu01russ studiesinscriptu02russ studiesinscriptu03russ studiesinscriptu04russ "
+      "studiesinscriptu05russ studiesinscriptu06russ", 1500, "passage-group", kind="ia",
+      note="Founding texts of the Bible Student movement the Witnesses grew from; Internet Archive OCR of the 1914 edition"),
+    *[W(k, "Baháʼí", work, who, year, "bhi/" + path, 1, "text", kind="txt", license=BAHAI) for k, work, who, year, path in [
+        ("bahai_aqdas", "Kitáb-i-Aqdas (The Most Holy Book)", "Bahá'u'lláh; Bahá'í World Centre translation", 1992, "bahaullah/ka.txt"),
+        ("bahai_iqan", "Kitáb-i-Íqán (The Book of Certitude)", "Bahá'u'lláh; trans. Shoghi Effendi", 1931, "bahaullah/iqa.txt"),
+        ("bahai_hidden_words", "The Hidden Words", "Bahá'u'lláh; trans. Shoghi Effendi", 1932, "bahaullah/hw.txt"),
+        ("bahai_gleanings", "Gleanings from the Writings of Bahá'u'lláh", "Bahá'u'lláh; trans. Shoghi Effendi", 1935, "bahaullah/gwb.txt"),
+        ("bahai_seven_valleys", "The Seven Valleys and the Four Valleys", "Bahá'u'lláh; trans. Marzieh Gail", 1945, "bahaullah/svfv01.txt"),
+        ("bahai_prayers", "Prayers and Meditations", "Bahá'u'lláh; trans. Shoghi Effendi", 1938, "bahaullah/pm.txt"),
+        ("bahai_bab", "Selections from the Writings of the Báb", "The Báb; trans. Habib Taherzadeh", 1976, "bab/swb.txt"),
+        ("bahai_answered", "Some Answered Questions", "'Abdu'l-Bahá; trans. Laura Clifford Barney", 1908, "abdulbaha/saq01.txt"),
+        ("bahai_paris_talks", "Paris Talks", "'Abdu'l-Bahá", 1912, "abdulbaha/pt.txt")]],
+    W("aradia", "Wicca", "Aradia, or the Gospel of the Witches", "Charles Godfrey Leland", 1899, "pag/aradia/index.htm", 16, "chapter",
+      force_index=True,  # the index page carries prose, so is_index_page misses it
+      note="A source text of modern witchcraft, not Wiccan liturgy itself"),
 ]
 BY_KEY = {w["key"]: w for w in WORKS}
 
@@ -565,6 +595,15 @@ def units(work: dict, max_pages: int = 0):
                     "book": book, "parva": parva, "section_no": k,
                     "url": f"{ST}hin/m{book:02d}/index.htm", "via": "sacred-texts mahatxt.zip (Wayback)"}
         return
+    if work["kind"] == "txt":         # one plain-text file on sacred-texts = one work
+        raw = fetch_st(work["index"])
+        if raw:
+            body = re.sub(r"(?m)^\s*\+P?\d+\s*$", "", raw.replace("\r", ""))      # '+P12' page markers
+            body = "\n".join(ln.strip() for ln in body.splitlines())
+            body = re.sub(r"(?s)\A.{0,600}?^Filedate:[^\n]*\n", "", body, flags=re.M)       # etext-server file header
+            yield work["index"].rsplit("/", 1)[-1][:-4], "", body.strip(), {
+                "url": ST + work["index"], "via": "web.archive.org snapshot"}
+        return
     if work["kind"] == "ia":
         for ident in work["index"].split():
             vol = int(re.search(r"(\d+)\D*$", ident).group(1))
@@ -598,7 +637,7 @@ def manifest_upsert(work: dict, **fields):
     import psycopg2
     cols = {"tradition": work["tradition"], "vector": work["vector"], "work": work["work"],
             "translator": work["translator"], "year": work["year"], "license": work["license"],
-            "source_url": (ST + work["index"]) if work["kind"] in ("st", "maha_zip") else
+            "source_url": (ST + work["index"]) if work["kind"] in ("st", "maha_zip", "txt") else
             f"{IA}details/{work['index'].split()[0]} (+{len(work['index'].split()) - 1} more volumes)" if work["kind"] == "ia" else
             f"https://github.com/suttacentral/bilara-data/tree/published/{BILARA_SUB}/{work['index']}",
             "expected_units": work["expected"], "unit_kind": work["unit"], **fields}
