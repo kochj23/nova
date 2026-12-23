@@ -418,7 +418,8 @@ QUOTE_DDL = """CREATE TABLE IF NOT EXISTS quote_log (
 CREATE INDEX IF NOT EXISTS quote_log_at ON quote_log (at DESC)"""
 FAITH_OFFER, SCRIPTURE_OFFER, FAITH_BENCH_DAYS = 4, 3, 30
 SCRIPTURE_VECTORS = {   # memory vector -> the tradition it is logged under
-    "bible": "Christianity", "ethiopian_bible": "Ethiopian Orthodox", "tanakh": "Judaism", "quran": "Islam",
+    # ponytail: tanakh (JPS 1917) is left out, its scan reads "Lorp" for "LORD"; re-ingest from clean text to add it
+    "bible": "Christianity", "ethiopian_bible": "Ethiopian Orthodox", "quran": "Islam",
     "book_of_mormon": "Latter-day Saints", "latter_day_saints": "Latter-day Saints",
     "jehovahs_witnesses": "Jehovah's Witnesses", "bahai": "Baháʼí", "wicca": "Wicca",
     "taoism": "Taoism", "shinto": "Shinto", "hinduism": "Hinduism", "buddhism": "Buddhism",
@@ -497,11 +498,12 @@ def scripture_lines(topic: str = "", hist=None, n: int = SCRIPTURE_OFFER, conn=N
             for trad in trads[:n + 3]:                 # ponytail: a few spares, not a retry loop
                 vecs = [v for v, t in SCRIPTURE_VECTORS.items() if t == trad]
                 cur.execute("""/* lexicon scripture_lines */ SELECT text FROM memories, to_tsquery('english', %s) q
-                               WHERE source = ANY(%s) AND text LIKE '[%%' AND superseded_by IS NULL AND tsv @@ q
+                               WHERE source = ANY(%s) AND text LIKE '[%%' AND superseded_by IS NULL
+                                 AND metadata->>'type' IN ('scripture', 'book') AND tsv @@ q
                                ORDER BY ts_rank(tsv, q) DESC LIMIT 40""", (query, vecs))
                 rows = [re.sub(r"(?<=[\s\]])\d{1,3}(?::\d{1,3})? (?=[A-Z“\"])", "", r[0]) for r in cur.fetchall()]
                 fresh = [(c, s_) for c, s_ in _pick_military(rows, words, 6)
-                         if ("used", "citation", c[:200]) not in hist]
+                         if ("used", "citation", c[:200]) not in hist and s_[-1] in ".!?'\"”’"]
                 if fresh:
                     out.append((trad, *random.choice(fresh)))
                 if len(out) >= n:
