@@ -418,8 +418,7 @@ QUOTE_DDL = """CREATE TABLE IF NOT EXISTS quote_log (
 CREATE INDEX IF NOT EXISTS quote_log_at ON quote_log (at DESC)"""
 FAITH_OFFER, SCRIPTURE_OFFER, FAITH_BENCH_DAYS = 4, 3, 30
 SCRIPTURE_VECTORS = {   # memory vector -> the tradition it is logged under
-    # ponytail: tanakh (JPS 1917) is left out, its scan reads "Lorp" for "LORD"; re-ingest from clean text to add it
-    "bible": "Christianity", "ethiopian_bible": "Ethiopian Orthodox", "quran": "Islam",
+    "bible": "Christianity", "ethiopian_bible": "Ethiopian Orthodox", "tanakh": "Judaism", "quran": "Islam",
     "book_of_mormon": "Latter-day Saints", "latter_day_saints": "Latter-day Saints",
     "jehovahs_witnesses": "Jehovah's Witnesses", "bahai": "Baháʼí", "wicca": "Wicca",
     "taoism": "Taoism", "shinto": "Shinto", "hinduism": "Hinduism", "buddhism": "Buddhism",

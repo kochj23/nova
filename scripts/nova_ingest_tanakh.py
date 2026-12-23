@@ -11,6 +11,10 @@ Books are found in the Tanakh's own order: each book's first heading comes after
 page header. Running page headers and footnotes are removed. Passages are chunks of about 1,200 characters;
 the verse numbers stay in the text but are not stored as metadata.
 
+2026-12-23: that scan turned out to be full of OCR errors ("Lorp" for "LORD" in 1,918 of 2,758 passages), so
+the default source is now Sefaria's clean copy of the same public-domain translation, fetched one chapter at
+a time and stored with chapter and verse ("[Micah 6:1-8 (JPS 1917)]"). --file still reads a local scan.
+
 Usage: nova_ingest_tanakh.py [--file local.txt] [--dry-run]
 Written by Jordan Koch (via Claude).
 """
@@ -18,6 +22,7 @@ import argparse
 import re
 import sys
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -90,6 +95,61 @@ def split_books(text: str, order: list = None) -> list:
     return out
 
 
+SEFARIA = "https://www.sefaria.org/api/"
+SEFARIA_VERSION = "The_Holy_Scriptures:_A_New_Translation_(JPS_1917)"
+
+
+def _json(url: str):
+    import json
+    return json.loads(fetch(url))
+
+
+def clean_verse(v) -> str:
+    """One Sefaria verse -> plain text: footnotes, markup and entities removed. Pure."""
+    import html
+    v = re.sub(r"<sup[^>]*>.*?</sup>|<i class=\"footnote\">.*?</i>", "", v if isinstance(v, str) else "", flags=re.S)
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", v)).split())
+
+
+def chapter_passages(div: str, book: str, chapter: int, verses: list, size: int = CHUNK_CHARS) -> list:
+    """Whole-verse chunks of about `size` characters for one chapter. -> [(text, meta)]. Pure."""
+    out, cur, n, first = [], [], 0, 1
+
+    def flush(last):
+        span = f"{first}-{last}" if last > first else f"{first}"
+        out.append((f"[{book} {chapter}:{span} (JPS 1917)] " + " ".join(cur),
+                    {"book": book, "division": div, "chapter": chapter, "verses": span, "translation": TRANSLATION,
+                     "testament": "Tanakh", "type": "scripture", "title": f"{book} {chapter}",
+                     "url": f"https://www.sefaria.org/{book.replace(' ', '_')}.{chapter}", "edition": "sefaria"}))
+
+    for i, v in enumerate((clean_verse(v) for v in verses), 1):
+        if not v:
+            continue
+        if cur and n + len(v) > size:
+            flush(i - 1)
+            cur, n, first = [], 0, i
+        cur.append(f"{i} {v}"); n += len(v) + 4
+    if cur:
+        flush(len(verses))
+    return out
+
+
+def sefaria_items(order: list = None, get=None, _sleep=time.sleep) -> list:
+    """Every passage of the Tanakh from Sefaria, in order. One request per chapter, politely spaced."""
+    get, items = get or _json, []
+    for div, book, _al in (ORDER if order is None else order):
+        name = urllib.parse.quote(book.replace(" ", "_"))
+        chapters = len(get(f"{SEFARIA}shape/{name}")[0]["chapters"])
+        for ch in range(1, chapters + 1):
+            d = get(f"{SEFARIA}texts/{name}.{ch}?ven={SEFARIA_VERSION}&context=0&commentary=0&pad=0")
+            if SEFARIA_VERSION.replace("_", " ") != d.get("versionTitle"):
+                raise ValueError(f"{book} {ch}: Sefaria returned version {d.get('versionTitle')!r}")
+            items += chapter_passages(div, book, ch, d.get("text") or [])
+            _sleep(0.3)
+        ni.log(f"  {book}: {chapters} chapters")
+    return items
+
+
 def passages(div: str, book: str, body: str, size: int = CHUNK_CHARS) -> list:
     """Whole-word chunks of about `size` characters. -> [(text, meta)]. Pure."""
     words, cur, n, k, out = body.split(), [], 0, 0, []
@@ -112,12 +172,13 @@ def main(argv=None) -> int:
     ap.add_argument("--file", help="read a local copy of the scan instead of downloading")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
-    text = Path(a.file).read_text(errors="replace") if a.file else fetch()
-    books = split_books(text)
-    items = [it for div, book, body in books for it in passages(div, book, body)]
+    if a.file:
+        books = split_books(Path(a.file).read_text(errors="replace"))
+        items = [it for div, book, body in books for it in passages(div, book, body)]
+    else:
+        books = ORDER
+        items = sefaria_items()
     if a.dry_run:
-        for div, book, body in books:
-            print(f"{div:8} {book:16} {len(body):>9,} chars")
         print(f"{len(books)} books, {len(items)} passages")
         return 0
     ni.notify(f":scroll: *Tanakh (JPS 1917) ingest* — {len(books)} books, {len(items)} passages -> `{SOURCE}`.")

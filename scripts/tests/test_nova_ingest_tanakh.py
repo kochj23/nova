@@ -106,5 +106,37 @@ class TestFrame(unittest.TestCase):
         self.assertIn('if __name__ == "__main__":\n    sys.exit(main())', SRC)
 
 
+class TestSefariaSource(unittest.TestCase):
+    def test_clean_verse_drops_markup_and_footnotes(self):
+        self.assertEqual(T.clean_verse('In the <i>beginning</i><sup class="fn">a</sup><i class="footnote">note</i> God&nbsp;created'),
+                         "In the beginning God created")
+        self.assertEqual(T.clean_verse(None), "")
+
+    def test_chapter_passages_cite_chapter_and_whole_verses(self):
+        verses = ["v" * 500, "w" * 500, "", "x" * 500]
+        got = T.chapter_passages("Nevi'im", "Micah", 6, verses, size=1100)
+        self.assertEqual([m["verses"] for _, m in got], ["1-3", "4"])
+        self.assertTrue(got[0][0].startswith("[Micah 6:1-3 (JPS 1917)] 1 vvv"))
+        self.assertIn(" 4 xxx", got[1][0])
+        self.assertEqual(got[0][1]["type"], "scripture")
+        self.assertEqual(got[0][1]["edition"], "sefaria")
+
+    def test_sefaria_items_walks_every_chapter_and_rejects_another_version(self):
+        calls = []
+
+        def get(url):
+            calls.append(url)
+            if "/shape/" in url:
+                return [{"chapters": [2, 2]}]
+            return {"versionTitle": "The Holy Scriptures: A New Translation (JPS 1917)", "text": ["one", "two"]}
+        with mock.patch.object(T.ni, "log"):
+            items = T.sefaria_items([("Ketuvim", "Song of Songs", [])], get=get, _sleep=lambda s: None)
+            self.assertEqual(len(items), 2)
+            self.assertIn("Song_of_Songs.2?", calls[-1])
+            bad = lambda url: [{"chapters": [1]}] if "/shape/" in url else {"versionTitle": "Other", "text": ["x"]}
+            with self.assertRaises(ValueError):
+                T.sefaria_items([("Torah", "Genesis", [])], get=bad, _sleep=lambda s: None)
+
+
 if __name__ == "__main__":
     unittest.main()
