@@ -120,11 +120,11 @@ def get_openrouter_key() -> str:
     raise RuntimeError("nova-openrouter-api-key not found in Keychain")
 
 
-def fetch_recent_emails() -> list[dict]:
-    """Fetch recent emails from the herd mailbox."""
+def fetch_recent_emails(folder: str | None = None, limit: int = 50) -> list[dict]:
+    """Fetch recent emails from the herd mailbox (INBOX unless a folder is named)."""
     try:
         result = subprocess.run(
-            [str(HERD_MAIL_SCRIPT), "list", "--limit", "50"],
+            [str(HERD_MAIL_SCRIPT), "list", "--limit", str(limit)] + (["--folder", folder] if folder else []),
             capture_output=True, text=True, timeout=60
         )
         if result.returncode != 0:
@@ -387,6 +387,65 @@ def store_memory(member_name: str, summary: str):
         log(f"  WARNING: Failed to store memory: {e}")
 
 
+SENT_FOLDER = '"[Gmail]/Sent Mail"'          # IMAP wants the quotes: the name has a space
+NUDGE_AFTER, NUDGE_UNTIL = timedelta(days=2), timedelta(days=14)
+BULK_SENDER = re.compile(r"no-?reply|buttondown|digest|newsletter|^nova@digitalnoise", re.I)
+_RE_PREFIX = re.compile(r"^\s*((re|fwd?)\s*:\s*)+", re.I)
+
+
+def _thread(subject: str) -> str:
+    return _RE_PREFIX.sub("", subject or "").strip().lower()
+
+
+def _when(msg: dict):
+    try:
+        dt = parsedate_to_datetime(msg.get("date", ""))
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except Exception:
+        return None
+
+
+def stale_letters(inbox: list[dict], sent: list[dict], nudged=(), now=None) -> list[dict]:
+    """Letters from a person that have waited 2-14 days with nothing sent on their thread since.
+    Added 2026-12-23: this job read the inbox nightly for 19 days while nothing was able to reply.
+    ponytail: matches by subject line, so a thread among others that Nova is only cc'd on is nudged
+    too (once); match on Message-ID / To if that gets noisy."""
+    now = now or datetime.now(timezone.utc)
+    answered = {}
+    for m in sent:
+        dt = _when(m)
+        if dt:
+            answered[_thread(m.get("subject"))] = max(dt, answered.get(_thread(m.get("subject")), dt))
+    out = []
+    for m in inbox:
+        dt = _when(m)
+        if not dt or m.get("uid") in nudged or BULK_SENDER.search(m.get("from_addr", "")):
+            continue
+        if not (NUDGE_AFTER <= now - dt < NUDGE_UNTIL):
+            continue
+        replied = answered.get(_thread(m.get("subject")))
+        if not replied or replied < dt:
+            out.append(m)
+    return out
+
+
+def nudge_unanswered(inbox: list[dict], state: dict):
+    """Post one Slack line per stale letter, once per letter (state['nudged_uids'])."""
+    nudged = state.get("nudged_uids", [])
+    stale = stale_letters(inbox, fetch_recent_emails(SENT_FOLDER, 100), nudged)
+    if not stale:
+        return
+    lines = [f"• {scrub_pii(m.get('from_name') or 'someone')}: {m.get('subject', '(no subject)')[:80]}"
+             f" ({(datetime.now(timezone.utc) - _when(m)).days}d)" for m in stale]
+    try:
+        nova_config.post_both(":mailbox_with_mail: *Herd letters waiting more than two days for a reply*\n"
+                              + "\n".join(lines), slack_channel=SLACK_CHANNEL)
+        state["nudged_uids"] = (nudged + [m.get("uid") for m in stale])[-500:]
+        log(f"Nudged about {len(stale)} unanswered letter(s)")
+    except Exception as e:
+        log(f"WARNING: Failed to post unanswered-letter nudge: {e}")
+
+
 def post_daily_summary(interactions: list[dict]):
     """Post a brief summary to Slack if any interesting interactions happened."""
     if not interactions:
@@ -434,6 +493,7 @@ def main():
         return
 
     log(f"Fetched {len(emails)} emails, filtering for herd members...")
+    nudge_unanswered(emails, state)
 
     # Filter for herd member emails from the last 24 hours that haven't been processed
     herd_emails = []

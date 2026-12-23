@@ -200,5 +200,44 @@ class TestFrame(unittest.TestCase):
         self.assertNotIn("Starting herd profile analysis", r.stdout)
 
 
+
+class TestUnansweredNudge(unittest.TestCase):
+    NOW = datetime(2026, 12, 23, 18, 0, tzinfo=timezone.utc)
+
+    def _m(self, uid, days_ago, subject, addr="friend@example.org"):
+        from datetime import timedelta
+        return {"uid": uid, "from_addr": addr, "from_name": "Friend", "subject": subject,
+                "date": format_datetime(self.NOW - timedelta(days=days_ago))}
+
+    def test_letter_waiting_three_days_is_stale(self):
+        self.assertEqual([m["uid"] for m in hp.stale_letters([self._m("1", 3, "Hello")], [], now=self.NOW)], ["1"])
+
+    def test_reply_sent_afterwards_clears_it(self):
+        sent = [self._m("9", 1, "Re: Hello", "nova@digitalnoise.net")]
+        self.assertEqual(hp.stale_letters([self._m("1", 3, "RE: hello")], sent, now=self.NOW), [])
+
+    def test_reply_sent_before_the_letter_does_not_clear_it(self):
+        sent = [self._m("9", 5, "Hello")]
+        self.assertEqual(len(hp.stale_letters([self._m("1", 3, "Re: Hello")], sent, now=self.NOW)), 1)
+
+    def test_fresh_old_bulk_and_already_nudged_are_skipped(self):
+        inbox = [self._m("1", 1, "new"), self._m("2", 20, "old"), self._m("4", 3, "nudged"),
+                 self._m("3", 3, "news", "jason@buttondown.email"), self._m("5", 3, "acct", "noreply@x.org"),
+                 {"uid": "6", "from_addr": "a@b.org", "subject": "bad date", "date": "garbage"}]
+        self.assertEqual(hp.stale_letters(inbox, [], nudged=["4"], now=self.NOW), [])
+
+    def test_nudge_posts_once_and_remembers(self):
+        letter = self._m("7", 3, "Howdy")
+        letter["date"] = format_datetime(datetime.now(timezone.utc) - __import__("datetime").timedelta(days=3))
+        state = {}
+        hp.nova_config.post_both.reset_mock()
+        with patch.object(hp, "fetch_recent_emails", return_value=[]):
+            hp.nudge_unanswered([letter], state)
+            hp.nudge_unanswered([letter], state)
+        self.assertEqual(hp.nova_config.post_both.call_count, 1)
+        self.assertIn("Howdy", hp.nova_config.post_both.call_args[0][0])
+        self.assertEqual(state["nudged_uids"], ["7"])
+
+
 if __name__ == "__main__":
     unittest.main()
