@@ -248,6 +248,25 @@ class TestFunctional(unittest.TestCase):
         m.tts.assert_not_called()
 
 
+class TestWorkDirCleanup(unittest.TestCase):
+    def test_to_out_delivers_the_mp4_and_removes_the_work_dir(self):
+        with tempfile.TemporaryDirectory() as t:
+            work = Path(t) / "speaks" / "slug"; work.mkdir(parents=True)
+            (work / "final.mp4").write_bytes(b"mp4"); (work / "narration.wav").write_bytes(b"x" * 10)
+            out = Path(t) / "NovaSpeaks-slug.mp4"
+            ns.to_out(work / "final.mp4", out)
+            self.assertEqual(out.read_bytes(), b"mp4")
+            self.assertFalse(work.exists())
+            self.assertTrue(work.parent.exists())      # only this render's dir, never its parent
+
+    def test_failed_copy_keeps_the_work_dir(self):
+        with tempfile.TemporaryDirectory() as t:
+            work = Path(t) / "slug"; work.mkdir(); (work / "final.mp4").write_bytes(b"mp4")
+            with patch.object(ns.time, "sleep"), self.assertRaises(OSError):
+                ns.to_out(work / "final.mp4", Path(t) / "no-such-dir" / "o.mp4")
+            self.assertTrue((work / "final.mp4").exists())
+
+
 class TestFrame(unittest.TestCase):
     def test_help_exits_zero_and_import_clean(self):
         env = {**os.environ, "NOVA_TEST_QUIET": "1"}

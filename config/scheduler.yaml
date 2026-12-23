@@ -684,6 +684,12 @@ tasks:
     timeout: 1800                    # 2026-10-15: was 300 — a sweep that reaps a render scp's + uploads it to YouTube (2-16 min); 14 timeouts/4d killed uploads mid-way (done rows left without youtube_id). Matches the in-script upload timeout; overlap: skip keeps it single.
     overlap: skip
 
+  log_rotate_studio:               # 2026-12-23: log_rotate only ran from scheduler-core (a Linux node), so the Studio's own
+    script: nova_log_rotate.py     # ~/.openclaw/logs went unrotated since April (7.6 GB, ollama.log 1.9 GB). Distinct id: runs on this host.
+    schedule: cron 30 3 * * *
+    timeout: 300
+    overlap: skip
+
   op_sync:
     script: nova_op_sync.py
     schedule: every 1h

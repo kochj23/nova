@@ -101,7 +101,7 @@ def main():
     # Rotate large log files
     log_files_rotated = 0
     if LOGS_DIR.exists():
-        for log_file in sorted(LOGS_DIR.glob("*.log")):
+        for log_file in sorted(LOGS_DIR.rglob("*.log")):   # rglob: subdirs too (openwebui/ held a 326 MB log)
             freed = trim_log_file(log_file)
             if freed > 0:
                 log(f"  {log_file.name}: freed {freed / 1024:.0f}KB")

@@ -492,7 +492,10 @@ def to_out(src, out):
     import shutil
     for i in range(4):
         try:
-            shutil.copyfile(src, str(out) + ".part"); os.replace(str(out) + ".part", out); os.remove(src); return
+            shutil.copyfile(src, str(out) + ".part"); os.replace(str(out) + ".part", out)
+            # The work dir (narration.wav, clips, part wavs: ~0.5-1 GB) is dead weight once the mp4 is on the NAS:
+            # 266 of them filled 139 GB of the Studio boot SSD by 2026-12-23. A re-render just re-voices.
+            shutil.rmtree(Path(src).parent, ignore_errors=True); return
         except OSError as e:
             if i == 3: raise
             log(f"copy to {out} failed ({e}); retry in 20 s"); time.sleep(20)

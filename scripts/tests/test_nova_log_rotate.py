@@ -93,7 +93,7 @@ class TestSecurity(_Base):
     def test_only_openclaw_cron_runs_and_logs_are_in_scope(self):
         self.assertIn('Path.home() / ".openclaw/cron/runs"', SRC)
         self.assertIn('Path.home() / ".openclaw/logs"', SRC)
-        self.assertEqual(re.findall(r'\.glob\("([^"]+)"\)', SRC), ["*.jsonl", "*.log"])
+        self.assertEqual(re.findall(r'\.r?glob\("([^"]+)"\)', SRC), ["*.jsonl", "*.log"])
 
     def test_untouched_files_are_never_rewritten(self):
         p = lr.LOGS_DIR / "small.log"; p.write_bytes(b"x" * 100)
