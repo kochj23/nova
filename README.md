@@ -98,7 +98,7 @@ As of **2026-07-27** the fleet also carries an explicit *anti-counterfeit* disci
 | Deep healthcheck | `nova_deep_healthcheck.py` daily 08:00 — FUNCTIONAL probes (Plex has items, mounts populated, recall returns, chat replies) + auto-fix + Slack; "up but not functional isn't up" |
 | Short video | `nova_short_video.py` — her writing → narrated captioned 1080×1920 vertical mp4 (say/XTTS + OpenRouter stills + ffmpeg) |
 | PG primary | **nova-core (.2:5434)** since 2026-09-28 — `.7` + `.10` + `.125` streaming standbys (lag < 5 ms); SCRAM-only auth since 2026-10-03, no LAN trust |
-| Borrowed tongues | 35 sampled languages/creeds + Ferengi Rules anchor (`nova_lexicon.py`; 8 offered per article); the **horror shelf** (2026-09-30): Halloween, Friday the 13th, Elm Street, Cabin in the Woods, Predator, Alien, Romero's Dead, Evil Dead, The Thing — each with the ops metaphor it is secretly about |
+| Borrowed tongues | 35 sampled languages/creeds + Ferengi Rules anchor (`nova_lexicon.py`; 8 offered per article); faiths rotate by least-recent tradition with verbatim lines from the scripture library, tracked in `quote_log` (2026-12-23); the **horror shelf** (2026-09-30): Halloween, Friday the 13th, Elm Street, Cabin in the Woods, Predator, Alien, Romero's Dead, Evil Dead, The Thing — each with the ops metaphor it is secretly about |
 | Tests | 13,245 test functions in 657 files; **every one of the 617 Python scripts** carries a dedicated file with the seven named classes per `tests/CONVENTIONS.md` (Security/Performance/Retry/Unit/Integration/Functional/Frame); whole suite green in one process: 21,605 passed, 0 failed |
 | Memory sources | 254 domains |
 | Gateway | Nova Gateway v2.4.0 (pure Python asyncio, hot-reloadable config) |
@@ -141,6 +141,32 @@ As of **2026-07-27** the fleet also carries an explicit *anti-counterfeit* disci
 ---
 
 ## Infrastructure & Security (June–October 2026)
+
+### A Library She Actually Opens: Quote Rotation, Newer Religions, a Clean Tanakh (2026-12-23)
+
+Jordan noticed Nova quoting Ecclesiastes 1:9 ("no new thing under the sun") constantly. The cause was structural: the faiths block went into every article prompt whole, so the same three Bible verses were always on offer while about 46,000 passages of scripture from more than a dozen traditions sat unused.
+
+| Piece | What it does |
+|---|---|
+| `nova_lexicon.faiths_block(topic)` | Replaces the fixed block in `seasoning()` and `epigraph_block()`. Offers four fixed sayings, one per tradition, least recently used first, plus three verbatim lines from the scripture vectors matched to the topic (`scripture_lines()`). |
+| `nova_ops.quote_log` | One row per line offered and per line used (`event`, `tradition`, `citation`, `quote`, `context`). A used line rests 30 days and is named as resting in later prompts. |
+| `nova_lexicon.note_used(text, context)` | Called from `nova_journal.publish_hugo` and after a successful `nova_herd_mail.sh` send; records which offered or fixed sayings appear in the finished text. Never raises. |
+| `nova_ingest_scripture.py` | Four new vectors: `latter_day_saints` (Doctrine and Covenants, Pearl of Great Price), `jehovahs_witnesses` (Russell, *Studies in the Scriptures*), `bahai` (nine Baháʼí World Centre etexts), `wicca` (Leland, *Aradia*). |
+| `nova_ingest_tanakh.py` | The JPS 1917 text now comes from Sefaria, one chapter per request, stored with chapter and verse. The Internet Archive scan it replaced read "Lorp" for "LORD" in 1,918 of 2,758 passages; those rows are superseded, not deleted. |
+
+```mermaid
+flowchart LR
+    LOG[("quote_log")] -->|least recent traditions, resting lines| FB["faiths_block(topic)"]
+    LIB[("scripture vectors")] -->|verbatim lines| FB
+    FB --> PROMPT["article or letter prompt"]
+    PROMPT --> OUT["published article / sent letter"]
+    OUT -->|note_used| LOG
+    FB -->|offered| LOG
+```
+
+Left out on purpose: the New World Translation, *Zhuan Falun*, Gardner's Book of Shadows and Valiente's Charge of the Goddess are in copyright or have unclear rights. The Baháʼí texts are in copyright but their owner grants free redistribution, so they are the one exception to the ingester's public-domain rule. Under pytest `faiths_block` touches no database. For a hand-written letter: `python3 -c "import nova_lexicon as L; print(L.faiths_block('<topic>')); print(L.military_block('<topic>'))"`.
+
+**Also this week.** `nova_herd_profiles.py` now posts a Slack line for any herd letter that has waited two to fourteen days with nothing sent on its thread, once per letter (the inbox had gone unanswered for nineteen days while this job read it nightly). `nova_fishbowl_summaries.py` builds each dossier from every stream on file with whole-word matching, asks the model to rule each name a person, not a person, or an alias, and rewrites a dossier only when new streams mention that person.
 
 ### Rosetta — Bring Whatever You've Got, It Gets AI (2026-11-10)
 
