@@ -420,7 +420,9 @@ FAITH_OFFER, SCRIPTURE_OFFER, FAITH_BENCH_DAYS = 4, 3, 30
 SCRIPTURE_VECTORS = {   # memory vector -> the tradition it is logged under
     "bible": "Christianity", "ethiopian_bible": "Ethiopian Orthodox", "tanakh": "Judaism", "quran": "Islam",
     "book_of_mormon": "Latter-day Saints", "latter_day_saints": "Latter-day Saints",
-    "jehovahs_witnesses": "Jehovah's Witnesses", "bahai": "Baháʼí", "wicca": "Wicca",
+    # ponytail: jehovahs_witnesses (Russell) is searchable but not offered for quoting, the Internet Archive
+    # OCR reads "Thf Time is at Hand"; add it here once a clean text is ingested
+    "bahai": "Baháʼí", "wicca": "Wicca",
     "taoism": "Taoism", "shinto": "Shinto", "hinduism": "Hinduism", "buddhism": "Buddhism",
     "confucianism": "Confucianism", "jainism": "Jainism", "sikhism": "Sikhism",
     "zoroastrianism": "Zoroastrianism", "egyptian_book_of_the_dead": "Ancient Egypt",
