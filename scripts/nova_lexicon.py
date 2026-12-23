@@ -441,11 +441,11 @@ def _faith_items():
     for line in FAITHS.splitlines()[1:]:
         if line.startswith("RULES:"):
             break
-        label = None
+        label = line.split()[0].rstrip(":")              # e.g. "Jokes", for a line whose label is a long clause
         for part in line.strip().split(" · "):
             m = re.match(r'([A-Z][^:"]{2,40}): ', part)
             label = m.group(1) if m else label
-            out.append((label or part.split()[0], part))
+            out.append((label, part))
     return out
 
 
