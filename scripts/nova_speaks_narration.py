@@ -13,7 +13,7 @@ before (and around) XTTS:
                     name in the output must be in the input — else the original is used. Fail open. Cached in PG
                     (nova_speaks_rewrites) by paragraph hash, so re-renders don't recompute.
   A  spoken()       deterministic spoken form: temperatures, units, money, times, dates, ordinals, ranges, versions,
-                    CVE ids, IPs, acronyms (letter-spaced so XTTS spells them), symbols, emoji out. Pure function.
+                    CVE ids, IPs, acronyms (dotted, U.D.M, so XTTS spells them), symbols, emoji out. Pure function.
   C  BackCheck      every voiced part is transcribed (mlx-whisper on Macs, faster-whisper on Linux) and compared to
                     its text (WER) plus a seconds-per-character sanity bound; a bad part is re-synthesized with another
                     seed (3 tries max, best kept). Stats go to the render's QUALITY line -> nova_speaks_renders.quality.
@@ -31,9 +31,11 @@ ROUTER = os.environ.get("NOVA_SPEAKS_ROUTER", nova_llm.ROUTERS[1])   # a second 
 MODEL = os.environ.get("NOVA_SPEAKS_REWRITE_MODEL", "background")   # router intent (qwen3.5:9b, thinking off)
 REWRITE_TIMEOUT = float(os.environ.get("NOVA_SPEAKS_REWRITE_TIMEOUT", "30"))
 PROMPT_VERSION = "ear-v1"
-WER_MAX = 0.35
-MAX_TRIES = 3
-XTTS_KW = dict(temperature=0.65, repetition_penalty=7.0, top_k=40, top_p=0.80, length_penalty=1.0)
+WER_MAX = 0.25          # 2026-12-24: was 0.35 — a part with a third of its words wrong was passing
+MAX_TRIES = 4
+# 2026-12-24: back to the XTTS v2 defaults. The tightened set (0.65 / 7.0 / 40 / 0.80) garbled 3 of 14 hard clips in an
+# A/B against 1 of 14 here (independent large-v3-turbo transcription).
+XTTS_KW = dict(temperature=0.75, repetition_penalty=5.0, top_k=50, top_p=0.85, length_penalty=1.0)
 
 
 def log(m): print(f"[nova-speaks {time.strftime('%H:%M:%S')}] {m}", flush=True)
@@ -215,7 +217,10 @@ def _month(name):
 
 
 def _spell(tok):
-    return " ".join(tok)
+    """U.D.M — dotted, not letter-spaced. 2026-12-24 A/B: 'C I S A' sent XTTS into German-sounding gibberish
+    ('zeperedi isa', 'kfc yapan'); dotted letters garbled far fewer clips. No trailing dot: it would read as a sentence
+    end to the capitalizer and to split_parts."""
+    return ".".join(tok)
 
 
 def segment(w: str) -> str:
@@ -243,12 +248,12 @@ def _acronyms(t: str) -> str:
 
     def one(m):
         w, plural = m.group(1), m.group(2) or ""
-        if w in ALWAYS_SPELL: return _spell(w) + (" s" if plural else "")
+        if w in ALWAYS_SPELL: return _spell(w) + (".s" if plural else "")
         if w in SAY_AS_WORD: return (w.capitalize() if len(w) > 3 else w) + plural
         if w == "OK": return "okay"
         if w in CAPS_WORDS or (len(w) >= 3 and _is_word(w + plural)): return (w + plural).lower()
-        if len(w) >= 6 and not plural: return w.capitalize()               # long all-caps words are emphasis
-        return _spell(w) + (" s" if plural else "")
+        if len(w) >= 5 and not plural: return w.capitalize()               # long all-caps words are emphasis or a tag (CYBER), never spelled
+        return _spell(w) + (".s" if plural else "")
     return re.sub(r"\b([A-Z]{2,6})(s)?\b", one, t)
 
 
@@ -273,7 +278,7 @@ def spoken(text: str) -> str:
     t = re.sub(r"\biOS\b", "eye O S", t); t = re.sub(r"\bmacOS\b", "mac O S", t); t = re.sub(r"\btvOS\b", "T V O S", t)
     t = re.sub(r"\bAI's\b", "A I's", t)
     # CVE ids, IPs (+ optional port / CIDR), versions
-    t = re.sub(r"\bCVE-(\d{4})-(\d{4,7})\b", lambda m: f"C V E {year(int(m.group(1)))}, {digits(m.group(2))}", t)
+    t = re.sub(r"\bCVE-(\d{4})-(\d{4,7})\b", lambda m: f"C.V.E {year(int(m.group(1)))}, {digits(m.group(2))}", t)
 
     def ip(m):
         parts = m.group(1, 2, 3, 4)

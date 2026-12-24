@@ -94,18 +94,18 @@ class TestUnit(unittest.TestCase):
     def test_versions_cves_ips(self):
         self.assertEqual(S("15.8.1"), "fifteen point eight point one")
         self.assertEqual(S("v2"), "version two")
-        self.assertEqual(S("CVE-2026-12345"), "C V E twenty twenty-six, one two three four five")
+        self.assertEqual(S("CVE-2026-12345"), "C.V.E twenty twenty-six, one two three four five")
         self.assertEqual(S("192.168.1.6"), "one nine two dot one six eight dot one dot six")
         self.assertEqual(S("10.0.0.1:22"), "one zero dot zero dot zero dot one port twenty-two")
         self.assertEqual(S("999.1.1.1").split()[0], "nine")                    # not an IP: still no digits left
 
     def test_acronyms(self):
-        self.assertEqual(S("The UDM IPS on the NAS"), "The U D M I P S on the N A S")
-        self.assertEqual(S("GPU and AI"), "G P U and A I")
+        self.assertEqual(S("The UDM IPS on the NAS"), "The U.D.M I.P.S on the N.A.S")
+        self.assertEqual(S("GPU and AI"), "G.P.U and A.I")
         self.assertEqual(S("NASA and NATO"), "Nasa and Nato")                    # said as words, never all caps
-        self.assertEqual(S("CVEs"), "C V E s")
+        self.assertEqual(S("CVEs"), "C.V.E.s")
         self.assertEqual(S("This is NOT FINE AT ALL"), "This is not fine at all")
-        self.assertEqual(S("the LED on the MAC"), "the L E D on the M A C")
+        self.assertEqual(S("the LED on the MAC"), "the L.E.D on the M.A.C")
         self.assertEqual(S("OK"), "okay")
         self.assertEqual(S("IPv6"), "I P v six")
         self.assertEqual(S("World War II"), "World War two")
@@ -114,10 +114,10 @@ class TestUnit(unittest.TestCase):
         self.assertEqual(S("A → B"), "A to B")
         self.assertEqual(S("salt & pepper"), "salt and pepper")
         self.assertEqual(S("read/write"), "read or write")
-        self.assertEqual(S("TCP/IP"), "T C P slash I P")
+        self.assertEqual(S("TCP/IP"), "T.C.P slash I.P")
         self.assertEqual(S("and/or"), "and or")
         self.assertEqual(S("±3"), "plus or minus three")
-        self.assertEqual(S("The box (a NAS) — hot"), "The box, a N A S, hot")
+        self.assertEqual(S("The box (a NAS) — hot"), "The box, a N.A.S, hot")
         self.assertEqual(S("one; two"), "one. Two")
         self.assertEqual(S("just... vibed"), "just... vibed")
 
@@ -325,11 +325,11 @@ class TestRetry(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             synth, seeds = _synth_files(d)
             st = nn.new_stats("fake")
-            w = nn.synth_checked(synth, "some words to say", f"{d}/p.wav", _Checker([0.9, 0.5, 0.7]), st, lambda p: 1.2)
-            self.assertEqual(len(seeds), 3); self.assertEqual(len(set(seeds)), 3)
+            w = nn.synth_checked(synth, "some words to say", f"{d}/p.wav", _Checker([0.9, 0.5, 0.7, 0.8]), st, lambda p: 1.2)
+            self.assertEqual(len(seeds), nn.MAX_TRIES); self.assertEqual(len(set(seeds)), nn.MAX_TRIES)
             self.assertEqual(Path(f"{d}/p.wav").read_bytes().decode(), str(seeds[1]))      # the 0.5 try
             self.assertEqual(w, 0.5)
-            self.assertEqual((st["retries"], st["flagged"], st["parts"]), (3, 1, 1))
+            self.assertEqual((st["retries"], st["flagged"], st["parts"]), (nn.MAX_TRIES, 1, 1))
             self.assertEqual(sorted(os.listdir(d)), ["p.wav"])                           # tries cleaned up
 
     def test_good_first_try_stops(self):
@@ -391,7 +391,7 @@ class TestIntegration(unittest.TestCase):
         self.assertIn("Qapla'", seen_by_llm[0]); self.assertIn("Klingon", seen_by_llm[0])
         text = out[0][1][0]
         self.assertTrue(text.startswith('In Klingon, Kapla, which means "success".'), text)
-        self.assertIn("ninety-one degrees at two fifteen P M. The U D M I P S", text)
+        self.assertIn("ninety-one degrees at two fifteen P M. The U.D.M I.P.S", text)
         self.assertEqual(stats, {"rewritten": 1})
 
     def test_narrate_uses_original_when_guard_rejects(self):
@@ -408,7 +408,7 @@ class TestIntegration(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, patch.object(ns, "_dur", return_value=2.0):
             st = nn.new_stats("fake")
             ns.speak(tts, "Short sentence with some words.", f"{d}/a.wav", _Checker([0.1]), st)
-        self.assertEqual(tts.kw[0]["temperature"], 0.65)
+        self.assertEqual(tts.kw[0]["temperature"], nn.XTTS_KW["temperature"])
         self.assertIn("repetition_penalty", tts.kw[0])
         self.assertEqual(st["parts"], 1)
 
