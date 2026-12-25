@@ -79,6 +79,7 @@ PRUNE = r"\( -name '#recycle' -o -name '@eaDir' -o -name '#snapshot' -o -name '#
 SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
             "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4"]
 SETTLE_S = 60
+RSYNC_STREAMS = int(os.environ.get("NAS_RSYNC_STREAMS", 1))      # parallel rsyncs for a big catch-up; 1 = classic
 RSYNC_TIMEOUT = int(os.environ.get("NAS_RSYNC_TIMEOUT", 14400))   # a monthly catch-up of several TB needs far more than 4 h
 SOFT_DELETE_DAYS = 30
 GUARD_MIN, GUARD_PCT = 500, 1.0     # soft-delete cap: max(500 files, 1% of the share)
@@ -391,6 +392,8 @@ def rsync_files(name, cifs_src, local_dst, tosync_file, tag="full"):
     if "UNMOUNTED" in (g.stdout or ""):
         ssh(SYNO, f"rm -f {remote_list}", 60, capture_output=True)
         return 32, 0, 0
+    if RSYNC_STREAMS > 1:
+        return _rsync_streams(remote_list, cifs_src, local_dst, tosync_file, RSYNC_STREAMS)
     p = ssh(SYNO,
             f"rsync -rlt --no-perms --no-owner --stats --ignore-missing-args --from0 "
             f"--files-from={remote_list} --exclude='/{DELETED}/' {cifs_src}/ {local_dst}/; "
@@ -399,6 +402,36 @@ def rsync_files(name, cifs_src, local_dst, tosync_file, tag="full"):
     m = re.search(r"RC=(\d+)", p.stdout or "")
     files, nbytes = parse_stats(p.stdout)
     return (int(m.group(1)) if m else 99), files, nbytes
+
+
+def _rsync_streams(remote_list, cifs_src, local_dst, tosync_file, n):
+    """N rsyncs at once over a round-robin split of the list (NAS_RSYNC_STREAMS). A catch-up of millions of small
+    files is limited by one metadata lookup per file over CIFS (~300/s measured 2026-12-24: 110 min to list 2M
+    files before a byte moved); streams multiply that. Returns (rc, files, bytes) summed over the streams.
+    The whole list is already uploaded at remote_list; each stream gets remote_list.<k>."""
+    with open(tosync_file, "rb") as f:
+        rels = [r for r in f.read().split(b"\0") if r]
+    ks = [k for k in range(n) if rels[k::n]]            # never upload an empty list: an empty name means "."
+    for k in ks:
+        ssh(SYNO, f"cat > {remote_list}.{k}", 300, input=b"\0".join(rels[k::n]) + b"\0")
+    seq = " ".join(str(k) for k in ks)
+    p = ssh(SYNO,
+            f"for k in {seq}; do ( rsync -rlt --no-perms --no-owner --stats --ignore-missing-args --from0 "
+            f"--files-from={remote_list}.$k --exclude='/{DELETED}/' {cifs_src}/ {local_dst}/ > {remote_list}.$k.out 2>&1; "
+            f"echo RC=$? >> {remote_list}.$k.out ) & done; wait; "
+            f"for k in {seq}; do echo ==STREAM; cat {remote_list}.$k.out; unlink {remote_list}.$k; unlink {remote_list}.$k.out; done; "
+            f"unlink {remote_list}",
+            RSYNC_TIMEOUT, capture_output=True, text=True)
+    rcs, files, nbytes = [], 0, 0
+    for block in (p.stdout or "").split("==STREAM")[1:]:
+        m = re.search(r"RC=(\d+)", block)
+        rcs.append(int(m.group(1)) if m else 99)
+        f_, b_ = parse_stats(block)
+        files, nbytes = files + (f_ or 0), nbytes + (b_ or 0)
+    if len(rcs) != len(ks) or not ks:
+        return 99, None, None
+    bad = [r for r in rcs if r not in (0, 24)]
+    return (bad[0] if bad else max(rcs)), files, nbytes
 
 
 def job_of(name):

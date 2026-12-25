@@ -225,6 +225,25 @@ class TestRetry(_Base):
         with patch.object(nr.subprocess, "run", side_effect=run):
             self.assertEqual(nr.rsync_files("nas", "/src", "/dst", str(lst)), (32, 0, 0))
 
+    def test_streams_split_the_list_sum_the_stats_and_keep_the_worst_rc(self):
+        lst = Path(self.tmp.name) / "to.lst"
+        lst.write_bytes(b"a\0b\0c\0d\0e\0")
+        seen = {}
+
+        def run(cmd, **kw):
+            remote = cmd[-1]
+            if remote.startswith("cat > ") and remote[-2] == ".":
+                seen[remote[-1]] = kw["input"]
+            if remote.startswith("for k in"):
+                self.assertNotIn("--delete", remote)
+                out = "".join("==STREAM\nNumber of regular files transferred: 2\nTotal transferred file size: 10 bytes\n"
+                              f"RC={rc}\n" for rc in (0, 23, 24))
+                return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        with patch.object(nr.subprocess, "run", side_effect=run), patch.object(nr, "RSYNC_STREAMS", 3):
+            self.assertEqual(nr.rsync_files("nas", "/src", "/dst", str(lst)), (23, 6, 30))
+        self.assertEqual(seen, {"0": b"a\0d\0", "1": b"b\0e\0", "2": b"c\0"})          # every path once, no empty list
+
     def test_failed_incremental_retries_same_window(self):
         self.marker["nas"] = OLD
         fake = _Fake(incr=[("f", "x.txt", 1, OLD)], rsync_rc=12)
