@@ -41,7 +41,7 @@ OLD = NOW - 3600
 def _full(entries, clock=NOW):
     """find_to output: clock record then 'size\\tmtime\\tctime\\trel'."""
     return f"{clock}\0".encode() + b"".join(
-        f"{s}\t{m}\t{m}\t{p}\0".encode() for p, s, m in entries)
+        f"{s}\t{m}\t{m}\t{p}\0".encode() for p, s, m in entries) + f"{nr.SCAN_END}\0".encode()
 
 
 def _incr(entries, clock=NOW):
@@ -166,7 +166,7 @@ class TestSecurity(_Base):
         unas = [r for h, r in fake.calls if h == nr.UNAS]
         self.assertTrue(unas)
         for r in unas:
-            self.assertRegex(r, r"^date \+%s\.%N; printf '\\0'; cd '.*' && nice -n 19 ionice -c3 find \.")
+            self.assertRegex(r, r"^date \+%s\.%N; printf '\\0'; cd '.*' \\|\\| exit 1; nice -n 19 ionice -c3 find \.")
             self.assertNotRegex(r, r"\b(rm|mv|rsync|touch|mkdir|tee)\b|>\s*/")
 
     def test_mover_refuses_absolute_dotdot_and_trash_paths(self):
@@ -516,8 +516,21 @@ class TestFunctional(_Base):
         def fake(cmd, **kw):
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
         rc, posts = self.run_main(["external"], fake)
-        self.assertEqual(rc, 0)
-        self.assertTrue(any("find produced no output" in p for p in posts))
+        self.assertEqual(rc, 1)                      # 2026-12-25: an empty or cut-off scan is a failed run, not a skip
+        self.assertTrue(any("empty or incomplete" in p for p in posts))
+
+    def test_cut_off_scan_is_a_failure_and_copies_nothing(self):
+        # the Synology NIC hung mid-scan: half a listing must never be diffed
+        fake = _Fake()
+        whole = fake.__call__
+        def cut(cmd, **kw):
+            if "find ." in cmd[-1] and cmd[-2] == nr.SYNO:
+                kw["stdout"].write(_full(SYNO)[:-len(nr.SCAN_END) - 1]); kw["stdout"].flush()
+                return subprocess.CompletedProcess(cmd, 255, stdout="", stderr="")
+            return whole(cmd, **kw)
+        rc, posts = self.run_main(["--apply", "nas"], cut)
+        self.assertEqual(rc, 1)
+        self.assertEqual(fake.remotes("rsync"), [])
 
 
 class TestFrame(unittest.TestCase):

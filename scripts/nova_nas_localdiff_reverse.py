@@ -81,6 +81,7 @@ PRUNE = r"\( -name '#recycle' -o -name '@eaDir' -o -name '#snapshot' -o -name '#
 SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
             "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4"]
 SETTLE_S = 60
+SCAN_END = "#SCAN_COMPLETE#"            # last record of a whole listing; has no tabs, so scan_records skips it
 RSYNC_STREAMS = int(os.environ.get("NAS_RSYNC_STREAMS", 1))      # parallel rsyncs for a big catch-up; 1 = classic
 RSYNC_TIMEOUT = int(os.environ.get("NAS_RSYNC_TIMEOUT", 14400))   # a monthly catch-up of several TB needs far more than 4 h
 SOFT_DELETE_DAYS = 30
@@ -146,11 +147,19 @@ def find_to(host, path, outfile, timeout=2400):
 
     The first record is the host's own clock (so settle cutoffs never depend on clock skew).
     Returns (bytes written, host epoch or None)."""
-    remote = (f"date +%s.%N; printf '\\0'; cd {path!r} && {_nice(host)} find . {PRUNE} "
-              f"-type f -printf '%s\\t%T@\\t%C@\\t%P\\0'")
+    # The end marker proves the listing is whole. 2026-12-25: the Synology NIC hung mid-scan, the listing stopped at
+    # 1.9M of 4.0M files, and the diff asked to re-copy 2M files (6.2 TB) that were already there.
+    remote = (f"date +%s.%N; printf '\\0'; cd {path!r} || exit 1; {_nice(host)} find . {PRUNE} "
+              f"-type f -printf '%s\\t%T@\\t%C@\\t%P\\0'; printf '{SCAN_END}\\0'")
     with open(outfile, "wb") as f:
         ssh(host, remote, timeout, stdout=f, stderr=subprocess.DEVNULL)
     size = os.path.getsize(outfile)
+    if size:
+        with open(outfile, "rb") as f:
+            f.seek(max(0, size - len(SCAN_END) - 1))
+            if f.read() != SCAN_END.encode() + b"\0":
+                print(f"scan of {host}:{path} is incomplete (no end marker) - treating as failed", flush=True)
+                return 0, None
     return size, _clock_of(outfile) if size else None
 
 
@@ -683,8 +692,8 @@ def run_full(name, usrc, sdst, cifs, a):
         fu, fd = ex.submit(find_to, UNAS, usrc, sf), ex.submit(find_to, SYNO, sdst, df)
         (su, unas_now), (sd, _) = fu.result(), fd.result()
     if su == 0 or sd == 0:
-        slack(f":warning: {name}: find produced no output on one side — skipping.")
-        return True
+        slack(f":warning: {name}: the scan of one side is empty or incomplete — nothing copied, counted as FAILED.")
+        return False
     dst = load_sizes(df)
     cutoff = (unas_now or time.time()) - a.settle
     src_set, todo, deferred, want_bytes = set(), [], 0, 0
