@@ -74,8 +74,10 @@ CIFS_OPTS = "credentials=/root/.unascreds,iocharset=utf8,vers=3.0,uid=1026,gid=1
 # through and the reverse rsync failed rc=23 daily since 2026-09-20. 2026-10-17: + #nova_deleted.
 # 2026-12-24 (Jordan): "the frigate files don't need to be copied over" — camera footage rolls over by design and one
 # corrupt segment reported 22.9 TB. The top-level frigate/ tree is neither scanned nor copied on either side.
-EXCL = re.compile(r"@eaDir|(^|/)#recycle|(^|/)#snapshot|(^|/)#nova_deleted(/|$)|\.DS_Store$|\.app/|^frigate/")
-PRUNE = r"\( -name '#recycle' -o -name '@eaDir' -o -name '#snapshot' -o -name '#nova_deleted' -o -path './frigate' \) -prune -o"
+# DerivedData* (Xcode build cache, regenerable) was 1.68M of the 2.07M files in the 2026-12-24 catch-up and 141 GB:
+# at ~300 file lookups a second over CIFS it alone cost hours. Skipped the same way.
+EXCL = re.compile(r"@eaDir|(^|/)#recycle|(^|/)#snapshot|(^|/)#nova_deleted(/|$)|\.DS_Store$|\.app/|^frigate/|(^|/)DerivedData[^/]*/")
+PRUNE = r"\( -name '#recycle' -o -name '@eaDir' -o -name '#snapshot' -o -name '#nova_deleted' -o -path './frigate' -o -name 'DerivedData*' \) -prune -o"
 SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
             "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4"]
 SETTLE_S = 60
