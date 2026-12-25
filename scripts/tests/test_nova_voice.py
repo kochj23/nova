@@ -115,7 +115,7 @@ class TestFunctional(unittest.TestCase):
             p = nv.system_prompt(nv.CONTEXT_CHAT, flavor=False)
         self.assertTrue(p.startswith(nv.NOVA_VOICE))
         self.assertIn("FACTS", p)
-        self.assertTrue(p.endswith("\n" + nv.CONTEXT_CHAT))
+        self.assertTrue(p.endswith("\n" + nv.CONTEXT_CHAT + nv.LENGTH_RULE))       # the no-minimum rule goes last
 
     def test_live_facts_formats_memory_count_and_ground_truth(self):
         class _Cur:

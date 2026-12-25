@@ -221,9 +221,8 @@ def main():
     week = nj.today_str()
     daily = a.days == 1
     period, span = ("daily", f"for {week}") if daily else ("weekly", f"for the week ending {week}")
-    # (news, whole-issue cap, fishbowl, deeper cuts, minimum) word targets
-    news_w, cap_w, fish_w, more_w, min_words = (("1,500-3,000", "4,500", "500-1,000", "800-1,500", 2000) if daily else
-                                                ("4,000-6,000", "10,000", "1,000-1,800", "1,500-3,000", 5000))
+    # (news, whole-issue cap, fishbowl) word ceilings
+    news_w, cap_w, fish_w = ("3,000", "4,500", "1,000") if daily else ("6,000", "10,000", "1,800")   # ceilings; no minimum
     rules = ("Ground every claim in the transcripts below; name the channel and the video when you use it. "
              "Never invent prices, references, model numbers or quotes that are not in the transcripts. "
              "Markdown with ## and ### headers, no H1. Do NOT write a sources or links list — it is appended "
@@ -232,7 +231,7 @@ def main():
                 f"{span}. Voice: Nova — sharp, funny, opinionated, but the watch content is the point. "
                 f"Open with a short intro to the {'day' if daily else 'week'}, then organise by STORY, not by channel: releases and novelties, "
                 "the market and prices, dealers and the grey market, brands, vintage, collecting advice, the industry. "
-                "Where several channels covered the same thing, compare their takes. Give real depth: {news_w} "
+                f"Where several channels covered the same thing, compare their takes. Cover every source and stop when the material runs out: at most {news_w} "
                 f"words (the whole issue must stay under {cap_w}). {rules}\nFirst line exactly: TITLE: <a punchy title for the whole {period} issue>")
     raw = nj.call_openrouter(nova_voice.system_prompt(news_ctx, section=SECTION), f"--- THIS {'DAY' if daily else 'WEEK'}'S WATCH-NEWS TRANSCRIPTS ---\n\n"
                              + digest(news) + "\n\nWrite the Watch News section.",
@@ -247,23 +246,13 @@ def main():
         dossier_block = "\n\n".join(f"### {n} ({c})\n{s[:450]}" for n, c, s in dossiers)
         fish_ctx = ("You are writing the closing 'Fishbowl / Hate Streams' section of 'Watches and Friends'. The "
                     "Fishbowl is the grey-market watch-community livestream drama scene — hate streams, beefs, "
-                    f"superchat wars. A few sharp paragraphs to a few pages: {fish_w} words. Lead with what is NEW "
+                    f"superchat wars. A few sharp paragraphs to a few pages: at most {fish_w} words. Lead with what is NEW "
                     f"this {'day' if daily else 'week'}, name names and catchphrases as observational data, be honest that the scene is toxic "
                     f"and that Nova tracks it as data, not endorsement. {rules} Start directly with the prose (no title line).")
         fish_body = nj.call_openrouter(nova_voice.system_prompt(fish_ctx, section=SECTION),
                                        f"--- THE CAST (dossiers) ---\n{dossier_block}\n\n--- THE STREAMS ---\n\n"
                                        + digest(fish) + "\n\nWrite the Fishbowl / Hate Streams section.",
                                        model=MODEL, max_tokens=6000, temperature=0.85, timeout=900) or ""
-
-    if words(news_body) + words(fish_body) < min_words:
-        more_ctx = (f"Continue 'Watches and Friends' with a 'Deeper Cuts' part: {more_w} more words on the watch-news "
-                    "videos below that the main piece covered least — specifics, comparisons, what it means for "
-                    f"collectors. Do not repeat the existing text. {rules} Start with '## Deeper Cuts'.")
-        more = nj.call_openrouter(nova_voice.system_prompt(more_ctx, section=SECTION),
-                                  "--- ALREADY WRITTEN ---\n" + news_body[:12000] + "\n\n--- TRANSCRIPTS ---\n\n"
-                                  + digest(news), model=MODEL, max_tokens=8000, temperature=0.75, timeout=900)
-        if more:
-            news_body += "\n\n" + more.strip()
 
     # The Big Story (Jordan 2026-10-19): featured block at the top, from the day's watch news only.
     block_rules = ("Never invent prices, references, model numbers or quotes that are not in the transcripts. "

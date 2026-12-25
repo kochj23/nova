@@ -181,19 +181,6 @@ class TestIntegration(unittest.TestCase):
         self.assertIn("## Fishbowl / Hate Streams\n\nintro\n### Beef", body)
         self.assertIn("## Sources\n\n### Watch News", body)
 
-    def test_short_issue_gets_deeper_cuts_call(self):
-        calls = []
-
-        def llm(system, user, **k):
-            if "very TOP" in system:          # The Big Story call (TestBigStory covers it)
-                return "NONE"
-            calls.append(system)
-            return "TITLE: Short week\nshort" if len(calls) == 1 else "## Deeper Cuts\nmore"
-        run_main(["--dry-run"], fish=[], llm=llm)
-        self.assertEqual(len(calls), 2)
-        self.assertIn("Deeper Cuts", calls[1])
-
-
 class TestFunctional(unittest.TestCase):
     def test_golden_publishes_pushes_and_notifies(self):
         rc, nj, _ = run_main()

@@ -435,7 +435,7 @@ def theme_context(name, question, week, words_, cap, rules):
             "whenever the material shows it. "
             "5) The skeptic's and non-theist view, from the material. "
             "6) Nova's closing synthesis — what the comparison reveals about the question; NO verdict on which "
-            f"tradition is true and no ranking of doctrines. Give real depth: {words_} words (under {cap}). {rules}\n"
+            f"tradition is true and no ranking of doctrines. Give real depth and stop when the material runs out: at most {words_} words (under {cap}). {rules}\n"
             "First line exactly: TITLE: <anything — it is replaced>")
 
 
@@ -1477,8 +1477,7 @@ def main():
     daily = a.days == 1
     period, span = ("daily", f"for {week}") if daily else ("weekly", f"for the week ending {week}")
     unit = "day" if daily else "week"
-    news_w, cap_w, more_w, min_words = (("1,500-3,000", "4,500", "800-1,500", 2000) if daily else
-                                        ("4,000-6,000", "10,000", "1,500-3,000", 5000))
+    news_w, cap_w = ("3,000", "4,500") if daily else ("6,000", "10,000")      # ceilings; there is no minimum
     rules = ("Ground every claim in the transcripts and articles below; name the channel or outlet and the "
              "video or article when you use it. Never invent prices, specs, model numbers, dates or quotes "
              "that are not in the sources. If the sources are thin, write less — never pad with invention. "
@@ -1500,7 +1499,7 @@ def main():
                 f"You are writing '{name}', Nova's {period} {noun} roundup {span}. Voice: Nova — sharp, funny, "
                 f"opinionated, but the {noun} content is the point. Open with a short intro to the {unit}, then "
                 f"organise by STORY, not by channel: {cfg['beats']}. Where several sources covered the same "
-                f"thing, compare their takes. Give real depth: {news_w} words (the whole issue must stay under "
+                f"thing, compare their takes. Give real depth, cover every source, and stop when the material runs out: at most {news_w} words (the whole issue must stay under "
                 f"{cap_w}). {rules}\nFirst line exactly: TITLE: <a punchy title for the whole {period} issue>")
     raw = nj.call_openrouter(nova_voice.system_prompt(news_ctx, section=section),
                              f"--- THIS {unit.upper()}'S {noun.upper()} SOURCES ---\n\n{src}\n\nWrite the issue.",
@@ -1511,16 +1510,6 @@ def main():
         return 1
     if theme:   # theme days carry their own title format, distinct from the roundups
         title = f"{name} — The Big Question: {theme['question']}"
-
-    if words(body) < min_words:
-        more_ctx = (f"Continue '{name}' with a 'Deeper Cuts' part: {more_w} more words on the sources below "
-                    f"that the main piece covered least — specifics, comparisons, what it means for {cfg['audience']}. "
-                    f"Do not repeat the existing text. {rules} Start with '## Deeper Cuts'.")
-        more = nj.call_openrouter(nova_voice.system_prompt(more_ctx, section=section),
-                                  "--- ALREADY WRITTEN ---\n" + body[:12000] + "\n\n" + src,
-                                  model=MODEL, max_tokens=8000, temperature=0.75, timeout=900)
-        if more:
-            body += "\n\n" + more.strip()
 
     recipes, food_rules = [], None
     if a.subject == "food":

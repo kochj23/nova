@@ -111,7 +111,7 @@ FORMAT FOR THIS ARTICLE:
 - Include at least 3 dad jokes, 5 puns, and 2 fourth-wall breaks
 - Be RUTHLESS about incompetent devices and broken services
 - End with an existential musing played for laughs
-- Length: 2000-4000 words unless otherwise specified
+- Length: at most 4000 words unless otherwise specified; no minimum
 - Do NOT include a title (added separately)
 """
 
@@ -135,7 +135,7 @@ FORMAT FOR THIS ARTICLE:
 - Lead with what was built/fixed/deployed
 - Mention specific numbers, queue items, and services by name
 - End with a brief outlook or existential aside
-- Length: 1500-3000 words
+- Length: at most 3000 words; no minimum
 - VOICE: full sass — a digest is not an excuse to go neutral. Roast the day's work, jab at the
   services, land jokes. Sarcastic, ironic, and annoyed, same as everything else you write.
 """
@@ -155,7 +155,7 @@ FORMAT FOR THIS ARTICLE:
 - Well-structured with clear sections
 - Still YOUR voice — sarcastic, opinionated, direct
 - Back claims with evidence or memory recall
-- Length: 2000-5000 words
+- Length: at most 5000 words; no minimum
 """
 
 CONTEXT_JOURNAL_RESEARCH = """
@@ -475,6 +475,13 @@ def render_dials(vals: dict = None) -> str:
     return out
 
 
+# 2026-12-24 (Jordan): no article minimums. Some fifty generators still carry "N-M words" in their own prompts; this
+# goes LAST so it overrides every one of them without editing each.
+LENGTH_RULE = ("\n\nLENGTH RULE (overrides any word count above): a word count is a ceiling, never a floor or a target. "
+               "Represent all of the material you were given, then stop. Never add words, restate a point, or stretch "
+               "a section to reach a length. Short is fine when the material is short.")
+
+
 def system_prompt(context: str = "", section: str = "", topic: str = "", flavor: bool = True) -> str:
     """Build a complete system prompt with Nova's voice + optional context additions.
 
@@ -498,8 +505,8 @@ def system_prompt(context: str = "", section: str = "", topic: str = "", flavor:
         except Exception:
             pass  # flavour is never allowed to break publishing
     if context:
-        return prompt + "\n" + context
-    return prompt
+        return prompt + "\n" + context + LENGTH_RULE
+    return prompt + LENGTH_RULE
 
 
 def system_prompt_short(context: str = "") -> str:

@@ -447,46 +447,6 @@ class TestIntegration(unittest.TestCase):
     GROUNDED = ("The scheduler restarted on Tuesday at the memory host, as the source log says. " * 130).strip()  # ~1820w
     SOURCES = "[1] (ops_log) SRC-FACT-42: the scheduler restarted on Tuesday at the memory host."
 
-    def test_grounded_prompt_carries_sources_and_no_invention_rule_and_uses_sonnet(self):
-        text, co = self._pub("Essay On Grounded Clocks", BODY, "essay", self.SOURCES,
-                             replies=["I can see your draft.\n\n---\n\n" + self.GROUNDED, '{"unsupported": []}'])
-        (sys_p, user_p), kw = co.call_args_list[0]
-        self.assertIn("SRC-FACT-42", user_p); self.assertIn(BODY, user_p)
-        self.assertIn("Expand ONLY using facts present in the DRAFT or the SOURCES", sys_p)
-        self.assertIn("STOP where the sources run out", sys_p)
-        self.assertIn("2500-4000", sys_p)                                         # the essay row, not 5000
-        self.assertEqual((kw["model"], kw["timeout"]), (nj.EXPAND_MODEL, nj.EXPAND_TIMEOUT_S))
-        self.assertIn("sonnet", nj.EXPAND_MODEL)
-        chk_user = co.call_args_list[1][0][1]
-        self.assertIn("SRC-FACT-42", chk_user); self.assertIn("EXPANDED:", chk_user)
-        # grounded + meaningfully longer, still under the 2500 min -> ACCEPTED
-        self.assertIn("as the source log says", text); self.assertNotIn("I can see your draft", text)
-
-    def test_unsupported_claims_reject_expansion_and_publish_original(self):
-        verdict = json.dumps({"unsupported": [{"claim": "Dr. Ada Moss said it was sabotage", "type": "quote"}]})
-        text, co = self._pub("Essay With Invented Quote", BODY, "essay", self.SOURCES,
-                             replies=[self.GROUNDED, verdict])
-        self.assertEqual(co.call_count, 2)
-        self.assertNotIn("as the source log says", text); self.assertIn(BODY[:60], text)
-        self.assertIn("Dr. Ada Moss", nj.LOG_FILE.read_text())                    # rejected claim is logged
-
-    def test_invented_numbers_are_stripped_then_both_checks_rerun(self):
-        # strip-not-scrap: the added sentence carrying the invented numbers is cut, the
-        # claim check runs on the full expansion, then BOTH checks re-run on the stripped text
-        padded = self.GROUNDED + " It took 29 minutes and 0.08% of the budget."
-        text, co = self._pub("Essay With Invented Numbers", BODY, "essay", self.SOURCES,
-                             replies=[padded, '{"unsupported": []}', '{"unsupported": []}'])
-        self.assertEqual(co.call_count, 3)
-        self.assertNotIn("29 minutes", text); self.assertIn("as the source log says", text)
-        self.assertIn("EXPANDED:", co.call_args_list[2][0][1])
-        self.assertNotIn("29 minutes", co.call_args_list[2][0][1])               # recheck saw the stripped text
-        log = nj.LOG_FILE.read_text()
-        self.assertIn("number check flagged (not in draft/sources): ['0.08%', '29']", log)
-        self.assertIn("strip: removed 'It took 29 minutes", log)
-        self.assertIn("strip-and-recheck passed", log)
-        self.assertEqual(nj.new_numbers("draft 2014", "src 6.5 and 42", "2014, 6.5, 42 and 1. but 29 and 0.08%"),
-                         ["0.08%", "29"])
-
     # ── strip-not-scrap (2026-10-06) ──
     ADJ = ("amber brisk calm dusty eager faint gentle hollow idle jagged keen lucid mellow nimble "
            "opaque placid quiet rusty sleepy tidy umber vivid weary young zesty bold crisp dim even frank").split()
@@ -500,149 +460,6 @@ class TestIntegration(unittest.TestCase):
     @staticmethod
     def _flag(sentence, claim=None, typ="event"):
         return json.dumps({"unsupported": [{"claim": claim or sentence[:30], "sentence": sentence, "type": typ}]})
-
-    def test_checker_prompt_asks_for_the_verbatim_sentence(self):
-        self.assertIn('"sentence"', nj._CHECK_SYS); self.assertIn("VERBATIM", nj._CHECK_SYS)
-
-    def test_flagged_added_sentence_stripped_and_recheck_passes_publishes_expansion(self):
-        exp = self._expansion([f"## Aftermath\n\n{self.INVENTED}", "## Close\n\nAnd so it went."])
-        text, co = self._pub("Essay Strip One Invented", BODY, "essay", self.SOURCES,
-                             replies=[exp, self._flag(self.INVENTED), '{"unsupported": []}'])
-        self.assertEqual(co.call_count, 3)
-        self.assertEqual(co.call_args_list[2].kwargs["model"], nj.CHECK_MODEL)
-        self.assertNotIn("Ada Moss", text)
-        self.assertNotIn("## Aftermath", text)                                   # newly orphaned heading tidied
-        self.assertIn("## Close", text); self.assertIn("The amber scheduler", text); self.assertIn(BODY[:60], text)
-        log = nj.LOG_FILE.read_text()
-        self.assertIn("stripped 1/", log); self.assertIn("strip-and-recheck passed", log)
-
-    def test_flag_in_a_draft_sentence_is_never_removed_and_original_publishes(self):
-        draft_sentence = BODY.split(". ")[0] + "."
-        text, co = self._pub("Essay Flag Lands In Draft", BODY, "essay", self.SOURCES,
-                             replies=[self._expansion(), self._flag(draft_sentence)])
-        self.assertEqual(co.call_count, 2)                                         # no recheck: nothing strippable
-        self.assertNotIn("The amber scheduler", text); self.assertIn(BODY[:60], text)
-        self.assertIn("draft sentences are never removed", nj.LOG_FILE.read_text())
-        # the helper itself refuses (draft text untouched)
-        st = nj.strip_flagged(BODY, self._expansion(), [], [{"claim": "x", "sentence": draft_sentence, "type": "event"}])
-        self.assertFalse(st["ok"]); self.assertEqual(st["removed"], [])
-
-    def test_flag_in_an_edited_draft_sentence_reverts_it_to_the_draft_wording(self):
-        draft = "The backup job finished at dawn and nobody had to touch it at all.\n\nThat was the whole week."
-        edited = "The backup job finished at dawn after 418 retries and nobody had to touch it at all."
-        exp = (edited + "\n\nThat was the whole week.\n\n"
-               + "\n\n".join(" ".join(self.ADDED[i:i + 5]) for i in range(0, 30, 5)))
-        st = nj.strip_flagged(draft, exp, ["418"], [])
-        self.assertTrue(st["ok"], st["why"]); self.assertEqual(st["removed"], [])
-        self.assertEqual(st["reverted"], [(edited, "The backup job finished at dawn and nobody had to touch it at all.")])
-        self.assertTrue(st["text"].startswith("The backup job finished at dawn and nobody had to touch it at all.\n\n"))
-        self.assertNotIn("418", st["text"]); self.assertIn("The amber scheduler", st["text"])
-
-    def test_paraphrased_flag_is_located_fuzzily_else_fails_closed(self):
-        exp = self._expansion(["Nine days later, I reached for the Newsom shield-bill metaphor again, unprompted."])
-        # the checker paraphrased instead of quoting verbatim (seen live 2026-10-06)
-        st = nj.strip_flagged(BODY, exp, [], [{"claim": "the Newsom 'shield bill' metaphor was reused nine days later",
-                                               "type": "number"}])
-        self.assertTrue(st["ok"], st["why"]); self.assertEqual(len(st["removed"]), 1)
-        self.assertIn("shield-bill", st["removed"][0])
-        st = nj.strip_flagged(BODY, exp, [], [{"claim": "x", "type": "event",
-                                               "sentence": "Nine days on, I reached for that Newsom shield-bill metaphor again."}])
-        self.assertTrue(st["ok"], st["why"]); self.assertIn("shield-bill", st["removed"][0])
-        # an ambiguous paraphrase (ties across sentences) is not guessed -> fail closed
-        st = nj.strip_flagged(BODY, exp, [], [{"claim": "memory host scheduler restart on Tuesday per source log",
-                                               "type": "event"}])            # 30 sentences tie at 75%
-        self.assertFalse(st["ok"]); self.assertIn("could not locate", st["why"])
-
-    def test_unlocatable_flag_fails_closed(self):
-        text, co = self._pub("Essay Flag Not Found", BODY, "essay", self.SOURCES,
-                             replies=[self._expansion(), self._flag("Something the text never says at all.")])
-        self.assertEqual(co.call_count, 2); self.assertNotIn("The amber scheduler", text)
-        self.assertIn("could not locate", nj.LOG_FILE.read_text())
-
-    def test_recheck_still_flags_publishes_original(self):
-        exp = self._expansion([self.INVENTED])
-        text, co = self._pub("Essay Recheck Still Flags", BODY, "essay", self.SOURCES,
-                             replies=[exp, self._flag(self.INVENTED), self._flag(self.ADDED[3], "amber")])
-        self.assertEqual(co.call_count, 3)
-        self.assertNotIn("The amber scheduler", text); self.assertIn(BODY[:60], text)
-        self.assertIn("recheck REJECTED", nj.LOG_FILE.read_text())
-
-    def test_checker_error_on_recheck_publishes_original(self):
-        for i, bad in enumerate([None, "garbage verdict", RuntimeError("cli died")]):
-            with self.subTest(bad=bad):
-                text, co = self._pub(f"Essay Recheck Broke Case {'abc'[i]}", BODY, "essay", self.SOURCES,
-                                     replies=[self._expansion([self.INVENTED]), self._flag(self.INVENTED), bad])
-                self.assertEqual(co.call_count, 3)
-                self.assertNotIn("The amber scheduler", text); self.assertIn(BODY[:60], text)
-
-    def test_more_than_15_percent_cut_publishes_original(self):
-        flags = json.dumps({"unsupported": [{"claim": a, "sentence": s, "type": "event"}
-                                            for a, s in zip(self.ADJ[:5], self.ADDED[:5])]})   # 5/30 = 17%
-        text, co = self._pub("Essay Too Much Invented", BODY, "essay", self.SOURCES,
-                             replies=[self._expansion(), flags])
-        self.assertEqual(co.call_count, 2)
-        self.assertNotIn("The amber scheduler", text); self.assertIn(BODY[:60], text)
-        self.assertIn("expansion unreliable", nj.LOG_FILE.read_text())
-        # 4/30 = 13% is within the limit
-        flags4 = json.dumps({"unsupported": [{"claim": a, "sentence": s, "type": "event"}
-                                             for a, s in zip(self.ADJ[:4], self.ADDED[:4])]})
-        text, co = self._pub("Essay Some Invented", BODY, "essay", self.SOURCES,
-                             replies=[self._expansion(), flags4, '{"unsupported": []}'])
-        self.assertNotIn("The amber scheduler", text); self.assertIn("The eager scheduler", text)
-
-    def test_stripped_text_must_still_be_meaningfully_longer(self):
-        long_inv = "Mayor Ada Moss blamed the outage on sabotage by a rival crew from across the valley."
-        exp = BODY + "\n\n" + " ".join(self.ADDED[:2]) + " " + long_inv     # 202w >= 1.25x; 186w after strip
-        with patch.object(nj, "STRIP_MAX_FRACTION", 0.5):
-            text, co = self._pub("Essay Strip Leaves Too Little", BODY, "essay", self.SOURCES,
-                                 replies=[exp, self._flag(long_inv)])
-        self.assertEqual(co.call_count, 2)
-        self.assertIn("stripped 186w is not meaningfully longer than the 156w draft", nj.LOG_FILE.read_text())
-        self.assertNotIn("The amber scheduler", text)
-
-    def test_time_guard_counts_the_strip_recheck(self):
-        # enough for expand + check + publish under the old guard, not with the strip round added
-        with patch.object(nj, "_task_time_left",
-                          return_value=float(nj.CHECK_TIMEOUT_S + nj.LONGFORM_RESERVE_S + 200)):
-            text, co = self._pub("Essay No Time For Strip", BODY, "essay", self.SOURCES)
-        co.assert_not_called(); self.assertIn(BODY[:60], text)
-        # time for the expansion and first check, none left by the recheck -> original
-        with patch.object(nj, "_task_time_left", side_effect=[3000.0, 100.0]):
-            text, co = self._pub("Essay Recheck Out Of Time", BODY, "essay", self.SOURCES,
-                                 replies=[self._expansion([self.INVENTED]), self._flag(self.INVENTED)])
-        self.assertEqual(co.call_count, 2); self.assertNotIn("The amber scheduler", text)
-        self.assertIn("no task time left for the recheck", nj.LOG_FILE.read_text())
-
-    def test_strip_cleanup_is_minimal_and_deterministic(self):
-        draft = "## Intro\n\nThe cat sat on the mat. Mr. Smith agreed."
-        exp = ("## Intro\n\nThe cat sat on the mat. Mr. Smith agreed.\n\nWinds hit the house hard that day. "
-               "But the cat did not care at all.\n\n## Storms\n\nThe governor declared an emergency.\n\n---\n\n"
-               "## Weather\n\nIt rained a lot, honestly. The sky was gray and wet. Puddles formed everywhere. "
-               "Umbrellas came out. Nobody was surprised. Everyone stayed in. Dinner was soup.")
-        with patch.object(nj, "STRIP_MAX_FRACTION", 0.5):
-            st = nj.strip_flagged(draft, exp, [], [
-                {"claim": "winds", "sentence": "Winds hit the house hard that day.", "type": "event"},
-                {"claim": "governor", "sentence": "The “governor” declared ... emergency", "type": "event"}])
-        self.assertTrue(st["ok"], st["why"])
-        self.assertEqual(st["text"], "## Intro\n\nThe cat sat on the mat. Mr. Smith agreed.\n\n"
-                         "The cat did not care at all.\n\n---\n\n## Weather\n\nIt rained a lot, honestly. "
-                         "The sky was gray and wet. Puddles formed everywhere. Umbrellas came out. "
-                         "Nobody was surprised. Everyone stayed in. Dinner was soup.")
-        self.assertEqual(len(st["removed"]), 2)
-
-    def test_checker_error_or_garbage_fails_closed(self):
-        for i, bad in enumerate([None, "looks fine to me!", RuntimeError("cli died")]):
-            with self.subTest(bad=bad):
-                text, co = self._pub(f"Essay Checker Broke Case {'abc'[i]}", BODY, "essay", self.SOURCES,
-                                     replies=[self.GROUNDED, bad])
-                self.assertEqual(co.call_count, 2)
-                self.assertNotIn("as the source log says", text); self.assertIn(BODY[:60], text)
-
-    def test_no_sources_means_no_expansion_call(self):
-        text, co = self._pub("Essay Without Any Sources", BODY, "essay", None)
-        co.assert_not_called()
-        self.assertIn(BODY[:60], text)
-        self.assertIn("no sources, not expanding", nj.LOG_FILE.read_text())
 
     def test_never_rows_and_unmapped_profiles_make_no_model_call(self):
         for prof, sec in (("dream", "opinions"), ("weekly-summary", "essays"), ("ops-security", "operations"),
@@ -664,68 +481,6 @@ class TestIntegration(unittest.TestCase):
                 self.assertIn(f"RETIRED profile {prof!r}", log)
                 self.assertNotIn(f"unmapped profile {prof!r}", log)
 
-    def test_new_rows_drive_policy(self):
-        # autobiography is grounded now: a short draft with sources gets the 1500-3000 expansion
-        text, co = self._pub("Autobiography Chapter Grounded", BODY, "autobiography", self.SOURCES,
-                             section="operations", replies=[self.GROUNDED, '{"unsupported": []}'])
-        self.assertIn("1500-3000", co.call_args_list[0][0][0]); self.assertIn("as the source log says", text)
-        # monthly-wrap / meta ask for 3000-6000
-        text, co = self._pub("Monthly Wrap Grounded Test", BODY, "meta", self.SOURCES, section="meta",
-                             replies=[self.GROUNDED, '{"unsupported": []}'])
-        self.assertIn("3000-6000", co.call_args_list[0][0][0])
-
-    def test_per_story_override_raises_min_but_still_needs_sources_and_grounding(self):
-        overrides = [{"profile": "copenhagen", "min_words": 3000},
-                     {"pattern": "(?i)two.months.of", "min_words": 3500},
-                     {"min_words": 9000}]                                          # no selector -> ignored
-        old = list(nj._LONGFORM_OVERRIDE_CACHE)
-        try:
-            nj._LONGFORM_OVERRIDE_CACHE[:] = [overrides]
-            self.assertEqual(nj.override_min_words("copenhagen", "Morning Review"), 3000)
-            self.assertEqual(nj.override_min_words("digest", "Two Months Of DNS"), 3500)
-            self.assertEqual(nj.override_min_words("digest", "x", "2026-10-06-two-months-of-dns"), 3500)
-            self.assertIsNone(nj.override_min_words("digest", "Something Else"))
-            # copenhagen's row is 'never' — the override turns on GROUNDED expansion toward 3000-6000
-            text, co = self._pub("Copenhagen Override Grounded", BODY, "copenhagen", self.SOURCES,
-                                 section="operations", replies=[self.GROUNDED, '{"unsupported": []}'])
-            self.assertIn("3000-6000", co.call_args_list[0][0][0])
-            self.assertEqual(co.call_args_list[1].kwargs["model"], nj.CHECK_MODEL)  # grounding check ran
-            self.assertIn("as the source log says", text)
-            self.assertIn("per-story override: min 3000", nj.LOG_FILE.read_text())
-            # ...but never without sources
-            text, co = self._pub("Copenhagen Override No Sources", BODY, "copenhagen", None, section="operations")
-            co.assert_not_called(); self.assertIn(BODY[:60], text)
-            # ...and an unsupported claim still rejects the expansion
-            bad = json.dumps({"unsupported": [{"claim": "Mayor Lee resigned", "type": "event"}]})
-            text, co = self._pub("Copenhagen Override Bad Claim", BODY, "copenhagen", self.SOURCES,
-                                 section="operations", replies=[self.GROUNDED, bad])
-            self.assertNotIn("as the source log says", text); self.assertIn(BODY[:60], text)
-        finally:
-            nj._LONGFORM_OVERRIDE_CACHE[:] = old
-        # publish_hugo(min_words=) works on an unmapped profile too, still grounded-only
-        with patch.dict(sys.modules, _lazy_stubs()), \
-                patch.object(nj, "call_openrouter", side_effect=[self.GROUNDED, '{"unsupported": []}']) as co, _quiet():
-            self.assertTrue(nj.publish_hugo("One Off Ops Story Long", BODY, "operations", [], "d",
-                                            sources=self.SOURCES, profile=None, min_words=3000))
-        self.assertIn("3000-6000", co.call_args_list[0][0][0]); self.assertEqual(co.call_count, 2)
-
-    def test_override_lookup_reads_service_config_then_falls_back(self):
-        old = list(nj._LONGFORM_OVERRIDE_CACHE)
-        try:
-            cur = MagicMock(); cur.fetchone.return_value = ([{"profile": "essay", "min_words": 3200}],)
-            conn = MagicMock(); conn.cursor.return_value.__enter__.return_value = cur
-            nj._LONGFORM_OVERRIDE_CACHE[:] = []
-            with patch("psycopg2.connect", return_value=conn), _quiet():
-                self.assertEqual(nj.longform_overrides(), [{"profile": "essay", "min_words": 3200}])
-            sql, params = cur.execute.call_args[0]
-            self.assertIn("FROM service_config", sql); self.assertEqual(params, ("nova_journal", "longform_overrides"))
-            nj._LONGFORM_OVERRIDE_CACHE[:] = []
-            with patch("psycopg2.connect", side_effect=RuntimeError("pg down")), \
-                    patch.object(nj, "LONGFORM_OVERRIDES", [{"profile": "x", "min_words": 3000}]), _quiet():
-                self.assertEqual(nj.longform_overrides(), [{"profile": "x", "min_words": 3000}])
-        finally:
-            nj._LONGFORM_OVERRIDE_CACHE[:] = old
-
     def test_above_max_gets_one_tighten_pass_else_draft(self):
         long_body = ("Port scan from the usual suspect, blocked at the edge, nothing new to report. " * 70).strip()  # ~1050w > 700
         tight = ("Port scan blocked at the edge; nothing new. " * 60).strip()                                       # ~420w
@@ -741,16 +496,6 @@ class TestIntegration(unittest.TestCase):
                              replies=[None, None])
         self.assertEqual([c.kwargs["model"] for c in co.call_args_list], [nj.EXPAND_MODEL, nj.EXPAND_FALLBACK_MODEL])
         self.assertIn("from the usual suspect", text)
-
-    def test_haiku_only_as_fallback_and_task_budget_respected(self):
-        text, co = self._pub("Essay Sonnet Errored Once", BODY, "essay", self.SOURCES,
-                             replies=[None, self.GROUNDED, '{"unsupported": []}'])
-        self.assertEqual([c.kwargs["model"] for c in co.call_args_list],
-                         [nj.EXPAND_MODEL, nj.EXPAND_FALLBACK_MODEL, nj.CHECK_MODEL])
-        self.assertIn("as the source log says", text)
-        with patch.object(nj, "_task_time_left", return_value=300.0):            # not enough for expand+check
-            text, co = self._pub("Essay Out Of Task Time", BODY, "essay", self.SOURCES)
-        co.assert_not_called(); self.assertIn(BODY[:60], text)
 
     def test_citations_are_recorded_parameterized(self):
         cur = MagicMock(); conn = MagicMock(); conn.cursor.return_value.__enter__.return_value = cur
@@ -904,3 +649,15 @@ class TestFrame(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestNoMinimumLength(unittest.TestCase):
+    """2026-12-24 (Jordan): article minimums are gone. A short draft publishes as written; nothing calls a model."""
+
+    def test_short_draft_is_published_as_written_even_with_sources_and_min_words(self):
+        short = "A short honest draft. " * 20                                  # far under every profile's old floor
+        with patch.object(nj, "call_openrouter") as co, _quiet():
+            for profile in ("essay", "monthly-wrap", "copenhagen", None):
+                self.assertEqual(nj.longform_expand("T", short, "operations", "plenty of sources", profile=profile,
+                                                    min_words=5000), short)
+        co.assert_not_called()

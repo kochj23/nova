@@ -485,7 +485,7 @@ WRITING RULES:
 - Use parenthetical APA citations: (Author, Year) or (Source Name, Year)
 - For memory sources, cite as: (Nova Memory Database [NMD], source_category, n.d.)
 - For web sources, cite as: (Author/Site, Year) with the actual URL
-- Target: {words_per_chapter}-{words_per_chapter + 300} words for this chapter
+- Length: at most {words_per_chapter + 300} words for this chapter; no minimum, stop when the argument is made
 - Build toward the thesis — each paragraph should advance the argument
 - Use topic sentences, evidence, analysis, transitions
 {"- INCLUDE a Mermaid diagram where appropriate. Use ```mermaid code blocks. Diagram type: " + diagram_type if needs_diagram else "- No diagram needed for this chapter"}

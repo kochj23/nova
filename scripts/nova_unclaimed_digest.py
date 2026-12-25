@@ -36,7 +36,6 @@ OPS_DSN = _nova_dsn.pg_dsn("nova_ops")
 # Minimum total self-directed activity (pursuits + organ actions) before a column is worth
 # publishing. A genuinely quiet day (few pursuits AND nothing from any organ) stays quiet.
 MIN_SUBSTANCE = 3
-MIN_WORDS = 3000            # Jordan 2026-09-16: when it DOES publish, go long.
 
 
 def _has(oc, qualified_name):
@@ -218,9 +217,9 @@ def main():
         "what she chose to LET GO of; how she reconsidered the way she spends her own time; who she said "
         "she wants to BECOME; any test she set herself. Be honest about the duds — a shrug is a real "
         "outcome, a rejected proposal is a real outcome, a wish she can't build herself is a real outcome.\n\n"
-        f"LENGTH: AT LEAST {MIN_WORDS} words. This is a long, discursive diary entry — she has the whole day "
-        "and a lot happened, so let her actually think on the page, digress, circle back, and be funny at "
-        "length. Do NOT pad with filler or repeat herself to hit the count; use the real material below, "
+        "LENGTH: no minimum and no target. This is a discursive diary entry — let her think on the page, digress and "
+        "circle back where the material earns it, cover everything real that happened, then stop. Never add words "
+        "to reach a length and never repeat herself; use the real material below, "
         "go deep on it, connect the threads, and let the voice breathe. Markdown, no H1.\n\n"
         "IF, and only if, the material below is genuinely too thin for an honest long piece — a quiet day — "
         "do NOT manufacture one. Output exactly one line: 'QUIET_DAY: <one honest sentence>' and nothing "

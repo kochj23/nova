@@ -224,7 +224,7 @@ class TestIntegration(unittest.TestCase):
         self.assertIn("### Articles\n\n- [Ars Technica — A](https://a/1)", body)
         self.assertNotIn("Fishbowl", body)
 
-    def test_short_issue_gets_deeper_cuts_call(self):
+    def test_short_issue_is_not_topped_up(self):      # 2026-12-24: no minimum length, no Deeper Cuts call
         calls = []
 
         def llm(system, user, **k):
@@ -234,8 +234,7 @@ class TestIntegration(unittest.TestCase):
             return "TITLE: Short day\nshort" if len(calls) == 1 else "## Deeper Cuts\nmore"
         with patch("builtins.print"):
             run_main(["--subject", "cars", "--dry-run"], llm=llm)
-        self.assertEqual(len(calls), 2)
-        self.assertIn("Deeper Cuts", calls[1])
+        self.assertEqual(len(calls), 1)
 
 
 class TestFunctional(unittest.TestCase):
