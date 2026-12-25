@@ -222,7 +222,8 @@ def wait_cloud(dry):
 
 
 def safe_to_sleep():
-    rc, out = ssh("pgrep -x rsync >/dev/null && echo RSYNC; cat /proc/mdstat", timeout=30)
+    # DSM has no pgrep, and its own `rsync --daemon` always runs: match our copy by its --files-from list.
+    rc, out = ssh("ps -eo args | grep -q '[r]sync .*files-from=' && echo RSYNC; cat /proc/mdstat", timeout=30)
     if rc not in (0, 1):
         return False, "cannot reach it to check"
     if "RSYNC" in out:

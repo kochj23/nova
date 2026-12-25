@@ -68,6 +68,8 @@ JOBS = [
     ("external", f"{UROOT}/External/.data", "/volume1/external", "/volume1/docker/external"),
 ]
 DELETED = "#nova_deleted"
+UNAS_UNC = {"nas": "//192.168.1.69/nas", "external": "//192.168.1.69/External"}     # capital E on External
+CIFS_OPTS = "credentials=/root/.unascreds,iocharset=utf8,vers=3.0,uid=1026,gid=100,file_mode=0775,dir_mode=0775"
 # 2026-09-24: anchor on (^|/) — top-level "#recycle/..." entries (no leading slash) slipped
 # through and the reverse rsync failed rc=23 daily since 2026-09-20. 2026-10-17: + #nova_deleted.
 EXCL = re.compile(r"@eaDir|(^|/)#recycle|(^|/)#snapshot|(^|/)#nova_deleted(/|$)|\.DS_Store$|\.app/")
@@ -191,9 +193,14 @@ def write_list(path, rels):
 
 
 def synology_resyncing():
-    """Is the Synology RAID mid-resync? We write to it, so don't during a resync."""
+    """Is the Synology RAID rebuilding or degraded? We write to it, so don't while it is.
+
+    2026-11-04: only a rebuild (recovery/reshape) or a degraded array ([UUU_]) gates writes. The DSM
+    monthly data scrub shows as `resync =` (sync_action=repair) on a healthy [8/8] array and runs ~9
+    days at the throttled 10 MB/s; gating on it stopped all UNAS->Synology replication from
+    2026-11-03 00:00 (Oct scrub: Oct 3-11). md handles writes during a scrub; it only slows it down."""
     r = ssh(SYNO, "cat /proc/mdstat", 30, capture_output=True, text=True)
-    return bool(re.search(r"(resync|recovery)\s*=", r.stdout))
+    return bool(re.search(r"(recovery|reshape)\s*=", r.stdout) or re.search(r"\[U*_[U_]*\]", r.stdout))
 
 
 # ── telemetry + marker (PG) ──────────────────────────────────────────────────
@@ -372,6 +379,15 @@ def rsync_files(name, cifs_src, local_dst, tosync_file, tag="full"):
     # -rlt, no perms/owner (CIFS source can't carry them). --from0: NUL-separated list, so names
     # with newlines survive. --ignore-missing-args: a file deleted between scan and copy is noise,
     # not a failed backup (rsync 3.1.2 would otherwise exit 23). NO --delete, ever.
+    # MOUNT GUARD (2026-12-24): the UNAS CIFS mount on the Synology does not survive a reboot. Unmounted, the
+    # source dir is empty, --ignore-missing-args skips every path, and rsync exits 0 having copied nothing: a
+    # whole "successful" backup of 2.3M files moved 0 bytes. Remount if it is gone; still gone -> RC=32 (failure).
+    mounted = f"grep -q ' {cifs_src} cifs ' /proc/mounts"
+    g = ssh(SYNO, f"{mounted} || sudo -n mount -t cifs {UNAS_UNC[name]} {cifs_src} -o {CIFS_OPTS} 2>/dev/null; "
+                  f"{mounted} || echo UNMOUNTED", 120, capture_output=True, text=True)
+    if "UNMOUNTED" in (g.stdout or ""):
+        ssh(SYNO, f"rm -f {remote_list}", 60, capture_output=True)
+        return 32, 0, 0
     p = ssh(SYNO,
             f"rsync -rlt --no-perms --no-owner --stats --ignore-missing-args --from0 "
             f"--files-from={remote_list} --exclude='/{DELETED}/' {cifs_src}/ {local_dst}/; "
@@ -624,8 +640,10 @@ def run_full(name, usrc, sdst, cifs, a):
     """Nightly full diff for one share. Returns True if the copy succeeded (or nothing to do)."""
     t0 = time.time()
     sf, df, tf = (f"{TMP}/rev_{k}_{name}.lst" for k in ("src", "dst", "to"))
-    su, unas_now = find_to(UNAS, usrc, sf)
-    sd, _ = find_to(SYNO, sdst, df)
+    from concurrent.futures import ThreadPoolExecutor      # two machines, two disk sets: scan both at once
+    with ThreadPoolExecutor(2) as ex:
+        fu, fd = ex.submit(find_to, UNAS, usrc, sf), ex.submit(find_to, SYNO, sdst, df)
+        (su, unas_now), (sd, _) = fu.result(), fd.result()
     if su == 0 or sd == 0:
         slack(f":warning: {name}: find produced no output on one side — skipping.")
         return True

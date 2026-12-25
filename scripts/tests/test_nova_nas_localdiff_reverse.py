@@ -212,7 +212,18 @@ class TestRetry(_Base):
         lst.write_bytes(b"a\0")
         with patch.object(nr.subprocess, "run", return_value=subprocess.CompletedProcess([], 255, stdout="", stderr="")) as run:
             self.assertEqual(nr.rsync_files("nas", "/src", "/dst", str(lst)), (99, None, None))
-        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_count, 3)      # list upload, mount guard, rsync
+
+    def test_unmounted_source_is_a_failure_not_an_empty_success(self):
+        # 2026-12-24: the UNAS mount was gone after a reboot and rsync "succeeded" with 0 files
+        lst = Path(self.tmp.name) / "to.lst"
+        lst.write_bytes(b"a\0")
+        def run(cmd, **kw):
+            remote = cmd[-1]
+            self.assertFalse(remote.startswith("rsync"), "rsync must not run against an unmounted source")
+            return subprocess.CompletedProcess(cmd, 0, stdout="UNMOUNTED\n" if "/proc/mounts" in remote else "", stderr="")
+        with patch.object(nr.subprocess, "run", side_effect=run):
+            self.assertEqual(nr.rsync_files("nas", "/src", "/dst", str(lst)), (32, 0, 0))
 
     def test_failed_incremental_retries_same_window(self):
         self.marker["nas"] = OLD
