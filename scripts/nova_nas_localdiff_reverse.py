@@ -72,11 +72,14 @@ UNAS_UNC = {"nas": "//192.168.1.69/nas", "external": "//192.168.1.69/External"} 
 CIFS_OPTS = "credentials=/root/.unascreds,iocharset=utf8,vers=3.0,uid=1026,gid=100,file_mode=0775,dir_mode=0775"
 # 2026-09-24: anchor on (^|/) — top-level "#recycle/..." entries (no leading slash) slipped
 # through and the reverse rsync failed rc=23 daily since 2026-09-20. 2026-10-17: + #nova_deleted.
-EXCL = re.compile(r"@eaDir|(^|/)#recycle|(^|/)#snapshot|(^|/)#nova_deleted(/|$)|\.DS_Store$|\.app/")
-PRUNE = r"\( -name '#recycle' -o -name '@eaDir' -o -name '#snapshot' -o -name '#nova_deleted' \) -prune -o"
+# 2026-12-24 (Jordan): "the frigate files don't need to be copied over" — camera footage rolls over by design and one
+# corrupt segment reported 22.9 TB. The top-level frigate/ tree is neither scanned nor copied on either side.
+EXCL = re.compile(r"@eaDir|(^|/)#recycle|(^|/)#snapshot|(^|/)#nova_deleted(/|$)|\.DS_Store$|\.app/|^frigate/")
+PRUNE = r"\( -name '#recycle' -o -name '@eaDir' -o -name '#snapshot' -o -name '#nova_deleted' -o -path './frigate' \) -prune -o"
 SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
             "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4"]
 SETTLE_S = 60
+RSYNC_TIMEOUT = int(os.environ.get("NAS_RSYNC_TIMEOUT", 14400))   # a monthly catch-up of several TB needs far more than 4 h
 SOFT_DELETE_DAYS = 30
 GUARD_MIN, GUARD_PCT = 500, 1.0     # soft-delete cap: max(500 files, 1% of the share)
 SHORT_RATIO = 0.9                   # UNAS scan below 90% of the replica = short/partial scan
@@ -392,7 +395,7 @@ def rsync_files(name, cifs_src, local_dst, tosync_file, tag="full"):
             f"rsync -rlt --no-perms --no-owner --stats --ignore-missing-args --from0 "
             f"--files-from={remote_list} --exclude='/{DELETED}/' {cifs_src}/ {local_dst}/; "
             f"echo RC=$?; rm -f {remote_list}",
-            14400, capture_output=True, text=True)
+            RSYNC_TIMEOUT, capture_output=True, text=True)
     m = re.search(r"RC=(\d+)", p.stdout or "")
     files, nbytes = parse_stats(p.stdout)
     return (int(m.group(1)) if m else 99), files, nbytes
