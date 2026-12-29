@@ -29,10 +29,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import nova_game_video as g   # noqa: E402
+import nova_screen               # noqa: E402
 
 ROOT, REC, WORK, OUT = g.ROOT, g.REC, g.WORK, g.OUT
 KIND = "demo"
 G = str(ROOT)
+OCR_TOOL = [f"{G}/tools/ocr/ocr"]   # gamevids Vision tool; nova_screen.ocr_json runs it and parses its one JSON line
 DISCLAIMER = ("All data shown is synthetic sample data made for this demo. Narration is an AI voice (XTTS, "
               "'Gracie Wise'), written by Nova.")
 
@@ -173,7 +175,7 @@ class Tour:
         p = self.shot(name)
         if not p:
             return []
-        j = json.loads(subprocess.run([f"{G}/tools/ocr/ocr", p], capture_output=True, text=True).stdout or '{"lines":[]}')
+        j = nova_screen.ocr_json(p, OCR_TOOL)
         return j["lines"]
 
     def find(self, rx, region=None):
@@ -184,10 +186,10 @@ class Tour:
         x0, y0, w, h = self.frame()
         p = f"{G}/rec/{self.slug}.find.png"
         subprocess.run(["screencapture", "-x", "-o", f"-l{self.wid}", p], capture_output=True, timeout=20)
-        j = json.loads(subprocess.run([f"{G}/tools/ocr/ocr", p], capture_output=True, text=True).stdout or '{"lines":[]}')
+        j = nova_screen.ocr_json(p, OCR_TOOL)
         if not j["lines"]:   # 2026-12-01: under heavy GPU load (ComfyUI) Vision returned nothing for full 2x grabs; a 1x copy works
             subprocess.run(["sips", "-Z", str(int(w)), p, "--out", p], capture_output=True)
-            j = json.loads(subprocess.run([f"{G}/tools/ocr/ocr", p], capture_output=True, text=True).stdout or '{"lines":[]}')
+            j = nova_screen.ocr_json(p, OCR_TOOL)
         out = []
         for t, x, y, bw, bh in j["lines"]:
             if re.search(rx, t) and (not region or (region[0] <= x <= region[2] and region[1] <= y <= region[3])):
@@ -204,7 +206,7 @@ class Tour:
         subprocess.run(["screencapture", "-x", "-o", f"-l{self.wid}", p], capture_output=True, timeout=20)
         im = Image.open(p); k = im.width / w
         im.crop((int(rx0 * k), int(ry0 * k), int((rx0 + rw) * k), int((ry0 + rh) * k))).save(p)
-        j = json.loads(subprocess.run([f"{G}/tools/ocr/ocr", p], capture_output=True, text=True).stdout or '{"lines":[]}')
+        j = nova_screen.ocr_json(p, OCR_TOOL)
         return [(x0 + rx0 + (x + bw / 2) * rw, y0 + ry0 + (y + bh / 2) * rh, t) for t, x, y, bw, bh in j["lines"] if re.search(rx, t)]
 
     def click_text(self, rx, nth=0, region=None, wait=8):

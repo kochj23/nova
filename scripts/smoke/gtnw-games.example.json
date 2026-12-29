@@ -1,0 +1,12 @@
+{
+  "example": true,
+  "_note": "EXAMPLE ONLY. Shows the step-file shape for nova_app_smoke.py. NEW GAME is the button the board-game recorder already finds by OCR; the other words and every timeout are placeholders that no live run has confirmed. Check them against the real window before trusting a pass or a fail.",
+  "app": "GTNW Games",
+  "launch": ["open", "-g", "-j", "-a", "GTNW Games"],
+  "steps": [
+    {"kind": "wait_for_word", "word": "NEW GAME", "timeout": 30},
+    {"kind": "expect_no_word", "word": "Traceback", "timeout": 2},
+    {"kind": "click_word", "word": "NEW GAME", "timeout": 5, "exact": true},
+    {"kind": "expect_word", "word": "TO MOVE", "timeout": 20}
+  ]
+}
