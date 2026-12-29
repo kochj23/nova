@@ -1894,3 +1894,9 @@ tasks:
     schedule: cron 7 * * * *
     timeout: 300
     overlap: skip
+  node_bench:                      # daily 21:37 — non-LLM node benchmarks (SHA-256, xz -T0, x264) -> nova_ops.node_bench; each node about monthly (--if-due 30), on a day it is idle. 21:37 on purpose: Folding@home pauses at 21:30 and the bedroom nodes power off at 22:00, so this is the one window where every node is up and not folding. A busy or unreachable node stays due and is tried again the next day.
+    script: nova_node_bench.py
+    args: ["--fleet", "--if-due", "30"]
+    schedule: cron 37 21 * * *
+    timeout: 1500
+    overlap: skip
