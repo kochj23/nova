@@ -9,6 +9,16 @@
 #   skip  — if already running, skip this cycle (default)
 #   queue — wait for current to finish, then run once
 #
+# Result contract (optional, per task):
+#   expect: {table: [schema.]table, column: <timestamptz column>, where: "<one SQL predicate>", within: <seconds>}
+#   expect: {file: <path or glob>, within: <seconds>}
+# Checked once, only after exit 0: a row (or a matching file's mtime) must be at or after the run's
+# start (minus 30 s of clock skew), or within `within` seconds of now when that is given. If not,
+# the run is recorded as `hollow` and handled like a failure (retry, streak, alert, dead-letter).
+# If the check itself cannot run (database down, bad query) the run stays `success` with
+# expect_error set. Only annotate a task whose every successful run writes that evidence itself:
+# a job that may rightly have nothing to do, or whose table is filled by a daemon, must not have one.
+#
 # Written by Jordan Koch.
 
 scheduler:
@@ -65,6 +75,7 @@ tasks:
 
   prober:                          # synthetic end-to-end probes (real HTTP/memory/embed/PG)
     script: nova_prober.py
+    expect: {table: telemetry.probe_results, column: ts, where: "probe = 'postgres'"}   # its own probe rows (blood_test writes blood_* to the same table)
     schedule: every 2m
     args: ["--once", "--quiet"]
     timeout: 303
@@ -362,6 +373,7 @@ tasks:
 
   homekit_outlets:                 # ingest HomeKit "Outlet In Use" signals (27 Eve sockets) + left-on alerts (#682)
     script: nova_homekit_outlets.py
+    expect: {table: telemetry.homekit_outlets, column: ts}   # one row per socket per run
     args: ["--alert"]
     schedule: every 5m
     timeout: 202
@@ -383,6 +395,7 @@ tasks:
     # which is how the fleet's canonical names drifted (2026-07-24 "which IP is
     # nova-core2" episode). Canonical fleet names live in dns_records with locked=true.
     script: nova_dns_sync.py
+    expect: {table: dns_records, column: updated_at}   # every UniFi client is upserted with updated_at = now(); proves the PG half, not the BIND push
     schedule: every 5m   # was 1h; cluster node names follow Ethernet <-> Wi-Fi (2026-10-20)
     timeout: 180
     overlap: skip
@@ -391,6 +404,7 @@ tasks:
 
   hue_history:                     # append-only Hue time-series: color/ct/brightness/on + est. power
     script: nova_hue_history.py
+    expect: {table: telemetry.hue_light_history, column: ts}   # one row per light per run (scheduler-core runs this task too: either one's rows satisfy both)
     schedule: every 2m
     timeout: 202
     overlap: skip
@@ -429,6 +443,7 @@ tasks:
 
   pg_backup:
     script: nova_pg_backup.sh
+    expect: {table: telemetry.backup_runs, column: ts, where: "job LIKE 'pg-dump:%' AND ok"}   # written only after a dump reached the NAS; a local-only night is hollow
     schedule: cron 0 2 * * *
     timeout: 21600                 # 6h (2026-10-21, #3573): 16200 killed 10-19/20/21 inside the nova_memories dump+rsync (~3.5h alone now); 4.5h: nova_memories dump grew 3372s -> 8383s in Oct; run hit 10427s of 10800 on 2026-10-16
     overlap: queue
@@ -436,6 +451,7 @@ tasks:
 
   studio_state_backup:              # daily 03:30 — Signal keys, Home Assistant, NovaHomeKit, ~/.openclaw -> NAS, encrypted (2026-10-14)
     script: nova_studio_state_backup.sh
+    expect: {file: /Volumes/nas/backups/studio-state/studio-state-*.tar.gz.enc}   # the archive itself (the .tmp of an unfinished run does not match)
     schedule: cron 30 3 * * *
     timeout: 1800
     overlap: skip
@@ -692,6 +708,7 @@ tasks:
 
   op_sync:
     script: nova_op_sync.py
+    expect: {table: nova.secrets, column: updated_at}   # full re-sync: every vault item is upserted each run
     schedule: every 1h
     timeout: 405
     overlap: skip
@@ -978,6 +995,7 @@ tasks:
 
   ha_metrics:                        # moved from scheduler-core 2026-09-26 (needs Keychain HA token)
     script: nova_ha_metrics.py
+    expect: {table: telemetry.ha_sensors, column: ts}   # one row per HA entity per run
     args: ["--once"]
     schedule: every 5m
     timeout: 120
@@ -1576,6 +1594,7 @@ tasks:
     overlap: skip
   folding_sample:                  # every 5 min — Folding@home: ssh fan-out `nova_folding.py status` to every node -> nova_ops.folding_samples (the hub's /folding and the Nova Cluster app read it). agent_docs folding-at-home.
     script: nova_folding.py
+    expect: {table: folding_samples, column: ts}   # one row per node per run
     args: ["sample"]
     enabled: true
     schedule: every 5m
