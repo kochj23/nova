@@ -144,6 +144,49 @@ As of **2026-07-27** the fleet also carries an explicit *anti-counterfeit* disci
 
 ## Infrastructure & Security (June–October 2026)
 
+### Exit 0 Is Not Evidence — Result Contracts, Node Benchmarks, Find-the-Word (2026-12-29)
+
+Three additions, prompted by a two-day outage that no job record showed and by reading the LTT Labs MarkBench harnesses (ideas only; no code was copied).
+
+**Result contracts (`expect:`).** A scheduled task may name the evidence a real run leaves behind. The scheduler checks it once, only after exit code 0. No evidence means the run is recorded as `hollow`, which is treated exactly like a failure: retry, failure streak, alert, dead-letter.
+
+```yaml
+ha_metrics:
+  script: nova_ha_metrics.py
+  schedule: every 5m
+  expect: {table: telemetry.ha_sensors, column: ts}
+
+studio_state_backup:
+  script: nova_studio_state_backup.sh
+  schedule: cron 30 3 * * *
+  expect: {file: /Volumes/nas/backups/studio-state/studio-state-*.tar.gz.enc, within: 3600}
+```
+
+```mermaid
+flowchart LR
+    A[task exits] --> B{exit code 0?}
+    B -- no --> F[failure]
+    B -- yes --> C{expect declared?}
+    C -- no --> S[success]
+    C -- yes --> D{evidence newer than run start?}
+    D -- yes --> S
+    D -- no --> H[hollow = failure streak, alert, dead-letter]
+    D -- cannot check --> U[success + expect_error, logged at ERROR]
+```
+
+- 26 tasks carry a contract across `config/scheduler.yaml` and `config/scheduler-core.yaml`: telemetry pollers, database and state backups, DNS and secret sync, and the journal generators. Each was backtested against 14 to 60 days of run history before it was added.
+- A task without `expect` behaves exactly as before.
+- If the check itself cannot run (database unreachable, query error), the run stays `success` and carries `expect_error`. Failing closed would turn every poller red during a database blip that already has its own alarms.
+- A malformed `expect` block is rejected at load with an error naming the task, and the task runs without a contract.
+- Jobs that legitimately write nothing on some runs are deliberately not annotated; a contract that fires falsely is worse than none.
+- Monitors, the scheduled-jobs SLO, the stats view and the Grafana panels count `hollow` as a failure.
+
+**Node benchmarks (`nova_node_bench.py`).** The inference router ranks nodes by tokens per second, which says nothing about render, transcription or compile work. Three short tests with self-generated inputs run on each node about monthly: single-core SHA-256 (MB/s), multi-core `xz` (MB/s) and an `ffmpeg` x264 encode (fps). Results land in `node_bench`; a node more than 15% below its own median raises a warning; `best_nodes(test)` is there for placement code to read. A busy node is skipped and stays due.
+
+**Find-the-word screen driving (`nova_screen.py`, `nova_app_smoke.py`).** Find a word in a window with Apple Vision text recognition, get its screen point, wait for it or click it. `nova_app_smoke.py` runs a short step file against an app (wait for a word, click a word, expect a word) and writes a result file and a final screenshot. Clicking is refused unless `NOVA_SCREEN_ALLOW_INPUT=1` is set, and always when the screen is locked or being shared: synthetic input must never fire on a machine a person is using. The click path has unit tests and a real text-recognition test on a rendered image, but has not yet been exercised end to end on an unattended Mac.
+
+Tests: `tests/test_nova_scheduler_expect.py` (30), `tests/test_nova_node_bench.py` (34), `tests/test_nova_screen.py` (49).
+
 ### A Library She Actually Opens: Quote Rotation, Newer Religions, a Clean Tanakh (2026-12-23)
 
 Jordan noticed Nova quoting Ecclesiastes 1:9 ("no new thing under the sun") constantly. The cause was structural: the faiths block went into every article prompt whole, so the same three Bible verses were always on offer while about 46,000 passages of scripture from more than a dozen traditions sat unused.
