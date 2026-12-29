@@ -305,7 +305,8 @@ PRESENCE_DEVICE_ZONES = {
                "shadow": {"device": "TV, Stereo, Apple TV", "media_player": "media_player.outside"}},
     # office devices are lamps — only auto-on when it's genuinely dark (#680 lux gate),
     # so presence at the desk in daylight doesn't switch the lamps on.
-    "office": {"devices": ["Office Corner", "Office - Lamp", "Office accent", "Office Torcherie", "Server closet"], "source": "fp300", "dark_only": True},
+    # "Office accent" is NOT here: it is Nova's own status lamp (nova_status_light.py), nothing else drives it.
+    "office": {"devices": ["Office Corner", "Office - Lamp", "Office Torcherie", "Server closet"], "source": "fp300", "dark_only": True},
 }
 PRESENCE_OFF_DELAY_S = 15 * 60   # power OFF this long after the LAST positive presence reading
 PRESENCE_FRESH_S = 5 * 60        # a positive reading within this window counts as "present now" (drives ON)

@@ -1,0 +1,65 @@
+"""decide() for nova_status_light.py: facts in, lamp state out. No network, no lamp.
+Written by Jordan Koch (via Claude)."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import nova_status_light as sl  # noqa: E402
+
+HEALTHY = {"pg_ok": True, "studio_scheduler_ok": True, "stale_nodes": [], "telemetry_age_s": 20.0,
+           "auth_errors": 0, "journal_age_h": 1.0, "down_services": [], "slo_states": {"chat": "ok"},
+           "open_incidents": [], "pending_approvals": 0, "pending_proposals": 0, "quarantined": []}
+
+
+def state(**over):
+    return sl.decide({**HEALTHY, **over})
+
+
+def test_healthy_is_calm():
+    assert state() == ("calm", [])
+
+
+def test_no_facts_is_calm_not_trouble():
+    assert sl.decide({})[0] == "calm"
+
+
+def test_this_weeks_outage_is_trouble():
+    s, why = state(studio_scheduler_ok=False, telemetry_age_s=7200.0, stale_nodes=["mac-studio"])
+    assert s == "trouble" and len(why) == 3
+
+
+def test_each_trouble_signal_alone():
+    for over in ({"pg_ok": False}, {"studio_scheduler_ok": False}, {"stale_nodes": ["n"]},
+                 {"telemetry_age_s": sl.TELEMETRY_STALE_S + 1}, {"auth_errors": sl.AUTH_ERRORS_MIN},
+                 {"journal_age_h": sl.JOURNAL_STALE_H + 1}, {"down_services": ["plex@n"]},
+                 {"slo_states": {"chat": "page"}}, {"open_incidents": [["critical", "x"]]}):
+        assert state(**over)[0] == "trouble", over
+
+
+def test_thresholds_are_not_trouble():
+    assert state(telemetry_age_s=float(sl.TELEMETRY_STALE_S), auth_errors=sl.AUTH_ERRORS_MIN - 1,
+                 journal_age_h=float(sl.JOURNAL_STALE_H))[0] == "calm"
+
+
+def test_each_attention_signal_alone():
+    for over in ({"pending_approvals": 1}, {"pending_proposals": 2}, {"quarantined": ["some_task"]},
+                 {"slo_states": {"web": "ticket"}}, {"open_incidents": [["warning", "x"]]}):
+        assert state(**over)[0] == "attention", over
+
+
+def test_expected_quarantine_is_ignored():
+    assert state(quarantined=["synology_monitor"])[0] == "calm"
+
+
+def test_stale_or_missing_slo_is_not_a_signal():
+    assert state(slo_states={"a": "stale", "b": "no_data"})[0] == "calm"
+
+
+def test_trouble_outranks_attention_and_keeps_both_reasons():
+    s, why = state(pg_ok=False, pending_approvals=1)
+    assert s == "trouble" and why[0] == "database unreachable" and len(why) == 2
+
+
+def test_every_state_has_a_look_and_calm_is_on():
+    assert set(sl.LOOKS) == {"calm", "attention", "trouble"}
+    assert sl.LOOKS["calm"]["on"] and sl.LOOKS["calm"]["bri"] < sl.LOOKS["attention"]["bri"]
