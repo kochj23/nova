@@ -171,6 +171,24 @@ MIGRATIONS = [
         GROUP BY task_id, task_script, task_group;
         """,
     ),
+    (
+        9,
+        "Create workshop_sessions (workshop mode: one row per workshop, nothing else stores it)",
+        """
+        CREATE TABLE IF NOT EXISTS workshop_sessions (
+            id          SERIAL PRIMARY KEY,
+            channel     TEXT NOT NULL,          -- where it runs (a chat channel id, or cli-*)
+            learner     TEXT NOT NULL,
+            topic       TEXT NOT NULL,          -- agent_docs.doc_type taught from
+            status      TEXT NOT NULL,          -- active | paused | ended | done
+            state       JSONB NOT NULL,         -- problems, answers, correct/partial/incorrect, hints used
+            started_at  BIGINT NOT NULL,
+            updated_at  BIGINT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_workshop_open ON workshop_sessions (channel)
+            WHERE status IN ('active', 'paused');
+        """,
+    ),
 ]
 
 
