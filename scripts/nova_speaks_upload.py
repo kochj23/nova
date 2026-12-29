@@ -27,6 +27,7 @@ JOURNAL = Path.home() / "nova-journal"
 WHITELIST = {"SAPISID", "__Secure-1PSID", "__Secure-3PSID", "__Secure-1PAPISID", "__Secure-3PAPISID", "__Secure-1PSIDTS", "__Secure-3PSIDTS", "LOGIN_INFO"}
 PLAYLIST = "PLY76cVeV8pAY"                      # "Nova Speaks" on youtube.com/@Jord
 BOILERPLATE = ("Nova's Podcast - My AI advisor's thoughts about technology, security, Burbank, and random thoughts.\n\n"
+               "This Is Nova (everything she is and does) - https://nova.digitalnoise.net/nova/this-is-nova/\n"
                "Journal here - https://nova.digitalnoise.net/start-here/\n"
                "Code and Capabilities here - https://github.com/kochj23/nova")
 
