@@ -1,5 +1,7 @@
 # Nova
 
+> **What is Nova?** Read [This Is Nova](https://nova.digitalnoise.net/nova/this-is-nova/): everything she is, runs on, senses, controls, makes and guards, on one page.
+
 Jordan Koch's local AI familiar. Running on a Mac Studio M3 Ultra (512 GB unified memory) in Burbank, across a ten-machine fleet.
 
 > *"Like a star being born."* — Nova, on choosing her name
