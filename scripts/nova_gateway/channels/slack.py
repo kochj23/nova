@@ -260,6 +260,13 @@ def _action_ack(text: str) -> str:
             "instead of me just telling you it's done. Real result posts here shortly.")
 
 
+async def _workshop_reply(channel: str, text: str):
+    """The workshop's reply, or None when this message is not for one. Blocking PG + model -> executor."""
+    import nova_workshop  # scripts/ is on sys.path (nova_gateway's parent)
+    return await asyncio.get_event_loop().run_in_executor(
+        None, nova_workshop.handle_message, f"slack:{channel}", "jordan", text)
+
+
 async def _slack_handle_event(ctx: GatewayContext, event: dict, bot_user_id: str, bot_token: str):
     """Process a single Slack event from Socket Mode."""
     import time
@@ -332,6 +339,21 @@ async def _slack_handle_event(ctx: GatewayContext, event: dict, bot_user_id: str
                     )
                     log.info(f"[{trace_id}] Slack #nova-claude -> to_claude_code (real Claude Code)")
                     return
+
+                # Workshop mode: "workshop <topic>" starts one; while one is active in this channel
+                # his messages go to it instead of the chat agent. Only Jordan. Deliberately NOT
+                # remembered (no _remember_direct, no run_agent): a workshop's mistakes stay in
+                # workshop_sessions and nowhere else. Any failure falls through to normal chat.
+                if event.get("user") == _JORDAN_SLACK_USER:
+                    try:
+                        _ws = await _workshop_reply(channel, text)
+                    except Exception as _e:
+                        _ws = None
+                        log.warning(f"workshop skipped: {_e}")
+                    if _ws:
+                        await slack_post_message(ctx, bot_token, channel, _ws, thread_ts=thread_ts)
+                        log.info(f"[{trace_id}] Slack workshop turn answered")
+                        return
 
                 # Spatial proximity Q&A: "anything near me?", "closest thing on the scanner?" —
                 # answered directly from the distance/bearing-enriched scanner memories (no LLM

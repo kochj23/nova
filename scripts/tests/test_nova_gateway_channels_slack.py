@@ -67,6 +67,7 @@ def _drive(ctx, event, pool, agent_reply="hi there", user_mods=None):
 
     mods = user_mods or {"nova_spatial_query": types.SimpleNamespace(answer=lambda t: None),
                          "nova_status_query": types.SimpleNamespace(answer=lambda t: None)}
+    mods.setdefault("nova_workshop", types.SimpleNamespace(handle_message=lambda *a, **k: None))  # no workshop open
     agent = mock.AsyncMock(return_value=agent_reply)
     with mock.patch.object(sl, "get_pg", new=mock.AsyncMock(return_value=pool)), \
          mock.patch.object(sl, "run_agent", new=agent), \
