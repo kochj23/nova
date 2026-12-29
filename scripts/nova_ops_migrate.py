@@ -171,6 +171,19 @@ MIGRATIONS = [
         GROUP BY task_id, task_script, task_group;
         """,
     ),
+    (
+        8,
+        "status_light: what Nova's own lamp shows and why (one row per change, seen_at bumped each run)",
+        """
+        CREATE TABLE IF NOT EXISTS status_light (
+            id       BIGSERIAL PRIMARY KEY,
+            at       TIMESTAMPTZ NOT NULL DEFAULT now(),   -- when this state began
+            seen_at  TIMESTAMPTZ NOT NULL DEFAULT now(),   -- last run that confirmed it
+            state    TEXT NOT NULL CHECK (state IN ('calm', 'attention', 'trouble')),
+            reasons  JSONB NOT NULL DEFAULT '[]'::jsonb
+        );
+        """,
+    ),
 ]
 
 

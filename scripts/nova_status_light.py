@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""
+nova_status_light.py — one lamp that belongs to Nova and shows HER state.
+
+  calm       dim teal   nothing needs anyone
+  attention  amber      something wants Jordan when he has a minute
+  trouble    red        she is degraded or down
+
+Runs every minute from scheduler-core. It talks straight to the Hue bridge, so it
+does not need the control-plane Mac: that machine being down is the main thing
+this lamp reports.
+
+Dead-man's switch: every run re-arms a timer that lives IN the Hue bridge. If
+nothing re-arms it for DEADMAN_TIMER (every Nova node dead, or this task dead),
+the bridge itself turns the lamp red. The lamp can say "down" when she cannot.
+
+Usage:
+  nova_status_light.py              # evaluate, set the lamp, re-arm the timer, record
+  nova_status_light.py --dry-run    # evaluate and print; touch nothing
+  nova_status_light.py --why        # last recorded state and its reasons
+  nova_status_light.py --show trouble   # force a state on the lamp (testing)
+
+Idea: Marey (herd), 2026-12-29. Written by Jordan Koch.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+# ── Knobs ────────────────────────────────────────────────────────────────────
+HUE_BRIDGE = os.environ.get("NOVA_HUE_BRIDGE", "192.168.1.152")   # same bridge as nova_hue.py
+LIGHT_NAME = os.environ.get("NOVA_STATUS_LIGHT", "Office accent")
+
+# Calibration: a real lamp renders colour off, so tune these by eye. xy = CIE 1931, bri 1-254.
+# Calm is dim but ON: an unpowered lamp must not look like "all is well".
+LOOKS = {
+    "calm":      {"on": True, "xy": [0.17, 0.34], "bri": 40},
+    "attention": {"on": True, "xy": [0.55, 0.41], "bri": 150},
+    "trouble":   {"on": True, "xy": [0.69, 0.31], "bri": 254},
+}
+
+DEADMAN_NAME = "nova-status-deadman"
+DEADMAN_TIMER = "PT00:05:00"          # bridge turns the lamp red this long after the last run
+
+STUDIO_SCHEDULER = os.environ.get("NOVA_STUDIO_SCHEDULER", "http://192.168.1.6:37460")
+CORE_SCHEDULER = os.environ.get("NOVA_CORE_SCHEDULER", "http://127.0.0.1:37464")
+NODE_STALE_S = 600                    # node_status heartbeat older than this = node down
+TELEMETRY_STALE_S = 1800              # newest telemetry.ha_sensors row older than this
+JOURNAL_STALE_H = 24                  # no article written for this long = publishing stalled
+AUTH_ERRORS_MIN = 3                   # model-auth failures in the last hour that mean "logged out"
+SERVICE_DOWN_MIN = 15                 # a service with checks but no 'up' in this many minutes
+# Quarantined on purpose; never a reason. synology_monitor: the replica is powered off by design.
+EXPECTED_QUARANTINE = {"synology_monitor"} | set(
+    filter(None, os.environ.get("NOVA_LIGHT_EXPECTED_QUARANTINE", "").split(",")))
+
+
+# ── Pure logic ───────────────────────────────────────────────────────────────
+
+def decide(facts: dict) -> tuple[str, list[str]]:
+    """facts -> (state, reasons). No I/O. A missing fact means "not measured", never "bad"."""
+    trouble, attention = [], []
+
+    if not facts.get("pg_ok", True):
+        trouble.append("database unreachable")
+    if not facts.get("studio_scheduler_ok", True):
+        trouble.append("control-plane scheduler unreachable")
+    if facts.get("stale_nodes"):
+        trouble.append("no heartbeat: " + ", ".join(sorted(facts["stale_nodes"])))
+    age = facts.get("telemetry_age_s")
+    if age is not None and age > TELEMETRY_STALE_S:
+        trouble.append(f"telemetry stale ({int(age // 60)} min)")
+    if facts.get("auth_errors", 0) >= AUTH_ERRORS_MIN:
+        trouble.append(f"model sign-in failing ({facts['auth_errors']} errors in the last hour)")
+    jage = facts.get("journal_age_h")
+    if jage is not None and jage > JOURNAL_STALE_H:
+        trouble.append(f"journal stalled ({int(jage)} h since the last article)")
+    if facts.get("down_services"):
+        trouble.append("services down: " + ", ".join(sorted(facts["down_services"])))
+    for name, state in sorted((facts.get("slo_states") or {}).items()):
+        if state == "page":
+            trouble.append(f"SLO burning: {name}")
+        elif state == "ticket":
+            attention.append(f"SLO slow burn: {name}")
+    for sev, title in facts.get("open_incidents") or []:
+        (trouble if sev == "critical" else attention).append(f"open incident: {title}")
+
+    if facts.get("pending_approvals"):
+        attention.append(f"{facts['pending_approvals']} action(s) waiting for approval")
+    if facts.get("pending_proposals"):
+        attention.append(f"{facts['pending_proposals']} proposal(s) waiting for a decision")
+    quarantined = sorted(set(facts.get("quarantined") or []) - EXPECTED_QUARANTINE)
+    if quarantined:
+        attention.append("quarantined tasks: " + ", ".join(quarantined))
+
+    if trouble:
+        return "trouble", trouble + attention
+    if attention:
+        return "attention", attention
+    return "calm", []
+
+
+# ── Fact gathering (each source is something Nova already records) ───────────
+
+def _http_json(url: str, timeout: float = 6):
+    with urllib.request.urlopen(url, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+def _quarantined(base: str) -> list[str]:
+    tasks = _http_json(base + "/tasks")
+    tasks = tasks.get("tasks", tasks)
+    return [n for n, t in tasks.items() if t.get("quarantined")]
+
+
+PG_FACTS = {
+    "stale_nodes": (
+        "SELECT coalesce(array_agg(node_name), '{}') FROM node_status "
+        f"WHERE last_heartbeat < now() - interval '{NODE_STALE_S} seconds'"),
+    "telemetry_age_s": "SELECT extract(epoch FROM now() - max(ts)) FROM telemetry.ha_sensors",
+    "auth_errors": (
+        "SELECT count(*) FROM scheduler_runs WHERE started_at > (extract(epoch FROM now()) - 3600) * 1000 "
+        "AND error_tail ~* 'failed to authenticate|not logged in|oauth token|authentication_error'"),
+    "journal_age_h": (
+        "SELECT extract(epoch FROM now() - max(at)) / 3600 FROM journal_publish_log WHERE event = 'written'"),
+    "down_services": (
+        "SELECT coalesce(array_agg(s), '{}') FROM (SELECT service_name || '@' || node_name AS s "
+        f"FROM health_checks WHERE checked_at > now() - interval '{SERVICE_DOWN_MIN} minutes' "
+        "GROUP BY 1 HAVING count(*) FILTER (WHERE status = 'up') = 0) x"),
+    "slo_states": (
+        "SELECT coalesce(json_object_agg(name, state), '{}') FROM "
+        "(SELECT DISTINCT ON (name) name, state FROM slo_status "
+        " WHERE at > now() - interval '1 hour' ORDER BY name, at DESC) x"),
+    "open_incidents": (
+        "SELECT coalesce(json_agg(json_build_array(severity, title)), '[]') FROM telemetry.incidents "
+        "WHERE status = 'open' AND acked_at IS NULL"),
+    "pending_approvals": "SELECT count(*) FROM autonomy_pending WHERE status = 'pending'",
+    "pending_proposals": "SELECT count(*) FROM coagency_proposals WHERE status = 'pending_human'",
+}
+
+
+def gather() -> tuple[dict, object]:
+    """Returns (facts, pg connection or None). One failed source never hides the others."""
+    facts: dict = {"quarantined": []}
+    conn = None
+    try:
+        import nova_dsn
+        conn = nova_dsn.pg_connect("nova_ops")
+        conn.autocommit = True
+        cur = conn.cursor()
+        for key, sql in PG_FACTS.items():
+            try:
+                cur.execute(sql)
+                val = cur.fetchone()[0]
+                if isinstance(val, str):          # json columns arrive as text on some drivers
+                    val = json.loads(val)
+                facts[key] = float(val) if key.endswith(("_s", "_h")) and val is not None else val
+            except Exception as e:                # a renamed table is a bug to log, not an outage
+                print(f"[status_light] fact {key} failed: {e}", file=sys.stderr)
+        facts["pg_ok"] = True
+    except Exception as e:
+        print(f"[status_light] database unreachable: {e}", file=sys.stderr)
+        facts["pg_ok"] = False
+        conn = None
+
+    try:
+        facts["quarantined"] += _quarantined(STUDIO_SCHEDULER)
+        facts["studio_scheduler_ok"] = True
+    except Exception:
+        facts["studio_scheduler_ok"] = False
+    try:
+        facts["quarantined"] += _quarantined(CORE_SCHEDULER)
+    except Exception as e:                        # we are usually run BY it; not a signal on its own
+        print(f"[status_light] core scheduler not readable: {e}", file=sys.stderr)
+    return facts, conn
+
+
+# ── Hue bridge ───────────────────────────────────────────────────────────────
+
+def _hue_key() -> str:
+    key = os.environ.get("NOVA_HUE_API_KEY")
+    if key:
+        return key.strip()
+    import nova_secrets
+    return nova_secrets.get_secret("nova-hue-api-key").strip()
+
+
+def _hue(method: str, path: str, body: dict | None = None):
+    req = urllib.request.Request(
+        f"http://{HUE_BRIDGE}/api/{_hue_key()}/{path}",
+        data=json.dumps(body).encode() if body is not None else None, method=method)
+    with urllib.request.urlopen(req, timeout=8) as r:
+        out = json.loads(r.read())
+    if isinstance(out, list) and any("error" in x for x in out):
+        raise RuntimeError(f"Hue {method} /{path}: {[x['error'].get('description') for x in out if 'error' in x]}")
+    return out
+
+
+def light_id() -> str:
+    for lid, light in _hue("GET", "lights").items():
+        if light.get("name") == LIGHT_NAME:
+            if not light.get("state", {}).get("reachable", True):
+                raise RuntimeError(f"lamp '{LIGHT_NAME}' is unreachable (unplugged or switched off at the wall)")
+            return lid
+    raise RuntimeError(f"no Hue light named '{LIGHT_NAME}'")
+
+
+def show(state: str, lid: str) -> None:
+    _hue("PUT", f"lights/{lid}/state", LOOKS[state])
+
+
+def arm_deadman(lid: str, timer: str = DEADMAN_TIMER) -> str:
+    """(Re)start the bridge-side timer that turns the lamp red. One schedule, reused by name."""
+    sched = {
+        "name": DEADMAN_NAME,
+        "description": "Nova stopped re-arming this: lamp goes red",
+        "command": {"address": f"/api/{_hue_key()}/lights/{lid}/state", "method": "PUT",
+                    "body": LOOKS["trouble"]},
+        "localtime": timer, "status": "enabled", "autodelete": False,
+    }
+    mine = [sid for sid, s in _hue("GET", "schedules").items() if s.get("name") == DEADMAN_NAME]
+    for extra in mine[1:]:                        # never leak schedules
+        _hue("DELETE", f"schedules/{extra}")
+    if mine:
+        _hue("PUT", f"schedules/{mine[0]}", sched)   # writing localtime + enabled restarts the countdown
+        return mine[0]
+    return _hue("POST", "schedules", sched)[0]["success"]["id"]
+
+
+# ── Record ───────────────────────────────────────────────────────────────────
+
+def record(conn, state: str, reasons: list[str]) -> None:
+    """One row per CHANGE; every run only bumps seen_at on the newest row."""
+    cur = conn.cursor()
+    cur.execute("SELECT id, state, reasons FROM status_light ORDER BY id DESC LIMIT 1")
+    last = cur.fetchone()
+    if last:
+        old = last[2] if isinstance(last[2], list) else json.loads(last[2] or "[]")
+    if last and last[1] == state and old == reasons:
+        cur.execute("UPDATE status_light SET seen_at = now() WHERE id = %s", (last[0],))
+    else:
+        cur.execute("INSERT INTO status_light (state, reasons) VALUES (%s, %s::jsonb)",
+                    (state, json.dumps(reasons)))
+
+
+def why() -> int:
+    import nova_dsn
+    cur = nova_dsn.pg_connect("nova_ops").cursor()
+    cur.execute("SELECT state, reasons, at::timestamp(0), seen_at::timestamp(0) FROM status_light "
+                "ORDER BY id DESC LIMIT 1")
+    row = cur.fetchone()
+    if not row:
+        print("no state recorded yet")
+        return 1
+    reasons = row[1] if isinstance(row[1], list) else json.loads(row[1] or "[]")
+    print(f"{row[0]} since {row[2]} (last confirmed {row[3]})")
+    for r in reasons:
+        print(f"  - {r}")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--why", action="store_true")
+    ap.add_argument("--show", choices=sorted(LOOKS))
+    args = ap.parse_args()
+
+    if args.why:
+        return why()
+    if args.show:
+        show(args.show, light_id())
+        return 0
+
+    facts, conn = gather()
+    state, reasons = decide(facts)
+    print(f"{state}" + "".join(f"\n  - {r}" for r in reasons))
+    if args.dry_run:
+        return 0
+
+    lid = light_id()
+    show(state, lid)
+    arm_deadman(lid)
+    if conn is not None:
+        record(conn, state, reasons)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
