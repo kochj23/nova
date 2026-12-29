@@ -1990,7 +1990,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT task_id AS task, count(*) FILTER (WHERE status IN ('failure','timeout')) AS \"fails 24h\"\nFROM scheduler_runs WHERE started_at > (extract(epoch FROM now())-86400)*1000\nGROUP BY task_id HAVING count(*) FILTER (WHERE status IN ('failure','timeout')) > 0 ORDER BY 2 DESC, 1 LIMIT 6",
+     "rawSql": "SELECT task_id AS task, count(*) FILTER (WHERE status IN ('failure','timeout','hollow')) AS \"fails 24h\"\nFROM scheduler_runs WHERE started_at > (extract(epoch FROM now())-86400)*1000\nGROUP BY task_id HAVING count(*) FILTER (WHERE status IN ('failure','timeout','hollow')) > 0 ORDER BY 2 DESC, 1 LIMIT 6",
      "refId": "A"
     }
    ],

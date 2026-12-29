@@ -627,7 +627,7 @@ def fetch_failures(cur, since: datetime, until: datetime, task_hosts: dict) -> l
     """Every failure in [since, until) as component dicts. Read-only."""
     out = []
     cur.execute("SELECT task_id, task_script, task_group, started_at, coalesce(right(error_tail, 600), '') "
-                "FROM scheduler_runs WHERE started_at >= %s AND started_at < %s AND status IN ('failure','timeout')",
+                "FROM scheduler_runs WHERE started_at >= %s AND started_at < %s AND status IN ('failure','timeout','hollow')",
                 (int(since.timestamp() * 1000), int(until.timestamp() * 1000)))
     for tid, script, group, ms, tail in cur.fetchall():
         err = error_line(tail)

@@ -115,7 +115,7 @@ def gather(oc) -> dict:
                        SELECT DISTINCT ON (task_id) task_id, status, consecutive_failures_at_start, started_at
                        FROM scheduler_runs WHERE started_at > (extract(epoch from now() - interval '24 hours')*1000)::bigint
                        ORDER BY task_id, started_at DESC) t
-                     WHERE status IN ('failure','timeout') ORDER BY 3 DESC""")
+                     WHERE status IN ('failure','timeout','hollow') ORDER BY 3 DESC""")
     out["failed_jobs"] = {"n": len(rows), "age_d": 0.0, "examples": [t for t, *_ in rows[:4]]}
     chron = [r for r in rows if r[2] >= 3]
     out["chronic_jobs"] = {"n": len(chron), "age_d": 0.0, "examples": [f"{t} (x{c + 1})" for t, _, c, _ in chron[:4]]}

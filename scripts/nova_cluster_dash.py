@@ -154,9 +154,9 @@ FROM telemetry.incidents WHERE status='open' ORDER BY severity='critical' DESC, 
 
 SQL["replication"] = """SELECT host(client_addr) AS standby, round(extract(epoch FROM coalesce(replay_lag, interval '0'))::numeric*1000,1) AS "replay lag"
 FROM pg_stat_replication WHERE state='streaming' ORDER BY client_addr"""
-SQL["sched_fail"] = """SELECT task_id AS task, count(*) FILTER (WHERE status IN ('failure','timeout')) AS "fails 24h"
+SQL["sched_fail"] = """SELECT task_id AS task, count(*) FILTER (WHERE status IN ('failure','timeout','hollow')) AS "fails 24h"
 FROM scheduler_runs WHERE started_at > (extract(epoch FROM now())-86400)*1000
-GROUP BY task_id HAVING count(*) FILTER (WHERE status IN ('failure','timeout')) > 0 ORDER BY 2 DESC, 1 LIMIT 6"""
+GROUP BY task_id HAVING count(*) FILTER (WHERE status IN ('failure','timeout','hollow')) > 0 ORDER BY 2 DESC, 1 LIMIT 6"""
 SQL["health_wall"] = """WITH latest AS (SELECT DISTINCT ON (service_name, node_name) service_name, node_name, status
   FROM health_checks WHERE checked_at > now()-interval '1 hour' AND checked_by <> 'nova_llm_ping' ORDER BY service_name, node_name, checked_at DESC)
 SELECT (SELECT count(*) FILTER (WHERE status='up') FROM latest) || ' / ' || (SELECT count(*) FROM latest) || ' checks up' AS name,

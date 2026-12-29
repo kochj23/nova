@@ -137,6 +137,40 @@ MIGRATIONS = [
         ALTER TABLE scheduler_runs ADD COLUMN IF NOT EXISTS sched_host TEXT;
         """,
     ),
+    (
+        7,
+        "scheduler_runs: status 'hollow' (exit 0, no evidence of work) + expect_error; stats view counts hollow",
+        """
+        ALTER TABLE scheduler_runs ADD COLUMN IF NOT EXISTS expect_error TEXT;
+        -- Same columns in the same order (CREATE OR REPLACE VIEW may only append): hollow_count is
+        -- new at the end, last_failure_ms and the success-rate denominator now include hollow runs.
+        CREATE OR REPLACE VIEW scheduler_task_stats AS
+        SELECT
+            task_id,
+            task_script,
+            task_group,
+            COUNT(*)                                              AS total_runs,
+            COUNT(*) FILTER (WHERE status = 'success')           AS success_count,
+            COUNT(*) FILTER (WHERE status = 'failure')           AS failure_count,
+            COUNT(*) FILTER (WHERE status = 'timeout')           AS timeout_count,
+            COUNT(*) FILTER (WHERE status = 'running')           AS currently_running,
+            ROUND(AVG(duration_ms) FILTER (WHERE duration_ms IS NOT NULL))::INT
+                                                                 AS avg_duration_ms,
+            MAX(duration_ms) FILTER (WHERE duration_ms IS NOT NULL)
+                                                                 AS max_duration_ms,
+            MAX(started_at)                                      AS last_run_ms,
+            MAX(started_at) FILTER (WHERE status = 'success')    AS last_success_ms,
+            MAX(started_at) FILTER (WHERE status IN ('failure','hollow')) AS last_failure_ms,
+            ROUND(
+                100.0 * COUNT(*) FILTER (WHERE status = 'success') /
+                NULLIF(COUNT(*) FILTER (WHERE status IN ('success','failure','timeout','hollow')), 0),
+                1
+            )                                                    AS success_rate_pct,
+            COUNT(*) FILTER (WHERE status = 'hollow')            AS hollow_count
+        FROM scheduler_runs
+        GROUP BY task_id, task_script, task_group;
+        """,
+    ),
 ]
 
 

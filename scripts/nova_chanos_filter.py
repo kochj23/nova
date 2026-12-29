@@ -140,7 +140,7 @@ SOURCES = {
                0
         FROM (SELECT task_id, to_timestamp(started_at / 1000.0) AS t, status = 'success' AS good,
                      lag(status = 'success') OVER (PARTITION BY task_id ORDER BY started_at) AS prev
-              FROM scheduler_runs WHERE status IN ('success', 'failure', 'timeout', 'orphaned')) x
+              FROM scheduler_runs WHERE status IN ('success', 'failure', 'timeout', 'orphaned', 'hollow')) x
         GROUP BY 1, 2""",
     "alerts": """
         WITH daily AS (

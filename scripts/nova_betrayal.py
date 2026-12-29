@@ -149,7 +149,7 @@ WITH r AS (
          started_at >= (extract(epoch FROM now() - make_interval(days => %(rd)s)) * 1000)::bigint AS recent
   FROM scheduler_runs
   WHERE started_at >= (extract(epoch FROM now() - make_interval(days => %(pd)s)) * 1000)::bigint
-    AND status IN ('success', 'failure', 'timeout'))
+    AND status IN ('success', 'failure', 'timeout', 'hollow'))
 SELECT task_id,
        count(*) FILTER (WHERE recent), count(*) FILTER (WHERE recent AND status = 'success'),
        count(*) FILTER (WHERE NOT recent), count(*) FILTER (WHERE NOT recent AND status = 'success'),

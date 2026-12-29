@@ -323,7 +323,7 @@ def detect_autonomy_progress(oc):
 
 OPS_WINDOW_DAYS = 7
 MIN_TASK_RUNS = 5
-FAIL_STATUSES = ("failure", "timeout", "orphaned")
+FAIL_STATUSES = ("failure", "timeout", "orphaned", "hollow")
 
 
 def _epoch_ms_ago(days: float) -> int:

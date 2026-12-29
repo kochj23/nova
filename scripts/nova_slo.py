@@ -125,7 +125,7 @@ SEED = [  # (name, description, sli_sql, target, components)
      0.95, ["nova_morning_brief"]),
     ("scheduled_jobs", "Nova's scheduled jobs succeed (both schedulers)",
      """SELECT count(*) FILTER (WHERE status = 'success'), count(*) FROM scheduler_runs
-        WHERE status IN ('success', 'failure', 'timeout', 'orphaned')
+        WHERE status IN ('success', 'failure', 'timeout', 'orphaned', 'hollow')
           AND started_at >= extract(epoch FROM %(s)s) * 1000 AND started_at < extract(epoch FROM %(e)s) * 1000""",
      0.98, ["nova_scheduler", "scheduler:*"]),   # scheduler:* = covers every scheduled task (nova_prr)
     ("chat_jordan", "Jordan's real messages get a real answer within 120 s (gateway_traces)",

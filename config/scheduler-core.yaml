@@ -9,6 +9,16 @@
 # exactly one node owns each task. Fully reversible: re-enable on .6, disable
 # here.
 #
+# Result contract (optional, per task):
+#   expect: {table: [schema.]table, column: <timestamptz column>, where: "<one SQL predicate>", within: <seconds>}
+#   expect: {file: <path or glob>, within: <seconds>}
+# Checked once, only after exit 0: a row (or a matching file's mtime) must be at or after the run's
+# start (minus 30 s of clock skew), or within `within` seconds of now when that is given. If not,
+# the run is recorded as `hollow` and handled like a failure (retry, streak, alert, dead-letter).
+# If the check itself cannot run (database down, bad query) the run stays `success` with
+# expect_error set. Only annotate a task whose every successful run writes that evidence itself:
+# a job that may rightly have nothing to do, or whose table is filled by a daemon, must not have one.
+#
 # Written by Jordan Koch.
 
 scheduler:
@@ -49,6 +59,7 @@ tasks:
   # from any node on the network. Writes telemetry.wan_quality on PG .6.
   wan_monitor:
     script: nova_wan_monitor.py
+    expect: {table: telemetry.wan_quality, column: ts}   # one ping row per anchor per run, reachable or not
     schedule: every 5m
     timeout: 180
     overlap: skip
@@ -57,6 +68,7 @@ tasks:
   # (.6) over the network — the view is the same regardless of client node.
   replication_monitor:
     script: nova_replication_monitor.py
+    expect: {table: telemetry.replication_health, column: ts}   # always a row, even with no standby connected
     schedule: every 1m
     timeout: 30
     overlap: skip
@@ -155,12 +167,14 @@ tasks:
 
   unifi_metrics:
     script: nova_unifi_metrics.py
+    expect: {table: telemetry.unifi_metrics, column: ts}   # the script exits 0 whatever happens; 13 of 9,863 runs in 14 days inserted nothing
     schedule: every 2m
     timeout: 120
     overlap: skip
 
   storage_metrics:
     script: nova_storage_metrics.py
+    expect: {table: telemetry.storage_metrics, column: ts, where: "source <> 'unas-ssh'"}   # its own rows (unas_disk_health writes source unas-ssh)
     schedule: every 5m
     timeout: 90
     overlap: skip
@@ -175,6 +189,7 @@ tasks:
 
   pg_stat_poller:                  # snapshot pg_stat_database counters -> telemetry.pg_stat_db (live throughput rates for Grafana)
     script: nova_pg_stat_poller.py
+    expect: {table: telemetry.pg_stat_db, column: ts}   # one row per database per run; the script exits 0 when it cannot connect
     schedule: every 1m
     timeout: 30
     overlap: skip
@@ -190,12 +205,14 @@ tasks:
 
   disk_forecast:
     script: nova_disk_forecast.py
+    expect: {table: telemetry.disk_forecast, column: ts}   # one row per volume per run
     schedule: every 1h
     timeout: 120
     overlap: skip
 
   component_metrics:
     script: nova_component_metrics.py
+    expect: {table: telemetry.nova_components, column: ts}   # one row per component per run
     schedule: every 1m
     timeout: 90
     overlap: skip
@@ -949,6 +966,7 @@ tasks:
     overlap: skip
   hue_history:                     # append-only Hue time-series: color/ct/brightness/on + est. power
     script: nova_hue_history.py
+    expect: {table: telemetry.hue_light_history, column: ts}   # one row per light per run (the Studio scheduler runs this task too: either one's rows satisfy both)
     schedule: every 2m
     timeout: 60
     overlap: skip
@@ -1016,6 +1034,7 @@ tasks:
 
   journal_opinion:
     script: nova_journal.py
+    expect: {table: journal_publish_log, column: at, where: "script = 'nova_journal.py' AND event = 'written' AND args LIKE 'opinion%'"}   # publish ledger
     args: ["opinion"]
     schedule: cron 0 12 * * 2,4,6
     timeout: 1200  # 2026-10-06: room for grounded Sonnet expansion + check
@@ -1024,6 +1043,7 @@ tasks:
 
   journal_essay:
     script: nova_journal.py
+    expect: {table: journal_publish_log, column: at, where: "script = 'nova_journal.py' AND event = 'written' AND args LIKE 'essay%'"}   # publish ledger
     args: ["essay"]
     schedule: cron 0 9 * * 3
     timeout: 900
@@ -1198,6 +1218,7 @@ tasks:
 
   journal_digest:
     script: nova_journal.py
+    expect: {table: journal_publish_log, column: at, where: "script = 'nova_journal.py' AND event = 'written' AND args LIKE 'digest%'"}   # the publish ledger row nova_journal.py writes with the article
     args: ["digest"]
     schedule: cron 15 21 * * *
     timeout: 600
@@ -1229,6 +1250,7 @@ tasks:
 
   journal_research:
     script: nova_journal.py
+    expect: {table: journal_publish_log, column: at, where: "script = 'nova_journal.py' AND event = 'written' AND args LIKE 'research%'"}   # publish ledger
     args: ["research"]
     schedule: cron 50 23 * * 4
     timeout: 1800
@@ -1259,6 +1281,7 @@ tasks:
 
   journal_synthesis:
     script: nova_journal.py
+    expect: {table: journal_publish_log, column: at, where: "script = 'nova_journal.py' AND event = 'written' AND args LIKE 'synthesis%'"}   # publish ledger
     args: ["synthesis"]
     schedule: cron 0 19 * * 0
     timeout: 1200  # 2026-10-06: room for grounded Sonnet expansion + check
@@ -1326,6 +1349,7 @@ tasks:
 
   awn_air_quality:                 # Ambient AQIN indoor air quality (PM2.5/PM10/CO2) via AWN cloud
     script: nova_awn_poller.py
+    expect: {table: telemetry.air_quality, column: ts, where: "source = 'aqin'"}   # its own rows (nova_homekit_sensors writes source homekit)
     schedule: every 5m
     timeout: 60
     overlap: skip
@@ -1336,6 +1360,7 @@ tasks:
     overlap: skip
   unas_disk_health:                # UNAS disk temps/SMART/RAID via SSH (UniFi API can't see these)
     script: nova_unas_disk_health.py
+    expect: {table: telemetry.storage_metrics, column: ts, where: "source = 'unas-ssh'"}   # its own rows
     schedule: every 5m
     timeout: 120
     overlap: skip
@@ -1468,6 +1493,7 @@ tasks:
 
   wifi_scan:                        # day-over-day WiFi AP tracking (signal/security/channel)
     script: nova_wifi_scan.py
+    expect: {table: wifi_aps, column: ts}   # one row per AP seen (ours included)
     schedule: cron */15 * * * *
     timeout: 60
     overlap: skip
@@ -1761,6 +1787,7 @@ tasks:
   # ── SRE organs (Little Mister 2026-10-13, from the Google SRE books) ─────────
   slo:                             # SLOs + error budgets + multiwindow burn-rate pages (nova_slo.py)
     script: nova_slo.py
+    expect: {table: slo_status, column: at}   # one row per SLO per run
     schedule: every 5m
     timeout: 120
     overlap: skip

@@ -122,11 +122,12 @@ def audit_slack_deliveries() -> list[dict]:
                     "name": f"Slack delivery: {label}",
                     "reason": f"Task '{task_id}' last ran {hours_ago:.0f}h ago (expected within {DELIVERY_MAX_AGE_H}h)",
                 })
-            elif exit_code != 0:
+            elif exit_code != 0 or task.get("last_status") == "hollow":   # hollow: exit 0, nothing delivered
                 issues.append({
                     "severity": "warning",
                     "name": f"Slack delivery: {label}",
-                    "reason": f"Task '{task_id}' ran but failed (exit {exit_code})",
+                    "reason": f"Task '{task_id}' ran but failed (exit {exit_code}"
+                              f"{', hollow' if exit_code == 0 else ''})",
                 })
         return issues
     except Exception:

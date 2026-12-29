@@ -374,7 +374,7 @@ def src_alerts(cur, days=DAYS):
 def src_scheduler(cur, days=DAYS):
     cur.execute("""SELECT started_at, task_id, status, exit_code, error_tail FROM scheduler_runs
                    WHERE started_at > extract(epoch FROM now() - make_interval(days => %s)) * 1000
-                     AND status IN ('failure','timeout','orphaned')""", (days,))
+                     AND status IN ('failure','timeout','orphaned','hollow')""", (days,))
     return [("scheduler", template(error_line(tail, ec, st)), ms / 1000.0, task)
             for ms, task, st, ec, tail in cur.fetchall()]
 
