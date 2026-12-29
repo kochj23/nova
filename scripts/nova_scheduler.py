@@ -130,6 +130,74 @@ def cron_period_s(expr: str, tz_name: str = "America/Los_Angeles") -> float:
     return _cron_period_cache[key]
 
 
+# ── Result contract: `expect:` (2026-12-29) ─────────────────────────────────
+# Exit code 0 is a claim about the process, not about the work. A task may name the evidence a
+# real run leaves behind; it is checked once, only after exit 0:
+#   expect: {table: telemetry.ha_sensors, column: ts, where: "source = 'x'", within: 3600}
+#   expect: {file: /mnt/backups/state-*.enc, within: 3600}
+# The newest row (or file mtime) must be at or after the run's start minus EXPECT_SKEW_S, or
+# within `within` seconds of now when that is given. Met -> 'success'. Not met -> status
+# 'hollow', which is handled exactly as a non-zero exit is: 60 s retry, failure streak, alert
+# cadence, dead-letter. A task without `expect` never reaches any of this.
+EXPECT_SKEW_S = 30      # evidence is stamped by another clock (PG now(), NAS mtime)
+EXPECT_TIMEOUT_S = 10   # whole check; the query also runs under a 5 s statement_timeout
+_EXPECT_TABLE_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?")
+_EXPECT_COLUMN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_EXPECT_KEYS = {"table": {"table", "column", "where", "within"}, "file": {"file", "within"}}
+
+
+def validate_expect(task_id: str, exp) -> dict:
+    """The task's `expect` block, checked; ValueError naming the task otherwise. `table` and
+    `column` are placed in SQL as identifiers, so they must be plain names. `where` is SQL written
+    by whoever writes the config: one predicate, no statement separator, no comment markers."""
+    def bad(msg):
+        return ValueError(f"task {task_id}: expect {msg}")
+    if not isinstance(exp, dict):
+        raise bad("must be a mapping")
+    kinds = [k for k in _EXPECT_KEYS if k in exp]
+    if len(kinds) != 1:
+        raise bad("needs exactly one of 'table' or 'file'")
+    kind = kinds[0]
+    if set(exp) - _EXPECT_KEYS[kind]:
+        raise bad(f"has unknown key(s) {sorted(set(exp) - _EXPECT_KEYS[kind])}")
+    within = exp.get("within")
+    if within is not None and (isinstance(within, bool) or not isinstance(within, (int, float))
+                               or within <= 0):
+        raise bad("'within' must be a positive number of seconds")
+    if kind == "file":
+        if not isinstance(exp["file"], str) or not exp["file"].strip():
+            raise bad("'file' must be a path or glob")
+        return {"file": os.path.expanduser(exp["file"]), "within": within}
+    table, column, where = exp["table"], exp.get("column"), exp.get("where")
+    if not isinstance(table, str) or not _EXPECT_TABLE_RE.fullmatch(table):
+        raise bad(f"'table' must be a plain [schema.]name, got {table!r}")
+    if not isinstance(column, str) or not _EXPECT_COLUMN_RE.fullmatch(column):
+        raise bad(f"'column' must be a plain column name, got {column!r}")
+    if where is not None and (not isinstance(where, str) or not where.strip()
+                              or any(m in where for m in (";", "--", "/*", "*/"))):
+        raise bad("'where' must be one SQL predicate without ';' or comment markers")
+    return {"table": table, "column": column, "where": where, "within": within}
+
+
+def _file_newer(pattern: str, since: float) -> bool:
+    import glob
+    return any(os.path.getmtime(f) >= since for f in glob.glob(pattern))
+
+
+async def _expect_met(exp: dict, since: float) -> bool:
+    """Is the evidence there? Raises when that cannot be determined."""
+    if "file" in exp:
+        # ponytail: a thread cannot be cancelled, so a glob on a hung mount outlives
+        # EXPECT_TIMEOUT_S as one idle thread per check until the mount answers.
+        return await asyncio.to_thread(_file_newer, exp["file"], since)
+    # ponytail: the column must be timestamptz. A timestamp-without-zone or epoch column is
+    # compared wrongly or not at all (the latter surfaces as expect_error, never as hollow).
+    sql = f"SELECT 1 FROM {exp['table']} WHERE {exp['column']} >= to_timestamp($1)"
+    if exp.get("where"):
+        sql += f" AND ({exp['where']})"
+    return await nova_ops_writer.fetch_exists(sql + " LIMIT 1", since)
+
+
 # ── Data structures ──────────────────────────────────────────────────────────
 
 @dataclass
@@ -143,6 +211,7 @@ class TaskState:
     running: bool = False
     pid: int = 0
     run_count: int = 0
+    last_status: str = ""  # success | failure | timeout | hollow ('' = not run since this field existed)
     _retry_pending: bool = False
     # Catch-up (#26): the missed cron slot whose run failed on an ENVIRONMENT error, how many
     # catch-up attempts it has had, and when the last one started. Persisted in the state file.
@@ -166,6 +235,7 @@ class Task:
     enabled: bool = True
     group: str = ""
     gpu_heavy: bool = False
+    expect: dict = None  # validated result contract, see validate_expect
     state: TaskState = field(default_factory=TaskState)
 
     # Parsed schedule
@@ -268,6 +338,13 @@ def load_config():
             group=tcfg.get("group", ""),
             gpu_heavy=tcfg.get("gpu_heavy", False),
         )
+        if tcfg.get("expect") is not None:
+            try:
+                t.expect = validate_expect(task_id, tcfg["expect"])
+            except ValueError as e:
+                # Rejected, loudly, and the task runs without a contract (as it did before the
+                # key existed): one bad block must not stop the scheduler that runs the cluster.
+                log(f"CONFIG {e} — expectation IGNORED until fixed", level=LOG_ERROR, source="scheduler")
         # Parse schedule
         if t.schedule.startswith("every"):
             t._interval_s = parse_interval(t.schedule)
@@ -293,6 +370,7 @@ class NovaScheduler:
         self._start_time = 0
         self._total_runs = 0
         self._total_failures = 0
+        self._total_hollow = 0             # exit 0 without the evidence `expect` names (also in _total_failures)
         self._prev_heartbeat_state = None  # (healthy, total, failing_ids) from last heartbeat
         self._last_forced_heartbeat = 0    # timestamp of last proof-of-life heartbeat
         self._last_task_alert: dict = {}   # task_id -> ts of last failure alert (1h rate limit)
@@ -317,6 +395,7 @@ class NovaScheduler:
                         s.last_exit_code = sdata.get("last_exit_code", 0)
                         s.consecutive_failures = sdata.get("consecutive_failures", 0)
                         s.run_count = sdata.get("run_count", 0)
+                        s.last_status = sdata.get("last_status", "")
                         s._retry_pending = sdata.get("_retry_pending", False)
                         s.catch_up_slot = sdata.get("catch_up_slot", 0)
                         s.catch_up_attempts = sdata.get("catch_up_attempts", 0)
@@ -373,6 +452,7 @@ class NovaScheduler:
                 "last_exit_code": task.state.last_exit_code,
                 "consecutive_failures": task.state.consecutive_failures,
                 "run_count": task.state.run_count,
+                "last_status": task.state.last_status,
                 "next_run": task.state.next_run,
                 "_retry_pending": task.state._retry_pending,
                 "catch_up_slot": task.state.catch_up_slot,
@@ -470,6 +550,7 @@ class NovaScheduler:
         _stdout_tail = ""
         _error_tail  = ""
         _retry_recovered = False
+        _hollow = _expect_error = ""
 
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -494,9 +575,11 @@ class NovaScheduler:
             task.state.last_duration = time.time() - start
             _stdout_tail = stdout.decode(errors="replace")[-200:].strip() if stdout else ""
 
-            if proc.returncode != 0:
-                _run_status = "failure"
-                task.state.last_error = (stderr.decode(errors="replace"))[-500:]
+            if proc.returncode == 0 and task.expect:
+                _hollow, _expect_error = await self._check_expect(task, start)
+            if proc.returncode != 0 or _hollow:
+                _run_status = "hollow" if _hollow else "failure"
+                task.state.last_error = _hollow or (stderr.decode(errors="replace"))[-500:]
                 if not task.state.last_error.strip() and stdout:
                     # many scripts log their failure reason to stdout and exit 1 — without this the
                     # run row / Slack alert had an empty error (cluster_render, wifi_scan, unifi_stalker)
@@ -517,6 +600,7 @@ class NovaScheduler:
                     log(f"FAIL {task.id} exit={proc.returncode} ({task.state.last_duration:.1f}s)",
                         level=LOG_ERROR, source="scheduler")
                     self._total_failures += 1
+                    self._total_hollow += bool(_hollow)
                     if _should_alert_failure(task.state.consecutive_failures):
                         await self._slack_alert(f":x: *{task.id}* — {task.state.consecutive_failures} consecutive failures. "
                                                f"Last error: {task.state.last_error[:200]}",
@@ -564,6 +648,7 @@ class NovaScheduler:
                 error_tail=_error_tail,
                 stdout_tail=_stdout_tail,
                 retry_recovered=_retry_recovered,
+                expect_error=_expect_error,
             )
 
             try:
@@ -573,6 +658,7 @@ class NovaScheduler:
 
             task.state.running = False
             task.state.pid = 0
+            task.state.last_status = _run_status
             task.state.last_run = start
             task.state.run_count += 1
             self._running_count -= 1
@@ -597,6 +683,31 @@ class NovaScheduler:
             # Don't overwrite next_run if a retry was just scheduled
             if not task.state._retry_pending:
                 self._advance_next_run(task)
+
+    async def _check_expect(self, task: Task, start: float) -> tuple:
+        """Evaluate task.expect after an exit-0 run -> (hollow_reason, expect_error), at most one set.
+
+        Trade-off, on purpose: when the check ITSELF cannot be evaluated (database unreachable,
+        query error or timeout, unreadable path) the run stays 'success' and carries expect_error.
+        Failing closed would turn every annotated task hollow at once the moment the database
+        blips, page for each, and dead-letter the fleet's pollers after ten rounds — for an outage
+        that already has its own alarms. The price: while the evidence store is unreachable a
+        hollow run is not caught; it is logged at ERROR and visible in the run record instead."""
+        exp = task.expect
+        since = time.time() - exp["within"] if exp.get("within") else start - EXPECT_SKEW_S
+        what = f"file matching {exp['file']}" if "file" in exp else f"row in {exp['table']}"
+        try:
+            met = await asyncio.wait_for(_expect_met(exp, since), EXPECT_TIMEOUT_S)
+        except Exception as e:  # noqa: BLE001 — see the trade-off above
+            err = " ".join(f"{type(e).__name__}: {e}".split())[:300]
+            log(f"EXPECT CHECK FAILED {task.id} — could not look for a {what}: {err}; "
+                f"run kept as success, UNVERIFIED", level=LOG_ERROR, source="scheduler")
+            return "", err
+        if met:
+            return "", ""
+        reason = f"hollow: exit 0 but no {what} newer than {datetime.fromtimestamp(since):%Y-%m-%d %H:%M:%S}"
+        log(f"HOLLOW {task.id} — {reason[8:]}", level=LOG_ERROR, source="scheduler")
+        return reason, ""
 
     def _task_cmd(self, task: Task) -> list:
         script_path = SCRIPTS_DIR / task.script
@@ -922,6 +1033,7 @@ class NovaScheduler:
                     "tasks_running": self._running_count,
                     "total_runs": self._total_runs,
                     "total_failures": self._total_failures,
+                    "total_hollow": self._total_hollow,
                 }).encode()
             elif path == "/tasks":
                 tasks_data = {}
@@ -937,6 +1049,8 @@ class NovaScheduler:
                         "next_run": t.state.next_run,
                         "last_duration": round(t.state.last_duration, 1),
                         "last_exit_code": t.state.last_exit_code,
+                        "last_status": t.state.last_status,
+                        "expect": bool(t.expect),
                         "consecutive_failures": t.state.consecutive_failures,
                         "run_count": t.state.run_count,
                         "quarantined": tid in self._quarantined,
@@ -960,7 +1074,8 @@ class NovaScheduler:
                             rows = await conn.fetch(
                                 "SELECT run_id, task_id, task_script, task_group, "
                                 "started_at, ended_at, duration_ms, exit_code, status, "
-                                "error_tail, was_retry, retry_recovered "
+                                "error_tail, was_retry, retry_recovered, "
+                                "to_jsonb(scheduler_runs)->>'expect_error' AS expect_error "
                                 "FROM scheduler_runs ORDER BY started_at DESC LIMIT 50"
                             )
                         else:
@@ -968,7 +1083,8 @@ class NovaScheduler:
                             rows = await conn.fetch(
                                 "SELECT run_id, task_id, task_script, task_group, "
                                 "started_at, ended_at, duration_ms, exit_code, status, "
-                                "error_tail, was_retry, retry_recovered "
+                                "error_tail, was_retry, retry_recovered, "
+                                "to_jsonb(scheduler_runs)->>'expect_error' AS expect_error "
                                 "FROM scheduler_runs WHERE task_id=$1 "
                                 "ORDER BY started_at DESC LIMIT 20",
                                 tid,

@@ -161,12 +161,20 @@ def record_run_end(
     ended_at_ms: int,
     duration_ms: int,
     exit_code: int,
-    status: str,          # success | failure | timeout
+    status: str,          # success | failure | timeout | hollow (exit 0, no evidence; reason in error_tail)
     error_tail: str,
     stdout_tail: str,
     retry_recovered: bool,
+    expect_error: str = "",  # the task's `expect` check could not be evaluated (status stays success)
 ):
     async def _write(conn, *a):
+        if expect_error:
+            try:
+                await conn.execute("UPDATE scheduler_runs SET expect_error = $2 WHERE run_id = $1",
+                                   a[0], expect_error)
+            except Exception as e:  # noqa: BLE001 — pre-migration-7 table: the scheduler log still has it
+                if "expect_error" not in str(e):
+                    raise
         await conn.execute(
             """
             UPDATE scheduler_runs
@@ -183,6 +191,19 @@ def record_run_end(
         )
     _enqueue(_write, run_id, ended_at_ms, duration_ms,
              exit_code, status, error_tail, stdout_tail, retry_recovered)
+
+
+async def fetch_exists(sql: str, *args, statement_timeout_ms: int = 5000) -> bool:
+    """Does this read return a row? Runs on the writer's pool (no connection of its own, nothing held
+    between calls) in a read-only transaction under its own statement_timeout. Raises when there is
+    no pool or the query fails: the caller decides what an unanswerable question means."""
+    pool = await _get_pool()
+    if pool is None:
+        raise RuntimeError("nova_ops pool unavailable")
+    async with pool.acquire() as conn:
+        async with conn.transaction(readonly=True):
+            await conn.execute(f"SET LOCAL statement_timeout = {int(statement_timeout_ms)}")
+            return await conn.fetchrow(sql, *args) is not None
 
 
 async def close():
