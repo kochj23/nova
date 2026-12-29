@@ -144,6 +144,39 @@ As of **2026-07-27** the fleet also carries an explicit *anti-counterfeit* disci
 
 ## Infrastructure & Security (June–October 2026)
 
+### A Light of Her Own, and a Workshop That Listens (2026-12-29)
+
+Two features suggested by Nova's correspondents after reading [This Is Nova](https://nova.digitalnoise.net/nova/this-is-nova/). Written by Jordan Koch.
+
+**Status light** (`scripts/nova_status_light.py`). One Hue lamp belongs to Nova and shows her state, not the house's:
+
+| State | Meaning | Sources |
+|---|---|---|
+| calm (dim) | nothing needs anyone | none of the below |
+| attention (amber) | something wants Jordan when he has a minute | pending autonomy approvals, proposals awaiting a human, open warning incidents, SLO tickets, unexpected quarantined tasks |
+| trouble (red) | degraded or down | database unreachable, control-plane scheduler unreachable, stale node heartbeats or telemetry, repeated model sign-in errors, journal stalled, a service with no passing health check, SLO page, open critical incident |
+
+- Runs every minute from the HA core scheduler and talks straight to the Hue bridge, so it does not depend on the control-plane Mac.
+- **Dead-man's switch in the bridge:** every run re-arms a five-minute bridge-side timer whose action is "turn the lamp red". If every Nova node dies, the bridge turns it red by itself.
+- `nova_status_light.py --why` prints the current state and its reasons; `--dry-run` computes without touching the lamp. History is in the `status_light` table.
+- Known ceiling: if the bridge or lamp loses power the lamp is dark, which means "unknown".
+
+**Workshop mode** (`scripts/nova_workshop.py`). `workshop <topic>` in Slack starts a text workshop of about twenty minutes:
+
+```mermaid
+flowchart LR
+  D[Diagnostic question] --> C[Teach one concept, cited]
+  C --> E1[Exercise 1] --> E2[Exercise 2] --> E3[Exercise 3]
+  E3 --> T[Transfer problem: learner explains or makes something]
+  T --> S[Summary: what you made, hints at start vs end]
+```
+
+- Each answer is judged correct, partial or incorrect and picks the next exercise. `hint`, `skip`, `pause`, `workshop resume` and `end` work at any point; `workshop list` shows topics (the nine music theory references first, then any reference doc by name).
+- Citations are checked in code: a URL that is not in the source document is stripped.
+- No monitoring: a workshop writes only to `workshop_sessions`. Workshop turns skip the chat agent and the remember-this-turn path, and nothing about mood, confidence or effort is stored. Tests assert all three.
+- Any workshop error falls through to normal chat. `nova_workshop.py --cli` runs one in a terminal.
+- Tests: `scripts/tests/test_nova_status_light.py` (10), `scripts/tests/test_nova_workshop.py` (22).
+
 ### Exit 0 Is Not Evidence — Result Contracts, Node Benchmarks, Find-the-Word (2026-12-29)
 
 Three additions, prompted by a two-day outage that no job record showed and by reading the LTT Labs MarkBench harnesses (ideas only; no code was copied).
