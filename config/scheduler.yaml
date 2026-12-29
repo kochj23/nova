@@ -597,7 +597,7 @@ tasks:
   daily_news_6pm:
     script: nova_daily_news_ingest.py
     schedule: cron 0 18 * * *
-    timeout: 2400
+    timeout: 3600
     overlap: skip
     group: livetv
 
@@ -693,7 +693,7 @@ tasks:
   op_sync:
     script: nova_op_sync.py
     schedule: every 1h
-    timeout: 270
+    timeout: 405
     overlap: skip
 
   ssh_mesh:
@@ -1377,7 +1377,7 @@ tasks:
     script: nova_capability_ledger.py
     args: ["--blast"]
     schedule: cron 30 7 * * 1
-    timeout: 180
+    timeout: 270
     overlap: skip
   haven_drill_watchdog:            # every 5m — no-op unless a live Haven drill is overdue; then restores the kill switch
     script: nova_haven_drill.py
@@ -1600,5 +1600,5 @@ tasks:
     args: ["drive"]
     enabled: true
     schedule: every 1m
-    timeout: 50
+    timeout: 75
     overlap: skip
