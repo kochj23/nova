@@ -235,9 +235,9 @@ def failures(checks: dict) -> list:
 # ── PG ──────────────────────────────────────────────────────────────────────
 
 def ran_ok(cur, task: str) -> bool:
-    # ponytail: any exit-0 run of the task id counts (tasks often run before the YAML is committed);
+    # ponytail: any exit-0 run of the task id that was not recorded hollow counts (tasks often run before the YAML is committed);
     # a task id reused from a retired organ would pass early.
-    return bool(_q(cur, "SELECT 1 FROM scheduler_runs WHERE task_id=%s AND exit_code=0 LIMIT 1", (task,)))
+    return bool(_q(cur, "SELECT 1 FROM scheduler_runs WHERE task_id=%s AND exit_code=0 AND status <> 'hollow' LIMIT 1", (task,)))
 
 
 def has_rows(cur, tables: list):

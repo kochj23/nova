@@ -88,7 +88,7 @@ RECENT_GAPS      = 5      # learned cadence uses only the most recent N successf
 NOW_MS_ENV       = None   # injected in tests; None -> real clock at call site
 
 # statuses that mean "this run did not succeed" (running/None are neutral, not failures)
-_BAD = ("failure", "error", "timeout", "killed")
+_BAD = ("failure", "error", "timeout", "killed", "hollow")  # hollow = exit 0 but no evidence of work
 
 
 def _now_ms() -> int:

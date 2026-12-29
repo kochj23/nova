@@ -298,7 +298,7 @@ def check_task_health(stats, period_s, now_ms) -> tuple:
 
 def check_task_chronic(stats, period_s, threshold=TASK_FAIL_THRESHOLD) -> tuple:
     stats = stats or {}
-    if (stats.get("last_status") in ("failure", "timeout")
+    if (stats.get("last_status") in ("failure", "timeout", "hollow")
             and (stats.get("last_cfs") or 0) + 1 >= QUARANTINE_THRESHOLD):
         return False, f"dead-lettered: {stats['last_cfs'] + 1} consecutive failures"
     long_win = chronic_window_s(period_s) > WEEK_S
@@ -504,17 +504,17 @@ def gather(cur, only_tasks=None, only_services=None) -> dict:
     wk_ms = now_ms - WEEK_S * 1000
     cur.execute("""
         SELECT task_id, max(started_at) FILTER (WHERE status='success'),
-               count(*) FILTER (WHERE started_at > %s AND status IN ('failure','timeout')),
-               count(*) FILTER (WHERE started_at > %s AND status IN ('success','failure','timeout')),
-               count(*) FILTER (WHERE status IN ('failure','timeout')),
-               count(*) FILTER (WHERE status IN ('success','failure','timeout'))
+               count(*) FILTER (WHERE started_at > %s AND status IN ('failure','timeout','hollow')),
+               count(*) FILTER (WHERE started_at > %s AND status IN ('success','failure','timeout','hollow')),
+               count(*) FILTER (WHERE status IN ('failure','timeout','hollow')),
+               count(*) FILTER (WHERE status IN ('success','failure','timeout','hollow'))
         FROM scheduler_runs WHERE started_at > %s AND (%s OR task_id = ANY(%s))
         GROUP BY task_id""", (wk_ms, wk_ms, long_ms, only_tasks is None, only_tasks or []))
     task_stats = {r[0]: {"last_success_ms": r[1], "fails_7d": r[2], "total_7d": r[3],
                          "fails_long": r[4], "total_long": r[5]} for r in cur.fetchall()}
     cur.execute("""
         SELECT DISTINCT ON (task_id) task_id, status, consecutive_failures_at_start
-        FROM scheduler_runs WHERE started_at > %s AND status IN ('success','failure','timeout')
+        FROM scheduler_runs WHERE started_at > %s AND status IN ('success','failure','timeout','hollow')
           AND (%s OR task_id = ANY(%s))
         ORDER BY task_id, started_at DESC""", (long_ms, only_tasks is None, only_tasks or []))
     for tid, status, cfs in cur.fetchall():

@@ -245,6 +245,8 @@ def diagnose(item):
             causes.append(("timeout", f"killed on the task timeout ({row[2][:80]})"))
         elif row[1]:
             causes.append(("failed", f"exit {row[1]}: {row[2][:80]}"))
+        elif row[0] == "hollow":
+            causes.append(("failed", f"exit 0 but left no evidence ({(row[2] or '')[:80]})"))
     except Exception as e:
         causes.append(("unknown", f"could not read scheduler_runs: {str(e)[:60]}"))
 

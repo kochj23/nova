@@ -847,7 +847,7 @@
     {
      "format": "table",
      "rawQuery": true,
-     "rawSql": "SELECT task_id AS \"Task\", count(*) AS \"Runs\", count(*) FILTER (WHERE status='success') AS \"Success\", count(*) FILTER (WHERE status IN ('failure','timeout')) AS \"Fail\", round(avg(duration_ms)) AS \"Avg ms\", to_timestamp(max(started_at)/1000) AS \"Last Run\" FROM scheduler_runs WHERE started_at BETWEEN $__unixEpochFrom()::bigint*1000 AND $__unixEpochTo()::bigint*1000 GROUP BY task_id ORDER BY \"Fail\" DESC, \"Runs\" DESC LIMIT 30",
+     "rawSql": "SELECT task_id AS \"Task\", count(*) AS \"Runs\", count(*) FILTER (WHERE status='success') AS \"Success\", count(*) FILTER (WHERE status IN ('failure','timeout','hollow')) AS \"Fail\", round(avg(duration_ms)) AS \"Avg ms\", to_timestamp(max(started_at)/1000) AS \"Last Run\" FROM scheduler_runs WHERE started_at BETWEEN $__unixEpochFrom()::bigint*1000 AND $__unixEpochTo()::bigint*1000 GROUP BY task_id ORDER BY \"Fail\" DESC, \"Runs\" DESC LIMIT 30",
      "refId": "A"
     }
    ],
@@ -936,7 +936,7 @@
     {
      "format": "time_series",
      "rawQuery": true,
-     "rawSql": "SELECT date_trunc('hour', to_timestamp(started_at/1000)) AS time, status AS metric, count(*) AS value FROM scheduler_runs WHERE status IN ('failure','timeout') AND started_at BETWEEN $__unixEpochFrom()::bigint*1000 AND $__unixEpochTo()::bigint*1000 GROUP BY 1, 2 ORDER BY 1",
+     "rawSql": "SELECT date_trunc('hour', to_timestamp(started_at/1000)) AS time, status AS metric, count(*) AS value FROM scheduler_runs WHERE status IN ('failure','timeout','hollow') AND started_at BETWEEN $__unixEpochFrom()::bigint*1000 AND $__unixEpochTo()::bigint*1000 GROUP BY 1, 2 ORDER BY 1",
      "refId": "A"
     }
    ],

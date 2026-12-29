@@ -254,7 +254,7 @@ def fetch_stats(cur, now: datetime) -> list[tuple]:
         "SELECT task_id, "
         "count(*) FILTER (WHERE NOT was_retry AND started_at >= %(w0)s), "
         "count(*) FILTER (WHERE retry_recovered AND started_at >= %(w0)s), "
-        "count(*) FILTER (WHERE was_retry AND NOT retry_recovered AND status IN ('failure','timeout') "
+        "count(*) FILTER (WHERE was_retry AND NOT retry_recovered AND status IN ('failure','timeout','hollow') "
         "AND started_at >= %(w0)s), "
         "count(*) FILTER (WHERE NOT was_retry AND started_at < %(w0)s), "
         "count(*) FILTER (WHERE retry_recovered AND started_at < %(w0)s) "
@@ -272,7 +272,7 @@ def fetch_first_takes(cur, now: datetime, tasks: list[str]) -> dict[str, list[st
         "SELECT r.task_id, f.error_tail, f.stdout_tail, f.exit_code, f.status "
         "FROM scheduler_runs r LEFT JOIN LATERAL ("
         "  SELECT error_tail, stdout_tail, exit_code, status FROM scheduler_runs f "
-        "  WHERE f.task_id = r.task_id AND NOT f.was_retry AND f.status IN ('failure','timeout') "
+        "  WHERE f.task_id = r.task_id AND NOT f.was_retry AND f.status IN ('failure','timeout','hollow') "
         "    AND f.started_at < r.started_at AND f.started_at >= r.started_at - %s "
         "  ORDER BY f.started_at DESC LIMIT 1) f ON true "
         "WHERE r.retry_recovered AND r.started_at >= %s AND r.started_at < %s AND r.task_id = ANY(%s)",

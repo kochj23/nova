@@ -3839,7 +3839,7 @@ def _full_sweep():
                         f"http://{LAN_IP}:37460/runs/{task_id}", timeout=5)
                     runs = json.loads(rresp.read())
                     for run in (runs if isinstance(runs, list) else []):
-                        if run.get("exit_code") != 0 and run.get("error_tail"):
+                        if (run.get("exit_code") != 0 or run.get("status") == "hollow") and run.get("error_tail"):
                             # A failure older than the cooldown was already escalated once; a daily task
                             # keeps that tail until its next run, so re-escalating it hourly is noise
                             # (2026-10-12: outage-era ModuleNotFoundErrors re-posted all morning).

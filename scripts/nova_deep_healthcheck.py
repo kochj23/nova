@@ -245,7 +245,8 @@ def check_scheduler():
         import psycopg2
         c = psycopg2.connect(_nova_dsn.pg_dsn("nova_ops"), connect_timeout=8)
         cur = c.cursor()
-        cur.execute("SELECT exit_code, count(*) FROM scheduler_runs WHERE started_at/1000 > extract(epoch from now())-3600 GROUP BY 1")
+        # a hollow run (exit 0, no evidence of work) is a failure here: counted under -1, never under 0
+        cur.execute("SELECT CASE WHEN status = 'hollow' THEN -1 ELSE exit_code END, count(*) FROM scheduler_runs WHERE started_at/1000 > extract(epoch from now())-3600 GROUP BY 1")
         rows = dict(cur.fetchall()); c.close()
         ok = rows.get(0, 0); fail = sum(v for k, v in rows.items() if k not in (0, None))
         if ok > 0 and fail < ok:

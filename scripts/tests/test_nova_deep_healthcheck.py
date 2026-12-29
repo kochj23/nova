@@ -98,6 +98,25 @@ class TestSecurity(unittest.TestCase):
         self.assertNotIn("DRY = False", SRC)              # no second dry-run flag to drift
 
 
+class TestSchedulerHollow(unittest.TestCase):
+    def test_hollow_runs_count_as_failures_not_as_exit_zero(self):
+        self.assertIn("CASE WHEN status = 'hollow' THEN -1 ELSE exit_code END", SRC)
+        seen = {}
+
+        class Cur:
+            def execute(self, sql):
+                seen["sql"] = sql
+
+            def fetchall(self):
+                return [(0, 3), (-1, 5)]          # 3 real successes, 5 hollow runs in the hour
+
+        conn = types.SimpleNamespace(cursor=lambda: Cur(), close=lambda: None)
+        with mock.patch.dict(sys.modules, {"psycopg2": types.SimpleNamespace(connect=lambda *a, **k: conn)}):
+            r = hc.check_scheduler()
+        self.assertFalse(r["ok"])
+        self.assertIn("3 ok / 5 fail", r["detail"])
+
+
 class TestPerformance(unittest.TestCase):
     def test_redline_regex_10k(self):
         t0 = time.perf_counter()

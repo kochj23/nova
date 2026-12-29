@@ -155,6 +155,19 @@ class TestSecurity(unittest.TestCase):
         self.assertIn(hostile, ins[1])
 
 
+class TestHollow(unittest.TestCase):
+    """A hollow run (scheduler `expect:` unmet) has exit_code 0 and must still count as a failure."""
+
+    def test_hollow_runs_are_failures_despite_exit_zero(self):
+        now = 1_800_000_000_000
+        runs = [{"started_at": now - i * H, "status": "hollow", "exit_code": 0} for i in range(6)]
+        runs += [{"started_at": now - (6 + i) * H, "status": "success", "exit_code": 0} for i in range(6)]
+        got = ts.classify_task(runs, now_ms=now)
+        self.assertEqual(got["consecutive_failures"], 6)
+        self.assertIn(got["state"], ("failing", "critical"))
+        self.assertGreaterEqual(got["last_ok_age_s"], 6 * 3600)    # the hollow runs are not "last ok"
+
+
 class TestPerformance(unittest.TestCase):
     def test_classify_10k_runs(self):
         now = ts._now_ms()

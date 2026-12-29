@@ -510,12 +510,12 @@ def check_failures(cur, c, tasks, now):
         start = end - timedelta(days=1)
     s_ms, e_ms = int(start.timestamp() * 1000), int(end.timestamp() * 1000)
     if whole:
-        cur.execute("SELECT count(*), max(started_at) FROM scheduler_runs WHERE status IN ('failure', 'timeout') "
+        cur.execute("SELECT count(*), max(started_at) FROM scheduler_runs WHERE status IN ('failure', 'timeout', 'hollow') "
                     "AND started_at >= %s AND started_at <= %s", (s_ms, e_ms))
         what = "all scheduler tasks"
     else:
         cur.execute("SELECT count(*), max(started_at) FROM scheduler_runs WHERE task_id = ANY(%s) "
-                    "AND status IN ('failure', 'timeout') AND started_at >= %s AND started_at <= %s", (tasks, s_ms, e_ms))
+                    "AND status IN ('failure', 'timeout', 'hollow') AND started_at >= %s AND started_at <= %s", (tasks, s_ms, e_ms))
         what = ", ".join(tasks)
     n, last = cur.fetchone() or (0, None)
     detail = f"{n} failure/timeout run(s) of {what} in the {w:g}d checked"

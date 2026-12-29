@@ -649,7 +649,7 @@
                   "type": "grafana-postgresql-datasource",
                   "uid": "nova-ops-pg"
                 },
-                "rawSql": "SELECT task_id AS metric, max(CASE WHEN status IN ('failure','timeout') THEN 1 ELSE 0 END)::float8 AS value FROM scheduler_runs WHERE started_at/1000.0 > extract(epoch from now()) - 1800 GROUP BY task_id HAVING max(CASE WHEN status IN ('failure','timeout') THEN 1 ELSE 0 END) = 1",
+                "rawSql": "SELECT task_id AS metric, max(CASE WHEN status IN ('failure','timeout','hollow') THEN 1 ELSE 0 END)::float8 AS value FROM scheduler_runs WHERE started_at/1000.0 > extract(epoch from now()) - 1800 GROUP BY task_id HAVING max(CASE WHEN status IN ('failure','timeout','hollow') THEN 1 ELSE 0 END) = 1",
                 "format": "table",
                 "rawQuery": true,
                 "editorMode": "code"

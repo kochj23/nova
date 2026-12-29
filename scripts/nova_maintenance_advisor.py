@@ -114,7 +114,7 @@ def check_failure_trends() -> list:
     # This week's stats
     rows = _pg_query(
         f"SELECT count(*) AS total, "
-        f"count(*) FILTER (WHERE status = 'failure') AS failures "
+        f"count(*) FILTER (WHERE status IN ('failure', 'hollow')) AS failures "
         f"FROM scheduler_runs "
         f"WHERE started_at > {now_ms - one_week_ms}"
     )
@@ -130,7 +130,7 @@ def check_failure_trends() -> list:
     # Last week's stats
     rows = _pg_query(
         f"SELECT count(*) AS total, "
-        f"count(*) FILTER (WHERE status = 'failure') AS failures "
+        f"count(*) FILTER (WHERE status IN ('failure', 'hollow')) AS failures "
         f"FROM scheduler_runs "
         f"WHERE started_at > {now_ms - two_weeks_ms} AND started_at <= {now_ms - one_week_ms}"
     )
@@ -170,7 +170,7 @@ def check_failure_trends() -> list:
     failing_tasks = _pg_query(
         f"SELECT task_id, count(*) AS fail_count "
         f"FROM scheduler_runs "
-        f"WHERE started_at > {now_ms - one_week_ms} AND status = 'failure' "
+        f"WHERE started_at > {now_ms - one_week_ms} AND status IN ('failure', 'hollow') "
         f"GROUP BY task_id ORDER BY fail_count DESC LIMIT 5"
     )
     if failing_tasks and int(failing_tasks[0][1] if len(failing_tasks[0]) > 1 else 0) > 5:
@@ -358,7 +358,7 @@ def check_silent_failures() -> list:
         "consecutive_failures_at_start, started_at "
         "FROM scheduler_runs "
         "WHERE started_at > %s "
-        "AND status = 'failure' "
+        "AND status IN ('failure', 'hollow') "
         "AND consecutive_failures_at_start >= 1 "
         "AND consecutive_failures_at_start < 3 "
         "ORDER BY task_id, started_at DESC",
