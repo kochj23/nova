@@ -245,9 +245,9 @@ class TestRealChecks(unittest.TestCase):
             self.assertIn("status='up'", c["write_sql"]); self.assertIn("checked_by='nova_llm_ping'", c["write_sql"])
             self.assertEqual(c["stale_sla_s"], 900)
 
-    def test_ble_monitor_counts_only_ble_rows_from_its_own_observer(self):
-        sql = self._comp("ble_monitor")["write_sql"]     # 0 BLE devices for 3 days kept max(ts) fresh
-        self.assertIn("observer='mac-studio'", sql); self.assertIn("device_type='ble_device'", sql)
+    def test_ble_monitor_is_judged_on_paired_rows_from_its_own_observer(self):
+        sql = self._comp("ble_monitor")["write_sql"]     # 2026-12-30: the Studio no longer counts as a BLE observer
+        self.assertIn("observer='mac-studio'", sql); self.assertIn("device_type <> 'ble_device'", sql)
 
     def test_homekit_bridge_needs_a_recent_poll_with_enough_reachable(self):
         c = self._comp("novahomekit")
