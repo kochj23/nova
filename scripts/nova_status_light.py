@@ -76,8 +76,10 @@ def decide(facts: dict) -> tuple[str, list[str]]:
     trouble, attention = [], []
     off = PLANNED_OFF_NODES if facts.get("planned_off_window") else set()
     stale_nodes = [n for n in facts.get("stale_nodes") or [] if n not in off]
+    # llm:* are single model backends behind the inference router. One of them slow or busy is
+    # normal load (the probe calls >30 s "down"), and the router fails over; not her being down.
     down_services = [s for s in facts.get("down_services") or []
-                     if s.split("@")[-1].split("/")[0] not in off]
+                     if s.split("@")[-1].split("/")[0] not in off and not s.startswith("llm:")]
 
     if not facts.get("pg_ok", True):
         trouble.append("database unreachable")

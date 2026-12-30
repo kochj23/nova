@@ -100,3 +100,8 @@ def test_plan_calm_gives_each_lamp_back_or_switches_it_off():
 
 def test_plan_calm_leaves_the_house_alone_when_she_was_already_calm():
     assert sl.plan("calm", "calm", {}, {"1": {"on": True, "bri": 254, "ct": 250}})[0] == {}
+
+
+def test_one_busy_model_backend_is_not_trouble():
+    assert state(down_services=["llm:mlx@nova-core10/.77"])[0] == "calm"
+    assert state(down_services=["nova_gateway@nova-core"])[0] == "trouble"
