@@ -207,6 +207,24 @@ MIGRATIONS = [
         "status_light.prior: what the lamp showed before Nova took it, restored when she is calm again",
         "ALTER TABLE status_light ADD COLUMN IF NOT EXISTS prior JSONB;",
     ),
+    (
+        11,
+        "research_runs: one row per on-demand research run (nova_research.py: report / storm)",
+        """
+        CREATE TABLE IF NOT EXISTS research_runs (
+            id          BIGSERIAL PRIMARY KEY,
+            at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+            kind        TEXT NOT NULL,                       -- report | storm
+            question    TEXT NOT NULL,
+            backend     TEXT NOT NULL,                       -- tool + search + models used
+            sources     JSONB NOT NULL DEFAULT '[]'::jsonb,  -- URLs read
+            duration_s  REAL,
+            path        TEXT,                                -- markdown file
+            ok          BOOLEAN NOT NULL DEFAULT true,
+            error       TEXT
+        );
+        """,
+    ),
 ]
 
 
