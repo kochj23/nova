@@ -51,6 +51,14 @@ def main():
                 "ORDER BY id DESC LIMIT 1")
     row = cur.fetchone()
     if not row:
+        # The sensor host is powered off overnight on purpose. A silent host is the node monitor's
+        # to report; only a host that is UP and not surveying is this task's failure.
+        cur.execute("SELECT s.sensor, n.last_heartbeat > now() - interval '10 minutes' FROM "
+                    "(SELECT sensor FROM wifi_survey_runs ORDER BY id DESC LIMIT 1) s "
+                    "LEFT JOIN node_status n ON n.node_name = s.sensor")
+        host = cur.fetchone()
+        if host and not host[1]:
+            print(f"[wifi-guard] sensor host {host[0]} is off - nothing to judge"); return 0
         print("[wifi-guard] no recent survey (sensor down?) - nothing judged"); return 1
     run, deauth, sensor = row
     cur.execute("SELECT bssid, essid, power, channel FROM wifi_survey WHERE run_id=%s", (run,))
