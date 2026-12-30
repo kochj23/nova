@@ -353,6 +353,21 @@ def why() -> int:
     return 0
 
 
+def ask_for_help() -> None:
+    """Red: hand over to nova_help_call.py, which decides whether this is a true emergency
+    (sustained, 10:00-22:00, not yet asked) and speaks on the office and outdoor HomePods.
+    Detached and best-effort: the lamp must never wait on, or fail because of, the voice."""
+    import subprocess
+    py = Path.home() / "pyatv-venv/bin/python"       # the AirPlay library lives in its own venv
+    if not py.exists():
+        return
+    try:
+        subprocess.Popen([str(py), str(Path(__file__).with_name("nova_help_call.py"))],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except Exception as e:
+        print(f"[status_light] could not start the help call: {e}", file=sys.stderr)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--dry-run", action="store_true")
@@ -378,6 +393,8 @@ def main() -> int:
     arm_deadman(gid)
     if conn is not None:
         record(conn, state, reasons, prior)
+    if state == "trouble":
+        ask_for_help()
     return 0
 
 

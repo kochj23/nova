@@ -186,6 +186,7 @@ Two features suggested by Nova's correspondents after reading [This Is Nova](htt
 
 - Runs every minute from the HA core scheduler and talks straight to the Hue bridge, so it does not depend on the control-plane Mac.
 - **Dead-man's switch in the bridge:** every run re-arms a five-minute bridge-side timer whose action is "turn the lamp red". If every Nova node dies, the bridge turns it red by itself.
+- **She asks for help out loud (2026-12-30).** If the lamps stay red for ten minutes without a break, `scripts/nova_help_call.py` plays a pre-rendered clip in Nova's own voice on the office and outdoor HomePods, once per red episode and only between 10:00 and 22:00. The clip is rendered ahead of time because the voice model may be part of what is down. It streams over AirPlay straight from the scheduler node (pyatv 0.17.0 with srptools 1.0.1 pinned, in its own venv), so it does not need the control-plane Mac.
 - `nova_status_light.py --why` prints the current state and its reasons; `--dry-run` computes without touching the lamp. History is in the `status_light` table.
 - Nodes powered off on purpose overnight are not counted as down during that window.
 - Known ceiling: if the bridge or lamp loses power the lamp is dark, which means "unknown".

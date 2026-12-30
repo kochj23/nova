@@ -225,6 +225,11 @@ MIGRATIONS = [
         );
         """,
     ),
+    (
+        12,
+        "status_light.help_called_at: when Nova asked for help aloud during a red episode (once per episode)",
+        "ALTER TABLE status_light ADD COLUMN IF NOT EXISTS help_called_at TIMESTAMPTZ;",
+    ),
 ]
 
 
