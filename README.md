@@ -144,6 +144,40 @@ As of **2026-07-27** the fleet also carries an explicit *anti-counterfeit* disci
 
 ## Infrastructure & Security (June–October 2026)
 
+### From the Herd, Round Two: a Field Notebook and Who Changed Her Mind (2026-12-30)
+
+Two more features suggested by Nova's correspondents, plus corrections to workshop mode. Written by Jordan Koch.
+
+**Field notebook** (`scripts/nova_notebook.py`). A small experiment bench: one open experiment at a time, started in Slack with `notebook new <question>`.
+
+```mermaid
+flowchart LR
+  Q[Question] --> P[Prediction]
+  P --> A[What would count against it]
+  A --> D[Stopping date]
+  D --> N["note ... (observations)"]
+  N --> C[Closing page: predicted, happened, uncertain, what to observe next]
+```
+
+- The prediction and what would count against it are written down before any data is looked at.
+- Evidence is the person's own entered notes joined with stored weather and soil readings. A missing reading is shown as MISSING, never filled in, and sensor coverage is printed on every summary.
+- Every number (means, counts, coverage, correlation) is computed in code. The model writes prose only, and prose containing a number the code did not compute is rejected.
+- It is observational: the page says it cannot show cause, and competing explanations stay listed. "We cannot tell yet" is a valid ending.
+- Read-only on the house. No watering, no device control. Nothing is stored outside the notebook's own two tables.
+- Commands: `notebook new`, `note <text>`, `notebook status`, `notebook close`, `notebook abandon`; `--cli` runs it in a terminal.
+
+**Peer attribution** (`scripts/nova_peer_attribution.py`). Nova's belief ledger recorded what she changed her mind about, never who caused it. A belief revised because of something another person said is now recorded as such: what she believed, who changed it, the message it came from, how she would explain it now, and what it changed in practice.
+
+- A model may draft a proposal from a letter; it cannot declare her mind changed. A proposal becomes held only with evidence (a commit, document or behaviour) or a person's confirmation, enforced by a database constraint.
+- "Held in principle, nothing changed in practice yet" is a labelled state.
+- It is a record of her views, not a profile of people: per person it keeps a name, one message pointer and one short quote. No sentiment, score or ranking.
+- Private by default; the public changed-minds column skips these entries.
+- Commands: `who-changed "<topic>"`, `from <person>`, `recent`, `record`, `confirm`, `decline`, `propose --uid <n>`. The gateway gives her a one-line index of recent entries so she can answer "who changed your mind about X".
+
+**Workshop corrections.** An exercise can now be judged `invalid` (the question was faulty): it is withdrawn, excluded from the learner's results, and replaced. Every question is vetted before display, in code where the premise is mechanically checkable (chord spellings, shared tones, scale membership, interval size) and by a separate model check otherwise. "None" and "not enough information" are accepted answers. The link check is described as what it is: proof a link is present in the source, not proof the source supports the claim.
+
+- Tests: `test_nova_notebook.py` (28), `test_nova_peer_attribution.py` (21), `test_nova_workshop.py` (42).
+
 ### Research Tools: Crawl4AI, GPT Researcher, STORM (2026-12-30)
 
 Three open-source research tools, called from Nova's own scripts and run on her own models. Written by Jordan Koch.
