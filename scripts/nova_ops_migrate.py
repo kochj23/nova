@@ -261,6 +261,36 @@ MIGRATIONS = [
         CREATE INDEX IF NOT EXISTS notebook_obs_exp ON notebook_observations (experiment_id, ts);
         """,
     ),
+    (
+        15,
+        "belief_attributions + beliefs.changed_by: who outside Nova changed a belief (peer attribution layer)",
+        """
+        -- beliefs.changed_by: NULL = revised alone, 'peer' = came from a belief_attributions row
+        ALTER TABLE beliefs ADD COLUMN IF NOT EXISTS changed_by TEXT;
+        CREATE TABLE IF NOT EXISTS belief_attributions (
+            id              SERIAL PRIMARY KEY,
+            created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+            status          TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed', 'held', 'declined')),
+            topic           TEXT NOT NULL,
+            agent_kind      TEXT NOT NULL CHECK (agent_kind IN ('herd', 'jordan', 'reader')),
+            agent_name      TEXT NOT NULL,
+            channel         TEXT NOT NULL,
+            message_ref     TEXT,                    -- a pointer to the one message, not a copy of it
+            quote           TEXT CHECK (quote IS NULL OR length(quote) <= 240),
+            believed_before TEXT NOT NULL,
+            believes_now    TEXT NOT NULL,
+            explanation     TEXT NOT NULL,
+            practice_ref    TEXT,                    -- commit, doc or behaviour it changed, if any
+            practice_note   TEXT,
+            confirmed_by    TEXT CHECK (confirmed_by IS NULL OR confirmed_by IN ('evidence', 'jordan')),
+            confirmed_at    TIMESTAMPTZ,
+            prior_belief_id INTEGER REFERENCES beliefs(id),
+            belief_id       INTEGER REFERENCES beliefs(id),
+            CHECK (status <> 'held' OR confirmed_by IS NOT NULL)
+        );
+        CREATE INDEX IF NOT EXISTS idx_belief_attr_agent ON belief_attributions (lower(agent_name));
+        """,
+    ),
 ]
 
 
