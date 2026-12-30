@@ -202,6 +202,11 @@ MIGRATIONS = [
             WHERE status IN ('active', 'paused');
         """,
     ),
+    (
+        10,
+        "status_light.prior: what the lamp showed before Nova took it, restored when she is calm again",
+        "ALTER TABLE status_light ADD COLUMN IF NOT EXISTS prior JSONB;",
+    ),
 ]
 
 

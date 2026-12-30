@@ -2,7 +2,7 @@
 """
 nova_status_light.py — one lamp that belongs to Nova and shows HER state.
 
-  calm       dim teal   nothing needs anyone
+  calm       (hands the lamp back: whatever it showed before she took it, or off)
   attention  amber      something wants Jordan when he has a minute
   trouble    red        she is degraded or down
 
@@ -39,10 +39,10 @@ HUE_BRIDGE = os.environ.get("NOVA_HUE_BRIDGE", "192.168.1.152")   # same bridge 
 LIGHT_NAME = os.environ.get("NOVA_STATUS_LIGHT", "Office accent")
 
 # Calibration: a real lamp renders colour off, so tune these by eye. xy = CIE 1931, bri 1-254.
-# Calm is dim but ON: an unpowered lamp must not look like "all is well".
+# Calm has no look: she gives the lamp back to the house (Jordan 2026-12-30). The bridge
+# timer still turns it red if she dies, so a quiet lamp is still an honest one.
 LOOKS = {
-    "calm":      {"on": True, "xy": [0.17, 0.34], "bri": 40},
-    "attention": {"on": True, "xy": [0.55, 0.41], "bri": 150},
+    "attention": {"on": True, "xy": [0.50, 0.44], "bri": 150},   # 0.55,0.41 read as red on the Hue Play
     "trouble":   {"on": True, "xy": [0.69, 0.31], "bri": 254},
 }
 
@@ -56,6 +56,11 @@ TELEMETRY_STALE_S = 1800              # newest telemetry.ha_sensors row older th
 JOURNAL_STALE_H = 24                  # no article written for this long = publishing stalled
 AUTH_ERRORS_MIN = 3                   # model-auth failures in the last hour that mean "logged out"
 SERVICE_DOWN_MIN = 15                 # a service with checks but no 'up' in this many minutes
+# Nodes powered off on purpose overnight (bedroom quiet window); silent between these hours is
+# not trouble. Outside the window they count like any other node.
+PLANNED_OFF_NODES = set(filter(None, os.environ.get(
+    "NOVA_LIGHT_PLANNED_OFF_NODES", "nova-core6,nova-core7").split(",")))
+PLANNED_OFF_HOURS = (21.5, 11.0)      # local, start -> end across midnight
 # Quarantined on purpose; never a reason. synology_monitor: the replica is powered off by design.
 EXPECTED_QUARANTINE = {"synology_monitor"} | set(
     filter(None, os.environ.get("NOVA_LIGHT_EXPECTED_QUARANTINE", "").split(",")))
@@ -66,13 +71,17 @@ EXPECTED_QUARANTINE = {"synology_monitor"} | set(
 def decide(facts: dict) -> tuple[str, list[str]]:
     """facts -> (state, reasons). No I/O. A missing fact means "not measured", never "bad"."""
     trouble, attention = [], []
+    off = PLANNED_OFF_NODES if facts.get("planned_off_window") else set()
+    stale_nodes = [n for n in facts.get("stale_nodes") or [] if n not in off]
+    down_services = [s for s in facts.get("down_services") or []
+                     if s.split("@")[-1].split("/")[0] not in off]
 
     if not facts.get("pg_ok", True):
         trouble.append("database unreachable")
     if not facts.get("studio_scheduler_ok", True):
         trouble.append("control-plane scheduler unreachable")
-    if facts.get("stale_nodes"):
-        trouble.append("no heartbeat: " + ", ".join(sorted(facts["stale_nodes"])))
+    if stale_nodes:
+        trouble.append("no heartbeat: " + ", ".join(sorted(stale_nodes)))
     age = facts.get("telemetry_age_s")
     if age is not None and age > TELEMETRY_STALE_S:
         trouble.append(f"telemetry stale ({int(age // 60)} min)")
@@ -81,8 +90,8 @@ def decide(facts: dict) -> tuple[str, list[str]]:
     jage = facts.get("journal_age_h")
     if jage is not None and jage > JOURNAL_STALE_H:
         trouble.append(f"journal stalled ({int(jage)} h since the last article)")
-    if facts.get("down_services"):
-        trouble.append("services down: " + ", ".join(sorted(facts["down_services"])))
+    if down_services:
+        trouble.append("services down: " + ", ".join(sorted(down_services)))
     for name, state in sorted((facts.get("slo_states") or {}).items()):
         if state == "page":
             trouble.append(f"SLO burning: {name}")
@@ -149,7 +158,11 @@ PG_FACTS = {
 
 def gather() -> tuple[dict, object]:
     """Returns (facts, pg connection or None). One failed source never hides the others."""
-    facts: dict = {"quarantined": []}
+    import time
+    t = time.localtime()
+    hour = t.tm_hour + t.tm_min / 60
+    facts: dict = {"quarantined": [],
+                   "planned_off_window": hour >= PLANNED_OFF_HOURS[0] or hour < PLANNED_OFF_HOURS[1]}
     conn = None
     try:
         import nova_dsn
@@ -217,6 +230,47 @@ def show(state: str, lid: str) -> None:
     _hue("PUT", f"lights/{lid}/state", LOOKS[state])
 
 
+def _snapshot(lid: str) -> dict:
+    st = _hue("GET", f"lights/{lid}")["state"]
+    snap = {"on": st.get("on", False)}
+    if snap["on"]:
+        snap["bri"] = st.get("bri", 127)
+        mode = st.get("colormode")
+        if mode in ("xy", "ct") and st.get(mode) is not None:
+            snap[mode] = st[mode]
+    return snap
+
+
+def _is_mine(snap: dict) -> bool:
+    """Is the lamp showing one of her looks (e.g. the bridge timer fired while she was away)?"""
+    xy = snap.get("xy")
+    return bool(snap.get("on") and xy and any(
+        abs(xy[0] - l["xy"][0]) < 0.03 and abs(xy[1] - l["xy"][1]) < 0.03 for l in LOOKS.values()))
+
+
+def apply(state: str, lid: str, conn) -> dict | None:
+    """Take the lamp for attention/trouble, give it back on calm. Returns what to restore later.
+    ponytail: restores the state from when she took it, not the scene active now; the bridge's
+    v1 API has no "current scene". If a scene changed meanwhile, the next scene recall fixes it."""
+    last_state, prior = None, None
+    if conn is not None:
+        cur = conn.cursor()
+        cur.execute("SELECT state, prior FROM status_light ORDER BY id DESC LIMIT 1")
+        row = cur.fetchone()
+        if row:
+            last_state = row[0]
+            prior = json.loads(row[1]) if isinstance(row[1], str) else row[1]
+    now = _snapshot(lid)
+    if state == "calm":
+        if last_state not in (None, "calm") or _is_mine(now):
+            _hue("PUT", f"lights/{lid}/state", prior if prior and not _is_mine(prior) else {"on": False})
+        return None
+    if prior is None and not _is_mine(now):
+        prior = now                               # what the house had before she took it
+    show(state, lid)
+    return prior
+
+
 def arm_deadman(lid: str, timer: str = DEADMAN_TIMER) -> str:
     """(Re)start the bridge-side timer that turns the lamp red. One schedule, reused by name."""
     sched = {
@@ -237,7 +291,7 @@ def arm_deadman(lid: str, timer: str = DEADMAN_TIMER) -> str:
 
 # ── Record ───────────────────────────────────────────────────────────────────
 
-def record(conn, state: str, reasons: list[str]) -> None:
+def record(conn, state: str, reasons: list[str], prior: dict | None = None) -> None:
     """One row per CHANGE; every run only bumps seen_at on the newest row."""
     cur = conn.cursor()
     cur.execute("SELECT id, state, reasons FROM status_light ORDER BY id DESC LIMIT 1")
@@ -245,10 +299,11 @@ def record(conn, state: str, reasons: list[str]) -> None:
     if last:
         old = last[2] if isinstance(last[2], list) else json.loads(last[2] or "[]")
     if last and last[1] == state and old == reasons:
-        cur.execute("UPDATE status_light SET seen_at = now() WHERE id = %s", (last[0],))
+        cur.execute("UPDATE status_light SET seen_at = now(), prior = %s::jsonb WHERE id = %s",
+                    (json.dumps(prior) if prior else None, last[0]))
     else:
-        cur.execute("INSERT INTO status_light (state, reasons) VALUES (%s, %s::jsonb)",
-                    (state, json.dumps(reasons)))
+        cur.execute("INSERT INTO status_light (state, reasons, prior) VALUES (%s, %s::jsonb, %s::jsonb)",
+                    (state, json.dumps(reasons), json.dumps(prior) if prior else None))
 
 
 def why() -> int:
@@ -287,10 +342,10 @@ def main() -> int:
         return 0
 
     lid = light_id()
-    show(state, lid)
+    prior = apply(state, lid, conn)
     arm_deadman(lid)
     if conn is not None:
-        record(conn, state, reasons)
+        record(conn, state, reasons, prior)
     return 0
 
 

@@ -60,6 +60,20 @@ def test_trouble_outranks_attention_and_keeps_both_reasons():
     assert s == "trouble" and why[0] == "database unreachable" and len(why) == 2
 
 
-def test_every_state_has_a_look_and_calm_is_on():
-    assert set(sl.LOOKS) == {"calm", "attention", "trouble"}
-    assert sl.LOOKS["calm"]["on"] and sl.LOOKS["calm"]["bri"] < sl.LOOKS["attention"]["bri"]
+def test_calm_has_no_look_she_hands_the_lamp_back():
+    assert set(sl.LOOKS) == {"attention", "trouble"}
+    assert sl.LOOKS["attention"]["bri"] < sl.LOOKS["trouble"]["bri"]
+
+
+def test_planned_off_nodes_are_quiet_overnight_only():
+    night = dict(stale_nodes=["nova-core6", "nova-core7"],
+                 down_services=["ollama@nova-core7", "llm:ollama@nova-core6/.252"])
+    assert state(planned_off_window=True, **night)[0] == "calm"
+    assert state(planned_off_window=False, **night)[0] == "trouble"
+    assert state(planned_off_window=True, stale_nodes=["nova-core3"])[0] == "trouble"
+
+
+def test_is_mine_recognises_her_looks_only():
+    assert sl._is_mine({"on": True, **{"xy": sl.LOOKS["trouble"]["xy"]}})
+    assert not sl._is_mine({"on": True, "ct": 366})
+    assert not sl._is_mine({"on": False, "xy": sl.LOOKS["trouble"]["xy"]})

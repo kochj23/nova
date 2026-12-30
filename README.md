@@ -152,13 +152,14 @@ Two features suggested by Nova's correspondents after reading [This Is Nova](htt
 
 | State | Meaning | Sources |
 |---|---|---|
-| calm (dim) | nothing needs anyone | none of the below |
+| calm (lamp handed back to its normal state) | nothing needs anyone | none of the below |
 | attention (amber) | something wants Jordan when he has a minute | pending autonomy approvals, proposals awaiting a human, open warning incidents, SLO tickets, unexpected quarantined tasks |
 | trouble (red) | degraded or down | database unreachable, control-plane scheduler unreachable, stale node heartbeats or telemetry, repeated model sign-in errors, journal stalled, a service with no passing health check, SLO page, open critical incident |
 
 - Runs every minute from the HA core scheduler and talks straight to the Hue bridge, so it does not depend on the control-plane Mac.
 - **Dead-man's switch in the bridge:** every run re-arms a five-minute bridge-side timer whose action is "turn the lamp red". If every Nova node dies, the bridge turns it red by itself.
 - `nova_status_light.py --why` prints the current state and its reasons; `--dry-run` computes without touching the lamp. History is in the `status_light` table.
+- Nodes powered off on purpose overnight are not counted as down during that window.
 - Known ceiling: if the bridge or lamp loses power the lamp is dark, which means "unknown".
 
 **Workshop mode** (`scripts/nova_workshop.py`). `workshop <topic>` in Slack starts a text workshop of about twenty minutes:
