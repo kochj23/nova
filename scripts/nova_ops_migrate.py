@@ -231,6 +231,11 @@ MIGRATIONS = [
         "ALTER TABLE status_light ADD COLUMN IF NOT EXISTS help_called_at TIMESTAMPTZ;",
     ),
     (
+        13,
+        "Reserved number, no schema change (workshop invalid-exercise state fits the existing JSONB)",
+        "SELECT 1;",
+    ),
+    (
         14,
         "Field notebook: one small experiment at a time (notebook_experiments, notebook_observations)",
         """
