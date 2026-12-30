@@ -201,11 +201,12 @@ flowchart LR
   T --> S[Summary: what you made, hints at start vs end]
 ```
 
-- Each answer is judged correct, partial or incorrect and picks the next exercise. `hint`, `skip`, `pause`, `workshop resume` and `end` work at any point; `workshop list` shows topics (the nine music theory references first, then any reference doc by name).
-- Citations are checked in code: a URL that is not in the source document is stripped.
+- Each answer is judged correct, partial or incorrect and picks the next exercise. `none` and `not enough information` are allowed answers and are correct when true. `hint`, `skip`, `pause`, `workshop resume` and `end` work at any point; `workshop list` shows topics (the nine music theory references first, then any reference doc by name).
+- **A faulty question is Nova's, not the learner's** (2026-12-30, from a correspondent's review). Before a question is shown it is checked twice: in code where the premise is arithmetic (chord spellings, tones shared between chords, scale membership, interval size), then by a separate model call that vets premises and answerability. A question that fails is regenerated, at most twice, and then replaced by a plain question with no premise to get wrong. If a fault is only found at grading, the question is judged `invalid`: withdrawn, left out of the learner's results and hint comparison, and replaced (at most three per workshop). The code check covers pitch-class facts only; voice leading, function, rhythm and every non-music shelf rely on the model vet.
+- **Links and quotes, named for what they prove.** A URL that is not in the source document is stripped: that shows the link is present in the source, not that the source supports the sentence. The teaching step must also quote one passage, which is verified word for word against the source in code; if it cannot be, the learner is told the teaching is a paraphrase. Neither check proves the source supports the claim.
 - No monitoring: a workshop writes only to `workshop_sessions`. Workshop turns skip the chat agent and the remember-this-turn path, and nothing about mood, confidence or effort is stored. Tests assert all three.
 - Any workshop error falls through to normal chat. `nova_workshop.py --cli` runs one in a terminal.
-- Tests: `scripts/tests/test_nova_status_light.py` (10), `scripts/tests/test_nova_workshop.py` (22).
+- Tests: `scripts/tests/test_nova_status_light.py` (10), `scripts/tests/test_nova_workshop.py` (42).
 
 ### Exit 0 Is Not Evidence — Result Contracts, Node Benchmarks, Find-the-Word (2026-12-29)
 
