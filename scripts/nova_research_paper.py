@@ -249,6 +249,54 @@ def generate_search_angles(source: str, topic_desc: str) -> list[str]:
         return [topic_desc, f"{source} analysis", f"{source} history", f"{source} methodology"]
 
 
+# ── Perspective-guided questions (the idea from Stanford STORM) ─────────────────
+# STORM's finding: an article is better when, before drafting, several different kinds of
+# expert each ask what THEY would need answered, and research follows those questions.
+# The full tool (nova_research.py storm) needs a search backend that handles natural-language
+# questions, which Nova's SearXNG does not do well; this borrows only the idea, and turns each
+# question into a short keyword query her search can answer. Off unless NOVA_PAPER_PERSPECTIVES=1
+# or --perspectives. Only the public topic description is sent to the model.
+PERSPECTIVES_ON = _os.environ.get("NOVA_PAPER_PERSPECTIVES") == "1" or "--perspectives" in sys.argv
+N_PERSPECTIVES = 3
+QUESTIONS_EACH = 2
+
+
+def parse_perspectives(text: str) -> list[dict]:
+    """Model reply -> [{"who", "question", "query"}]. Tolerant: bad JSON or junk rows = dropped."""
+    a, b = (text or "").find("["), (text or "").rfind("]")
+    try:
+        rows = json.loads(text[a:b + 1]) if a >= 0 and b > a else []
+    except Exception:
+        return []
+    out = []
+    for r in rows if isinstance(rows, list) else []:
+        if not isinstance(r, dict):
+            continue
+        q = " ".join(str(r.get("query", "")).split())
+        if 2 <= len(q.split()) <= 9 and "?" not in q:
+            out.append({"who": str(r.get("who", ""))[:80], "question": str(r.get("question", ""))[:240], "query": q})
+    return out[:N_PERSPECTIVES * QUESTIONS_EACH]
+
+
+def perspective_questions(topic_desc: str, llm=None) -> list[dict]:
+    """Ask N kinds of expert what they would need answered about the topic. [] on any failure."""
+    if llm is None:
+        import nova_llm
+        llm = lambda p: nova_llm.chat(p, None, intent="chat", max_tokens=700, temperature=0.6, timeout=120)
+    prompt = (f"Topic: {topic_desc}\n\n"
+              f"Name {N_PERSPECTIVES} experts from DIFFERENT fields who would each see this topic differently "
+              f"(for example a historian, a practitioner, a critic). For each, write {QUESTIONS_EACH} specific "
+              "questions that expert would need answered before trusting an article on it. For each question also "
+              "give a web search query of 3 to 7 keywords: nouns and names only, no question words, and do not "
+              "start it with 'history of' or 'origin of'.\n"
+              'Reply with ONLY a JSON list: [{"who": "...", "question": "...", "query": "..."}]')
+    try:
+        return parse_perspectives(llm(prompt))
+    except Exception as e:
+        log(f"Perspective questions failed: {e}")
+        return []
+
+
 # ── SearXNG Web Research ────────────────────────────────────────────────────────
 
 def searxng_search(query: str, max_results: int = 10) -> list[dict]:
@@ -871,6 +919,11 @@ def main():
 
     # 2. Generate search angles
     search_angles = generate_search_angles(source, topic_desc)
+    if PERSPECTIVES_ON:
+        asked = perspective_questions(topic_desc)
+        for a in asked:
+            log(f"Perspective [{a['who']}]: {a['question']} -> {a['query']}")
+        search_angles = [a["query"] for a in asked] + search_angles
     log(f"Search angles: {len(search_angles)}")
 
     # 3. Gather memories (minimum 100)

@@ -762,6 +762,22 @@ async def _tool_browse_page(ctx: GatewayContext, params: dict) -> str:
         max_chars = max(500, min(int(params.get("max_chars") or 6000), 20000))
     except Exception:
         max_chars = 6000
+    # Crawl4AI first (nova_crawl.py: the article as pruned markdown, same public-address rule, same
+    # nova_untrusted gate). Not installed on this node, a private/allowlisted target, or any failure
+    # -> the browser service below, exactly as before. robots.txt "no" is final, not routed around.
+    try:
+        import nova_crawl
+        if nova_crawl.available():
+            page = await asyncio.get_running_loop().run_in_executor(None, nova_crawl.fetch_gated, url, max_chars)
+            if page.get("verdict") == "hostile":
+                return f"# {page.get('title', '')}\n{page.get('url', url)} (content dropped: prompt-injection pattern)"
+            if len(page.get("markdown") or "") >= 200:
+                links = "\n".join(f"- {l.get('text', '')[:60]} — {l.get('href', '')}" for l in (page.get("links") or [])[:12])
+                return (f"# {page.get('title', '')}\n{page.get('url', url)}\n\n{page['markdown']}"
+                        + (f"\n\nLinks:\n{links}" if links else ""))
+    except Exception as e:
+        if type(e).__name__ == "RobotsRefused":
+            return f"[browse refused: {e}]"
     try:
         resp = await ctx.http.get(resolve_url("browser", "/fetch"),
                                   params={"url": url, "max_chars": max_chars, "links": 20}, timeout=60)
