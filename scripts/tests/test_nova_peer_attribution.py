@@ -168,7 +168,7 @@ def test_confirm_books_a_peer_belief_on_the_ordinary_ledger():
 # ── gateway + public ledger ──
 def test_gateway_block_is_short_and_held_only():
     rows = [row(id=i, topic=f"topic {i}") for i in range(30)]
-    assert len(pa.block_from(rows)) <= 600 and "Peer One changed my mind" in pa.block_from(rows)
+    assert len(pa.block_from(rows)) <= 1000 and "Peer One changed my mind" in pa.block_from(rows)
 
 
 def test_accessor_returns_empty_string_when_the_database_is_away(monkeypatch):

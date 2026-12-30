@@ -934,7 +934,7 @@ def _gather_sentience_context() -> str:
         pass
     try:
         import nova_peer_attribution
-        who = nova_peer_attribution.recent_block(3)
+        who = nova_peer_attribution.recent_block()
         if who:
             parts.append("--- WHO CHANGED MY MIND (confirmed; other people, not me alone) ---\n" + who)
     except Exception:

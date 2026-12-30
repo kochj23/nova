@@ -127,10 +127,13 @@ def format_list(rows: list[dict], empty: str) -> str:
     return "\n\n".join(format_entry(r) for r in rows) + tail
 
 
-def block_from(rows: list[dict], max_chars: int = 600) -> str:
-    """Gateway prompt block: HELD rows only, short. Proposals never reach the prompt as fact."""
-    lines = [f"- {r['topic']}: {r['agent_name']} changed my mind. I believed \"{r['believed_before']}\"; "
-             f"now \"{r['believes_now']}\"" + ("" if r.get("practice_ref") else " (in principle; not yet in practice)")
+def block_from(rows: list[dict], max_chars: int = 1000) -> str:
+    """Gateway prompt block: HELD rows only, one short line each. Proposals never reach the prompt as fact.
+    ponytail: the newest few as an index, not a topic search (the accessor is not given the user's
+    message). 600 chars held ONE entry and she could not answer about the others; if this outgrows
+    1000, pass the message in and use who_changed()."""
+    lines = [f"- {r['topic']}: {r['agent_name']} changed my mind. Now: \"{r['believes_now']}\""
+             + ("" if r.get("practice_ref") else " (in principle; not yet in practice)")
              for r in rows if r["status"] == "held"]
     out = []
     for ln in lines:                               # whole entries only; never cut one mid-sentence
@@ -275,7 +278,7 @@ def recent(conn, limit: int = 10) -> list[dict]:
     return _rows(cur)
 
 
-def recent_block(limit: int = 3) -> str:
+def recent_block(limit: int = 8) -> str:
     """Gateway accessor (sync, one SELECT, best-effort): the latest HELD changes, or ''."""
     try:
         import nova_dsn
