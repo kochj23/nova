@@ -144,6 +144,33 @@ As of **2026-07-27** the fleet also carries an explicit *anti-counterfeit* disci
 
 ## Infrastructure & Security (June–October 2026)
 
+### Research Tools: Crawl4AI, GPT Researcher, STORM (2026-12-30)
+
+Three open-source research tools, called from Nova's own scripts and run on her own models. Written by Jordan Koch.
+
+| Tool | What Nova uses it for | Entry point | Pinned |
+|---|---|---|---|
+| [Crawl4AI](https://github.com/unclecode/crawl4ai) (Apache-2.0) | Clean markdown from a public page | `scripts/nova_crawl.py <url>`; the gateway's `browse_page` tool tries it first | 0.9.7 |
+| [GPT Researcher](https://github.com/assafelovic/gpt-researcher) | A cited report on a question | `scripts/nova_research.py report "<question>"` | 0.17.0 |
+| [Stanford STORM](https://github.com/stanford-oval/storm) (MIT) | Perspective-guided outline and article | `scripts/nova_research.py storm "<topic>"` | knowledge-storm 1.1.1 |
+
+```mermaid
+flowchart LR
+  Q[Question] --> G{Privacy gate}
+  G -->|refused| X[No search]
+  G --> S[SearXNG, self-hosted]
+  S --> F[Fetch public pages]
+  F --> M[Nova's own models via the inference router]
+  M --> R[Cited report + row in research_runs]
+```
+
+- **Privacy gate.** A question is refused if it contains a LAN address, e-mail, phone number, street address or credential, runs over 300 characters, or matches a deny-term kept in the database (not in this repo). Nothing from memory or private documents goes into a query.
+- **Fetch boundary.** `nova_crawl` accepts public http(s) only, checks the address after DNS resolution and on every redirect hop, honours robots.txt, and caps time and size. A refused page is reported, not routed around.
+- **Models.** Local by default. `--writer claude` is optional and sends only the question and the fetched public text; any link the research never fetched is stripped.
+- **Fallback.** If the research venv is absent or a crawl errors, `browse_page` uses the existing browser service exactly as before.
+- **Known limits.** STORM's articles depend on search quality, and the self-hosted search answers natural-language queries poorly, so treat STORM output as a draft outline. Its useful idea, asking questions from several expert perspectives before drafting, is also available in `nova_research_paper.py` behind `--perspectives`. GPT Researcher fetches search results with its own scraper, which the fetch boundary above does not cover.
+- Install: `scripts/install_research_tools.sh` (two isolated venvs). Tests: `scripts/tests/test_nova_research_tools.py` (33).
+
 ### A Light of Her Own, and a Workshop That Listens (2026-12-29)
 
 Two features suggested by Nova's correspondents after reading [This Is Nova](https://nova.digitalnoise.net/nova/this-is-nova/). Written by Jordan Koch.
