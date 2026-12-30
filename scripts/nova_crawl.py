@@ -43,6 +43,9 @@ PAGE_TIMEOUT_MS = 20_000            # one page load; up to four selector passes 
 MIN_ARTICLE_CHARS = 400            # an <article>/<main> shorter than this is not the article
 DEFAULT_CHARS = 60_000
 MAX_CHARS_CAP = 400_000
+MAX_BROWSERS = int(os.environ.get("NOVA_CRAWL_MAX", "2"))   # headless browsers at once on this node
+SLOT_WAIT_S = 30                    # wait this long for a free one, then the caller falls back
+SLOT_DIR = Path(os.environ.get("NOVA_CRAWL_SLOT_DIR", "/tmp"))
 
 
 class CrawlRefused(ValueError):
@@ -85,6 +88,27 @@ def available() -> bool:
     return VENV_PY.exists()
 
 
+def _slot(wait_s: float = SLOT_WAIT_S):
+    """An open, locked slot file (hold it for the crawl; closing releases it), or None when all
+    MAX_BROWSERS are busy for wait_s. flock, so a killed crawl frees its slot by dying.
+    ponytail: per-node file locks; a catch-up of many articles queues here and the late ones
+    fall back to what they had before."""
+    import fcntl
+    import time
+    deadline = time.time() + wait_s
+    while True:
+        for i in range(MAX_BROWSERS):
+            f = open(SLOT_DIR / f"nova-crawl-slot-{i}.lock", "w")
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return f
+            except OSError:
+                f.close()
+        if time.time() >= deadline:
+            return None
+        time.sleep(0.5)
+
+
 def fetch_markdown(url: str, max_chars: int = DEFAULT_CHARS) -> str:
     """Markdown of one public page. CrawlRefused = do not fetch this at all;
     CrawlUnavailable = could not, use another fetcher."""
@@ -99,6 +123,9 @@ def fetch_page(url: str, max_chars: int = DEFAULT_CHARS) -> dict:
     if not available():
         raise CrawlUnavailable(f"no research venv at {VENV_PY.parent.parent}")
     max_chars = max(500, min(int(max_chars), MAX_CHARS_CAP))
+    slot = _slot()
+    if slot is None:
+        raise CrawlUnavailable(f"{MAX_BROWSERS} crawls already running on this node")
     try:
         r = subprocess.run([str(VENV_PY), str(Path(__file__).resolve()), "--worker", url],
                            capture_output=True, text=True, timeout=TIMEOUT_S + 15,
@@ -106,6 +133,8 @@ def fetch_page(url: str, max_chars: int = DEFAULT_CHARS) -> dict:
         out = json.loads(r.stdout.strip().splitlines()[-1])
     except Exception as e:
         raise CrawlUnavailable(f"crawl failed: {str(e)[:160]}") from e
+    finally:
+        slot.close()
     if not out.get("ok"):
         if out.get("refused"):
             raise CrawlRefused(out.get("error", "refused"))

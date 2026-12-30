@@ -146,12 +146,12 @@ def worker_env(router: str, searx: str) -> dict:
     return env
 
 
-def run_worker(mode: str, question: str, writer: str) -> dict:
+def run_worker(mode: str, question: str, writer: str, timeout: int | None = None) -> dict:
     py = VENVS[mode] / "bin" / "python"
     if not py.exists():
         raise RuntimeError(f"{VENVS[mode]} is not installed on this node (scripts/install_research_tools.sh)")
     r = subprocess.run([str(py), str(Path(__file__).resolve()), f"--worker-{mode}", question, writer],
-                       capture_output=True, text=True, timeout=TIMEOUT_S[mode],
+                       capture_output=True, text=True, timeout=timeout or TIMEOUT_S[mode],
                        env=worker_env(_router(), _searx()), cwd=str(OUT_DIR))
     lines = [ln for ln in r.stdout.splitlines() if ln.startswith("NOVA_RESULT ")]
     if not lines:
@@ -218,14 +218,94 @@ def research(mode: str, question: str, writer: str = "local") -> dict:
     return row
 
 
+def split_context(context: str, known_urls=()) -> list[dict]:
+    """GPT Researcher's gathered context -> [{"url", "title", "extract"}], one per source page.
+    Pure. Its blocks read "Source: <url>\nTitle: <title>\nContent: <text>"; a block whose URL the
+    run did not report as a source is dropped."""
+    known = set(known_urls or ())
+    out: dict[str, dict] = {}
+    for block in re.split(r"(?m)^Source:\s*", context or "")[1:]:
+        lines = block.splitlines()
+        url = lines[0].strip() if lines else ""
+        if not url.startswith(("http://", "https://")) or (known and url not in known):
+            continue
+        body = "\n".join(lines[1:])
+        title = (re.search(r"(?m)^Title:\s*(.+)$", body) or [None, ""])[1].strip()
+        text = re.sub(r"(?m)^Title:.*$", "", body, count=1)
+        text = re.sub(r"(?m)^Content:\s*", "", text, count=1).strip()
+        if not text:
+            continue
+        if url in out:
+            out[url]["extract"] += "\n" + text
+        else:
+            out[url] = {"url": url, "title": title, "extract": text}
+    return list(out.values())
+
+
+def gather_sources(question: str, timeout: int = 300) -> list[dict]:
+    """Sources for a writer: [{"url", "title", "extract"}] from a GPT Researcher run that plans,
+    searches and reads but writes NOTHING. Each extract has been through nova_untrusted (hostile
+    ones are dropped). Raises ValueError when the privacy gate refuses the question and
+    RuntimeError/TimeoutExpired when the run fails: callers carry on without it."""
+    ok, why = question_ok(question, _deny_terms())
+    if not ok:
+        raise ValueError(f"refused: the question {why}")
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    t0 = time.time()
+    row = {"kind": "report", "question": question, "ok": False,
+           "backend": f"gpt-researcher+searxng+router:{FAST_MODEL}/{SMART_MODEL}+sources-only"}
+    try:
+        out = run_worker("report", question, "none", timeout=timeout)
+        import nova_untrusted
+        sources = []
+        for s in split_context(out.get("context", ""), out.get("sources") or ()):
+            text, _verdict = nova_untrusted.gate(s["extract"], "web page")
+            if text:
+                sources.append({**s, "extract": text})
+        row.update(ok=True, sources=[s["url"] for s in sources])
+        return sources
+    except Exception as e:
+        row["error"] = str(e)[:500]
+        raise
+    finally:
+        row["duration_s"] = round(time.time() - t0, 1)
+        try:
+            import nova_dsn
+            conn = nova_dsn.pg_connect("nova_ops"); conn.autocommit = True
+            record(conn, row)
+        except Exception as e:
+            print(f"[research] could not record the run: {e}", file=sys.stderr)
+
+
 # ── Workers: run INSIDE a research venv ──────────────────────────────────────
 
 def _emit(d: dict) -> None:
     print("\nNOVA_RESULT " + json.dumps(d))
 
 
+def _guard_requests(allow_hosts: set) -> None:
+    """GPT Researcher reads pages with `requests`. Hold every request it sends, each redirect hop
+    included, to the public-address rule nova_crawl uses; only Nova's own router and search
+    (allow_hosts) may be on the LAN. A refused hop fails that one page, not the run."""
+    import urllib.parse
+    import requests
+    from nova_browser_service import validate_url
+    real_send = requests.Session.send
+
+    def send(self, request, **kw):
+        host = urllib.parse.urlsplit(request.url).hostname or ""
+        if host not in allow_hosts and not validate_url(request.url)[0]:
+            raise requests.exceptions.InvalidURL(f"refused non-public target: {host}")
+        return real_send(self, request, **kw)
+
+    requests.Session.send = send
+
+
 def _worker_report(question: str, writer: str) -> None:
     import asyncio
+    import urllib.parse
+    _guard_requests({urllib.parse.urlsplit(os.environ.get(k, "")).hostname
+                     for k in ("NOVA_ROUTER", "NOVA_SEARX")} - {None})
     from gpt_researcher import GPTResearcher
 
     async def go():
@@ -233,8 +313,10 @@ def _worker_report(question: str, writer: str) -> None:
         await r.conduct_research()
         ctx = r.get_research_context()
         ctx = "\n\n".join(map(str, ctx)) if isinstance(ctx, (list, tuple)) else str(ctx or "")
-        md = "" if writer == "claude" else await r.write_report()
-        return {"markdown": md, "context": ctx if writer == "claude" else "", "sources": r.get_source_urls()}
+        # writer "none" = sources only: nothing is written, so there is no prose to leak into a draft
+        md = "" if writer in ("claude", "none") else await r.write_report()
+        return {"markdown": md, "context": ctx if writer in ("claude", "none") else "",
+                "sources": r.get_source_urls()}
 
     _emit(asyncio.run(go()))
 
