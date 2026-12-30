@@ -28,11 +28,13 @@ def main():
                new.first_held::date, coalesce(new.article_slug, '')
         FROM beliefs old JOIN beliefs new ON old.superseded_by = new.id
         WHERE new.first_held > now() - interval '31 days'
+          AND new.changed_by IS DISTINCT FROM 'peer'   -- peer-attributed changes are private (nova_peer_attribution)
         ORDER BY new.first_held DESC LIMIT 20""")
     revisions = oc.fetchall()
     oc.execute("""SELECT topic, stance, first_held::date FROM beliefs
                   WHERE active AND first_held > now() - interval '31 days'
-                  AND superseded_by IS NULL ORDER BY first_held DESC LIMIT 25""")
+                  AND superseded_by IS NULL AND changed_by IS DISTINCT FROM 'peer'
+                  ORDER BY first_held DESC LIMIT 25""")
     new_beliefs = oc.fetchall()
 
     if len(revisions) < MIN_REVISIONS:

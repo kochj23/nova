@@ -933,6 +933,13 @@ def _gather_sentience_context() -> str:
     except Exception:
         pass
     try:
+        import nova_peer_attribution
+        who = nova_peer_attribution.recent_block(3)
+        if who:
+            parts.append("--- WHO CHANGED MY MIND (confirmed; other people, not me alone) ---\n" + who)
+    except Exception:
+        pass
+    try:
         import nova_autobiography
         arc = nova_autobiography.current_autobiography(max_chars=800)
         if arc:

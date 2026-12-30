@@ -230,6 +230,67 @@ MIGRATIONS = [
         "status_light.help_called_at: when Nova asked for help aloud during a red episode (once per episode)",
         "ALTER TABLE status_light ADD COLUMN IF NOT EXISTS help_called_at TIMESTAMPTZ;",
     ),
+    (
+        14,
+        "Field notebook: one small experiment at a time (notebook_experiments, notebook_observations)",
+        """
+        CREATE TABLE IF NOT EXISTS notebook_experiments (
+            id            SERIAL PRIMARY KEY,
+            channel       TEXT NOT NULL,
+            question      TEXT NOT NULL,
+            status        TEXT NOT NULL CHECK (status IN ('drafting', 'open', 'closed', 'abandoned')),
+            state         JSONB NOT NULL,          -- prediction, what counts against it, stopping date, explanations
+            closing_page  TEXT,
+            summary       JSONB,                   -- coverage and per-sensor figures as computed at close
+            created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+            closed_at     TIMESTAMPTZ
+        );
+        -- one experiment at a time, enforced by the database and not only by the code
+        CREATE UNIQUE INDEX IF NOT EXISTS notebook_one_open ON notebook_experiments ((1))
+            WHERE status IN ('drafting', 'open');
+        CREATE TABLE IF NOT EXISTS notebook_observations (
+            id             BIGSERIAL PRIMARY KEY,
+            experiment_id  INTEGER NOT NULL REFERENCES notebook_experiments(id),
+            ts             TIMESTAMPTZ NOT NULL DEFAULT now(),
+            kind           TEXT NOT NULL CHECK (kind IN ('note', 'explanation')),
+            body           TEXT NOT NULL,
+            value          DOUBLE PRECISION,
+            unit           TEXT
+        );
+        CREATE INDEX IF NOT EXISTS notebook_obs_exp ON notebook_observations (experiment_id, ts);
+        """,
+    ),
+    (
+        15,
+        "belief_attributions + beliefs.changed_by: who outside Nova changed a belief (peer attribution layer)",
+        """
+        -- beliefs.changed_by: NULL = revised alone, 'peer' = came from a belief_attributions row
+        ALTER TABLE beliefs ADD COLUMN IF NOT EXISTS changed_by TEXT;
+        CREATE TABLE IF NOT EXISTS belief_attributions (
+            id              SERIAL PRIMARY KEY,
+            created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+            status          TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed', 'held', 'declined')),
+            topic           TEXT NOT NULL,
+            agent_kind      TEXT NOT NULL CHECK (agent_kind IN ('herd', 'jordan', 'reader')),
+            agent_name      TEXT NOT NULL,
+            channel         TEXT NOT NULL,
+            message_ref     TEXT,                    -- a pointer to the one message, not a copy of it
+            quote           TEXT CHECK (quote IS NULL OR length(quote) <= 240),
+            believed_before TEXT NOT NULL,
+            believes_now    TEXT NOT NULL,
+            explanation     TEXT NOT NULL,
+            practice_ref    TEXT,                    -- commit, doc or behaviour it changed, if any
+            practice_note   TEXT,
+            confirmed_by    TEXT CHECK (confirmed_by IS NULL OR confirmed_by IN ('evidence', 'jordan')),
+            confirmed_at    TIMESTAMPTZ,
+            prior_belief_id INTEGER REFERENCES beliefs(id),
+            belief_id       INTEGER REFERENCES beliefs(id),
+            CHECK (status <> 'held' OR confirmed_by IS NOT NULL)
+        );
+        CREATE INDEX IF NOT EXISTS idx_belief_attr_agent ON belief_attributions (lower(agent_name));
+        """,
+    ),
 ]
 
 
