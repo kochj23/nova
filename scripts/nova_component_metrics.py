@@ -193,9 +193,12 @@ COMPONENTS = [
     # 2026-12-21: max(ts) over the whole table stayed fresh for the three days (12-15..12-18) the Studio's
     # monitor scanned 0 BLE devices: other observers write here too, and the monitor went on writing its
     # system_profiler (classic Bluetooth) rows. The truth is the newest BLE row from THIS observer.
+    # 2026-12-30 (Jordan): the Studio is dropped as a BLE observer. Its CoreBluetooth scan goes deaf with no
+    # error (10-29, 12-15..18, 12-27, 12-29; restarting the monitor and bluetoothd does not bring it back) and
+    # nova-core2/3/5 cover BLE. Health here is now its paired/classic (system_profiler) rows only.
     {"name": "ble_monitor", "node": STUDIO, "proc": "nova_ble_monitor.py",
      "write_sql": "SELECT EXTRACT(EPOCH FROM (now()-max(ts))) FROM telemetry.bluetooth "
-                  "WHERE observer='mac-studio' AND device_type='ble_device' AND ts > now() - interval '1 day'",
+                  "WHERE observer='mac-studio' AND device_type <> 'ble_device' AND ts > now() - interval '1 day'",
      "stale_sla_s": 900},
     {"name": "ha_poller", "node": STUDIO, "proc": "nova_ha_poller.py",
      "write_sql": "SELECT EXTRACT(EPOCH FROM (now()-max(ts))) FROM telemetry.ha_sensors",
