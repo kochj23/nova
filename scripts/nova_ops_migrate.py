@@ -231,6 +231,37 @@ MIGRATIONS = [
         "ALTER TABLE status_light ADD COLUMN IF NOT EXISTS help_called_at TIMESTAMPTZ;",
     ),
     (
+        14,
+        "Field notebook: one small experiment at a time (notebook_experiments, notebook_observations)",
+        """
+        CREATE TABLE IF NOT EXISTS notebook_experiments (
+            id            SERIAL PRIMARY KEY,
+            channel       TEXT NOT NULL,
+            question      TEXT NOT NULL,
+            status        TEXT NOT NULL CHECK (status IN ('drafting', 'open', 'closed', 'abandoned')),
+            state         JSONB NOT NULL,          -- prediction, what counts against it, stopping date, explanations
+            closing_page  TEXT,
+            summary       JSONB,                   -- coverage and per-sensor figures as computed at close
+            created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+            closed_at     TIMESTAMPTZ
+        );
+        -- one experiment at a time, enforced by the database and not only by the code
+        CREATE UNIQUE INDEX IF NOT EXISTS notebook_one_open ON notebook_experiments ((1))
+            WHERE status IN ('drafting', 'open');
+        CREATE TABLE IF NOT EXISTS notebook_observations (
+            id             BIGSERIAL PRIMARY KEY,
+            experiment_id  INTEGER NOT NULL REFERENCES notebook_experiments(id),
+            ts             TIMESTAMPTZ NOT NULL DEFAULT now(),
+            kind           TEXT NOT NULL CHECK (kind IN ('note', 'explanation')),
+            body           TEXT NOT NULL,
+            value          DOUBLE PRECISION,
+            unit           TEXT
+        );
+        CREATE INDEX IF NOT EXISTS notebook_obs_exp ON notebook_observations (experiment_id, ts);
+        """,
+    ),
+    (
         15,
         "belief_attributions + beliefs.changed_by: who outside Nova changed a belief (peer attribution layer)",
         """

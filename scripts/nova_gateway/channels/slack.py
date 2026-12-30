@@ -267,6 +267,13 @@ async def _workshop_reply(channel: str, text: str):
         None, nova_workshop.handle_message, f"slack:{channel}", "jordan", text)
 
 
+async def _notebook_reply(channel: str, text: str):
+    """The field notebook's reply, or None when this message is not for it. Blocking PG + model -> executor."""
+    import nova_notebook  # scripts/ is on sys.path (nova_gateway's parent)
+    return await asyncio.get_event_loop().run_in_executor(
+        None, nova_notebook.handle_message, f"slack:{channel}", "jordan", text)
+
+
 async def _slack_handle_event(ctx: GatewayContext, event: dict, bot_user_id: str, bot_token: str):
     """Process a single Slack event from Socket Mode."""
     import time
@@ -353,6 +360,20 @@ async def _slack_handle_event(ctx: GatewayContext, event: dict, bot_user_id: str
                     if _ws:
                         await slack_post_message(ctx, bot_token, channel, _ws, thread_ts=thread_ts)
                         log.info(f"[{trace_id}] Slack workshop turn answered")
+                        return
+
+                # Field notebook: "notebook ..." and "note ..." (plus the three guided start-up answers)
+                # go to nova_notebook. Only Jordan. Not remembered and not sent to the chat agent: his
+                # entries live in notebook_* and nowhere else. Any failure falls through to normal chat.
+                if event.get("user") == _JORDAN_SLACK_USER:
+                    try:
+                        _nb = await _notebook_reply(channel, text)
+                    except Exception as _e:
+                        _nb = None
+                        log.warning(f"notebook skipped: {_e}")
+                    if _nb:
+                        await slack_post_message(ctx, bot_token, channel, _nb, thread_ts=thread_ts)
+                        log.info(f"[{trace_id}] Slack notebook turn answered")
                         return
 
                 # Spatial proximity Q&A: "anything near me?", "closest thing on the scanner?" —
