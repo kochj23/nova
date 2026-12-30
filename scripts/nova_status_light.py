@@ -387,15 +387,23 @@ def main() -> int:
     if args.dry_run:
         return 0
 
-    ids = light_ids()
-    gid = group_id(ids)
-    prior = apply(state, ids, gid, conn)
-    arm_deadman(gid)
+    # Marey 2026-12-30: "the bridge is now the one thing that can lie for you." A dead bridge cannot
+    # turn anything red, so losing it is itself trouble, recorded and spoken (the voice does not use it).
+    prior, lamps_ok = None, True
+    try:
+        ids = light_ids()
+        gid = group_id(ids)
+        prior = apply(state, ids, gid, conn)
+        arm_deadman(gid)
+    except Exception as e:
+        lamps_ok = False
+        print(f"[status_light] lamps unreachable: {e}", file=sys.stderr)
+        state, reasons = "trouble", ["status lamps or their bridge unreachable"] + reasons
     if conn is not None:
         record(conn, state, reasons, prior)
     if state == "trouble":
         ask_for_help()
-    return 0
+    return 0 if lamps_ok else 1
 
 
 if __name__ == "__main__":
