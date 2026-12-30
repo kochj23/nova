@@ -38,7 +38,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 HUE_BRIDGE = os.environ.get("NOVA_HUE_BRIDGE", "192.168.1.152")   # same bridge as nova_hue.py
 # Her lamps (Jordan 2026-12-30: the office lights too, he sees those first). Matched by Hue name.
 LIGHT_NAMES = [n.strip() for n in os.environ.get(
-    "NOVA_STATUS_LIGHTS", "Office accent,Office Lamp,Office Corner,Server closet").split(",") if n.strip()]
+    "NOVA_STATUS_LIGHTS", "Office accent,Office Lamp,Office Corner,Server closet,Office Desk Lamp").split(",") if n.strip()]
 GROUP_NAME = "nova-status"            # bridge group of those lamps: one write, and one target for the timer
 
 # Calibration: a real lamp renders colour off, so tune these by eye. xy = CIE 1931, bri 1-254.
