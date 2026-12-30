@@ -169,6 +169,7 @@ flowchart LR
 - **Models.** Local by default. `--writer claude` is optional and sends only the question and the fetched public text; any link the research never fetched is stripped.
 - **Fallback.** If the research venv is absent or a crawl errors, `browse_page` uses the existing browser service exactly as before.
 - **Known limits.** STORM's articles depend on search quality, and the self-hosted search answers natural-language queries poorly, so treat STORM output as a draft outline. Its useful idea, asking questions from several expert perspectives before drafting, is also available in `nova_research_paper.py` behind `--perspectives`. GPT Researcher fetches search results with its own scraper, which the fetch boundary above does not cover.
+- **In the journal (2026-12-30).** The weekly research paper (`nova_journal.py research`) now reads the top three search results as page text through `nova_crawl` instead of 200-character snippets, and runs a sources-only GPT Researcher pass before drafting. Nova writes the paper; no generated report text enters the draft. Either step falls back to snippets on a refusal, error or timeout. Off switches: `NOVA_JOURNAL_CRAWL=0`, `NOVA_PAPER_RESEARCH=0`. At most two headless browsers run per node (`NOVA_CRAWL_MAX`).
 - Install: `scripts/install_research_tools.sh` (two isolated venvs). Tests: `scripts/tests/test_nova_research_tools.py` (33).
 
 ### A Light of Her Own, and a Workshop That Listens (2026-12-29)
