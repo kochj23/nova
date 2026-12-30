@@ -132,7 +132,9 @@ PG_FACTS = {
     "down_services": (
         "SELECT coalesce(array_agg(s), '{}') FROM (SELECT service_name || '@' || node_name AS s "
         f"FROM health_checks WHERE checked_at > now() - interval '{SERVICE_DOWN_MIN} minutes' "
-        "GROUP BY 1 HAVING count(*) FILTER (WHERE status = 'up') = 0) x"),
+        # ponytail: 'deaf' (probe timed out) alone is a busy model server, not an outage; need a real 'down'
+        "GROUP BY 1 HAVING count(*) FILTER (WHERE status = 'up') = 0 "
+        "AND count(*) FILTER (WHERE status = 'down') > 0) x"),
     "slo_states": (
         "SELECT coalesce(json_object_agg(name, state), '{}') FROM "
         "(SELECT DISTINCT ON (name) name, state FROM slo_status "
