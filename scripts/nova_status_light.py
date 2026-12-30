@@ -36,7 +36,10 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 # ── Knobs ────────────────────────────────────────────────────────────────────
 HUE_BRIDGE = os.environ.get("NOVA_HUE_BRIDGE", "192.168.1.152")   # same bridge as nova_hue.py
-LIGHT_NAME = os.environ.get("NOVA_STATUS_LIGHT", "Office accent")
+# Her lamps (Jordan 2026-12-30: the office lights too, he sees those first). Matched by Hue name.
+LIGHT_NAMES = [n.strip() for n in os.environ.get(
+    "NOVA_STATUS_LIGHTS", "Office accent,Office Lamp,Office Corner,Server closet").split(",") if n.strip()]
+GROUP_NAME = "nova-status"            # bridge group of those lamps: one write, and one target for the timer
 
 # Calibration: a real lamp renders colour off, so tune these by eye. xy = CIE 1931, bri 1-254.
 # Calm has no look: she gives the lamp back to the house (Jordan 2026-12-30). The bridge
@@ -217,17 +220,28 @@ def _hue(method: str, path: str, body: dict | None = None):
     return out
 
 
-def light_id() -> str:
-    for lid, light in _hue("GET", "lights").items():
-        if light.get("name") == LIGHT_NAME:
-            if not light.get("state", {}).get("reachable", True):
-                raise RuntimeError(f"lamp '{LIGHT_NAME}' is unreachable (unplugged or switched off at the wall)")
-            return lid
-    raise RuntimeError(f"no Hue light named '{LIGHT_NAME}'")
+def light_ids() -> list[str]:
+    """Reachable lamps of hers. An unplugged one is skipped, not fatal; none at all is an error."""
+    lights = _hue("GET", "lights")
+    ids = [lid for lid, l in lights.items()
+           if l.get("name") in LIGHT_NAMES and l.get("state", {}).get("reachable", True)]
+    if not ids:
+        raise RuntimeError(f"none of the status lamps are reachable: {', '.join(LIGHT_NAMES)}")
+    return sorted(ids, key=int)
 
 
-def show(state: str, lid: str) -> None:
-    _hue("PUT", f"lights/{lid}/state", LOOKS[state])
+def group_id(ids: list[str]) -> str:
+    """The bridge group holding exactly her lamps, created or corrected as needed."""
+    for gid, g in _hue("GET", "groups").items():
+        if g.get("name") == GROUP_NAME:
+            if sorted(g.get("lights", []), key=int) != ids:
+                _hue("PUT", f"groups/{gid}", {"lights": ids})
+            return gid
+    return _hue("POST", "groups", {"name": GROUP_NAME, "type": "LightGroup", "lights": ids})[0]["success"]["id"]
+
+
+def show(state: str, gid: str) -> None:
+    _hue("PUT", f"groups/{gid}/action", LOOKS[state])
 
 
 def _snapshot(lid: str) -> dict:
@@ -248,35 +262,50 @@ def _is_mine(snap: dict) -> bool:
         abs(xy[0] - l["xy"][0]) < 0.03 and abs(xy[1] - l["xy"][1]) < 0.03 for l in LOOKS.values()))
 
 
-def apply(state: str, lid: str, conn) -> dict | None:
-    """Take the lamp for attention/trouble, give it back on calm. Returns what to restore later.
+def plan(state: str, last_state, prior: dict, now: dict) -> tuple[dict, dict]:
+    """Pure. (per-lamp writes to make, prior to remember). prior/now: {lamp id: snapshot}.
+    Calm gives each lamp back; attention/trouble remember what each showed before she took it.
     ponytail: restores the state from when she took it, not the scene active now; the bridge's
     v1 API has no "current scene". If a scene changed meanwhile, the next scene recall fixes it."""
-    last_state, prior = None, None
+    if state == "calm":
+        writes = {}
+        for lid, snap in now.items():
+            if last_state not in (None, "calm") or _is_mine(snap):
+                back = prior.get(lid)
+                writes[lid] = back if back and not _is_mine(back) else {"on": False}
+        return writes, {}
+    keep = dict(prior)
+    for lid, snap in now.items():
+        if lid not in keep and not _is_mine(snap):
+            keep[lid] = snap                      # what the house had before she took it
+    return {}, keep
+
+
+def apply(state: str, ids: list[str], gid: str, conn) -> dict | None:
+    last_state, prior = None, {}
     if conn is not None:
         cur = conn.cursor()
         cur.execute("SELECT state, prior FROM status_light ORDER BY id DESC LIMIT 1")
         row = cur.fetchone()
         if row:
             last_state = row[0]
-            prior = json.loads(row[1]) if isinstance(row[1], str) else row[1]
-    now = _snapshot(lid)
-    if state == "calm":
-        if last_state not in (None, "calm") or _is_mine(now):
-            _hue("PUT", f"lights/{lid}/state", prior if prior and not _is_mine(prior) else {"on": False})
-        return None
-    if prior is None and not _is_mine(now):
-        prior = now                               # what the house had before she took it
-    show(state, lid)
-    return prior
+            prior = (json.loads(row[1]) if isinstance(row[1], str) else row[1]) or {}
+            if "on" in prior:                     # pre-group rows stored one lamp's snapshot
+                prior = {}
+    writes, keep = plan(state, last_state, prior, {lid: _snapshot(lid) for lid in ids})
+    for lid, body in writes.items():
+        _hue("PUT", f"lights/{lid}/state", body)
+    if state != "calm":
+        show(state, gid)
+    return keep or None
 
 
-def arm_deadman(lid: str, timer: str = DEADMAN_TIMER) -> str:
+def arm_deadman(gid: str, timer: str = DEADMAN_TIMER) -> str:
     """(Re)start the bridge-side timer that turns the lamp red. One schedule, reused by name."""
     sched = {
         "name": DEADMAN_NAME,
         "description": "Nova stopped re-arming this: lamp goes red",
-        "command": {"address": f"/api/{_hue_key()}/lights/{lid}/state", "method": "PUT",
+        "command": {"address": f"/api/{_hue_key()}/groups/{gid}/action", "method": "PUT",
                     "body": LOOKS["trouble"]},
         "localtime": timer, "status": "enabled", "autodelete": False,
     }
@@ -332,7 +361,7 @@ def main() -> int:
     if args.why:
         return why()
     if args.show:
-        show(args.show, light_id())
+        show(args.show, group_id(light_ids()))
         return 0
 
     facts, conn = gather()
@@ -341,9 +370,10 @@ def main() -> int:
     if args.dry_run:
         return 0
 
-    lid = light_id()
-    prior = apply(state, lid, conn)
-    arm_deadman(lid)
+    ids = light_ids()
+    gid = group_id(ids)
+    prior = apply(state, ids, gid, conn)
+    arm_deadman(gid)
     if conn is not None:
         record(conn, state, reasons, prior)
     return 0

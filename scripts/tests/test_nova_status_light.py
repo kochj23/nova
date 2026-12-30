@@ -77,3 +77,26 @@ def test_is_mine_recognises_her_looks_only():
     assert sl._is_mine({"on": True, **{"xy": sl.LOOKS["trouble"]["xy"]}})
     assert not sl._is_mine({"on": True, "ct": 366})
     assert not sl._is_mine({"on": False, "xy": sl.LOOKS["trouble"]["xy"]})
+
+
+def test_plan_takes_every_lamp_and_remembers_what_each_showed():
+    now = {"1": {"on": True, "bri": 200, "ct": 366}, "2": {"on": False}}
+    writes, keep = sl.plan("attention", "calm", {}, now)
+    assert writes == {} and keep == now
+
+
+def test_plan_keeps_the_first_snapshot_while_she_holds_the_lamps():
+    mine = {"on": True, "bri": 150, "xy": sl.LOOKS["attention"]["xy"]}
+    first = {"1": {"on": True, "bri": 200, "ct": 366}}
+    assert sl.plan("trouble", "attention", first, {"1": mine})[1] == first
+
+
+def test_plan_calm_gives_each_lamp_back_or_switches_it_off():
+    mine = {"on": True, "bri": 150, "xy": sl.LOOKS["attention"]["xy"]}
+    prior = {"1": {"on": True, "bri": 200, "ct": 366}}
+    writes, keep = sl.plan("calm", "attention", prior, {"1": mine, "2": mine})
+    assert writes == {"1": prior["1"], "2": {"on": False}} and keep == {}
+
+
+def test_plan_calm_leaves_the_house_alone_when_she_was_already_calm():
+    assert sl.plan("calm", "calm", {}, {"1": {"on": True, "bri": 254, "ct": 250}})[0] == {}

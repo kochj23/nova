@@ -175,7 +175,7 @@ flowchart LR
 
 Two features suggested by Nova's correspondents after reading [This Is Nova](https://nova.digitalnoise.net/nova/this-is-nova/). Written by Jordan Koch.
 
-**Status light** (`scripts/nova_status_light.py`). One Hue lamp belongs to Nova and shows her state, not the house's:
+**Status light** (`scripts/nova_status_light.py`). A small group of Hue lamps (an accent lamp and the office lights) is Nova's to take when she has something to say. They show her state, not the house's, and go back to what they were showing when she is calm:
 
 | State | Meaning | Sources |
 |---|---|---|
