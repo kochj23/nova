@@ -13,6 +13,7 @@ Written by Jordan Koch.
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -551,6 +552,21 @@ def main():
             log(f"  Empty body — skipping")
             new_processed.append(uid)
             continue
+
+        # Peer attribution (off unless NOVA_PEER_PROPOSE=1): draft a PROPOSED belief change from this
+        # letter. Local model only; a proposal is never a held belief until evidence or Jordan confirms it.
+        if os.environ.get("NOVA_PEER_PROPOSE") == "1":
+            try:
+                import nova_peer_attribution as _pa
+                _conn = _pa.connect()
+                _aid = _pa.propose_from_mail(
+                    _conn, member_name, full_email,
+                    lambda prompt: _generate_via_ollama("Reply with one JSON object only.", scrub_pii(prompt), OLLAMA_MODEL))
+                _conn.close()
+                if _aid:
+                    log(f"  peer attribution proposed #{_aid} (unconfirmed)")
+            except Exception as _pa_e:
+                log(f"  peer attribution proposal skipped: {_pa_e}")
 
         # Extract personality signals
         analysis_raw = extract_personality_signals(member_name, subject, body)
