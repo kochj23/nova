@@ -367,6 +367,17 @@ class TestFunctional(unittest.TestCase):
         self.assertTrue(ae._zone_on["patio"])
         self.assertNotIn(False, [c.args[1] for c in ae._hk_power.call_args_list])
 
+    def test_office_holds_while_the_desk_mac_is_in_use(self):
+        # the radar loses a person sitting still: recent key/mouse activity keeps the lamps on
+        stale = {"ep": time.time() - ae.PRESENCE_OFF_DELAY_S - 60}
+        for idle, stays_on in ((30.0, True), (ae.PRESENCE_OFF_DELAY_S + 1.0, False), (None, False)):
+            _reset()
+            ae._zone_on["office"] = True
+            with patch.object(ae, "get_pool", AsyncMock(return_value=_Pool(_Conn(fetchrow=stale, fetchval=time.time())))), \
+                 patch.object(ae, "_desk_idle_s", MagicMock(return_value=idle)):
+                asyncio.run(ae.rule_presence_devices())
+            self.assertEqual(ae._zone_on["office"], stays_on, idle)
+
     def test_kill_switch_holds_state_and_guard_refuses_lock_scene(self):
         import nova_safety_guards as g
         with patch.object(g, "kill_engaged", return_value=True):

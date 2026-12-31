@@ -305,7 +305,10 @@ PRESENCE_DEVICE_ZONES = {
                "shadow": {"device": "TV, Stereo, Apple TV", "media_player": "media_player.outside"}},
     # office devices are lamps — only auto-on when it's genuinely dark (#680 lux gate),
     # so presence at the desk in daylight doesn't switch the lamps on.
-    "office": {"devices": ["Office Corner", "Office - Lamp", "Office accent", "Office Torcherie", "Server closet"], "source": "fp300", "dark_only": True},
+    "office": {"devices": ["Office Corner", "Office - Lamp", "Office accent", "Office Torcherie", "Server closet"], "source": "fp300", "dark_only": True,
+               # The radar loses a person sitting still (lamps went off on Jordan at the desk, 2026-12-30),
+               # so keyboard/mouse activity on the desk Mac also counts as "someone is here".
+               "desk": "192.168.1.99"},
 }
 PRESENCE_OFF_DELAY_S = 15 * 60   # power OFF this long after the LAST positive presence reading
 PRESENCE_FRESH_S = 5 * 60        # a positive reading within this window counts as "present now" (drives ON)
@@ -468,6 +471,23 @@ async def _shadow_eval(zone: str, cfg: dict, age: float, pool) -> None:
         log(f"SHADOW eval failed for {zone}: {e}", "WARN")
 
 
+def _desk_idle_s(host: str) -> float | None:
+    """Seconds since the last key or mouse event on the zone's desk Mac; None if it cannot be read
+    (asleep, off, unreachable), in which case the radar alone decides, as before."""
+    import re
+    import subprocess
+    try:
+        out = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", host,
+                              "ioreg -c IOHIDSystem -d 4"], capture_output=True, text=True, timeout=10).stdout
+        return int(re.search(r'"HIDIdleTime" = (\d+)', out).group(1)) / 1e9
+    except Exception:
+        return None
+
+
+def desk_in_use(idle_s: float | None) -> bool:
+    return idle_s is not None and idle_s < PRESENCE_OFF_DELAY_S
+
+
 async def rule_presence_devices():
     """Patio/office: devices ON the moment presence is seen, OFF after 15 min vacant."""
     pool = await get_pool()
@@ -501,6 +521,10 @@ async def rule_presence_devices():
                 if not action_cooldown(f"presence_hold:{zone}", 3600):
                     log(f"RULE presence_devices: {zone} source '{src}' silent >{SOURCE_ALIVE_S // 60}m — "
                         f"HOLDING devices on (a dead sensor is not an empty room)", "WARN")
+                continue
+            if cfg.get("desk") and desk_in_use(await asyncio.to_thread(_desk_idle_s, cfg["desk"])):
+                if not action_cooldown(f"presence_desk_hold:{zone}", 3600):
+                    log(f"RULE presence_devices: {zone} radar sees nobody but the desk Mac is in use — holding devices on")
                 continue
             ok = [await asyncio.to_thread(_hk_power, d, False) for d in devices]
             _zone_on[zone] = False
