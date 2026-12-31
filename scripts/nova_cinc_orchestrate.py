@@ -772,7 +772,7 @@ SYSLOG_FWD_LABEL = "net.digitalnoise.nova-syslog-forwarder"
 SYSLOG_FWD_PLIST = f"/Library/LaunchDaemons/{SYSLOG_FWD_LABEL}.plist"
 SYSLOG_FWD_SCRIPT = "/usr/local/bin/nova_syslog_forwarder.sh"
 
-WAZUH_MANAGER = "192.168.1.2"
+WAZUH_MANAGER = "192.168.1.86"   # nova-core2 since 2026-12-31 (was nova-core .2: memory relief for the PG primary)
 WAZUH_VERSION = "4.9.2-1"
 WAZUH_DEB_URL = f"https://packages.wazuh.com/4.x/apt/pool/main/w/wazuh-agent/wazuh-agent_{WAZUH_VERSION}_amd64.deb"
 WAZUH_PKG_URL = f"https://packages.wazuh.com/4.x/macos/wazuh-agent-{WAZUH_VERSION}.arm64.pkg"

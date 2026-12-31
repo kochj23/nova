@@ -35,7 +35,7 @@ import psycopg2.extras
 
 import nova_dsn as _nova_dsn  # noqa: E402
 DB_DSN = _nova_dsn.pg_dsn("nova_ops")
-WAZUH_URL = "https://192.168.1.2:9200"   # Wazuh Indexer (single-node docker on nova-core)
+WAZUH_URL = "https://192.168.1.86:9200"   # Wazuh Indexer (single-node docker on nova-core2 since 2026-12-31)
 
 # (host, rule_description) pairs that are confirmed environmental noise, not
 # incidents — verified 2026-07-20. nova-core's Docker bridge networks (Wazuh's

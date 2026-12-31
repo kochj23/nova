@@ -45,9 +45,10 @@ VERIFIED = {
     ("homebridge", "nova-core"): [DOCKER_CORE],
     ("frigate", "nova-core"): [DOCKER_CORE],
     ("grafana", "nova-core"): [DOCKER_CORE, PG_PRIMARY, PGBOUNCER_STUDIO],
-    ("wazuh_indexer", "nova-core"): [DOCKER_CORE],
-    ("wazuh_manager", "nova-core"): [DOCKER_CORE, "wazuh_indexer@nova-core"],
-    ("wazuh_dashboard", "nova-core"): [DOCKER_CORE, "wazuh_indexer@nova-core"],
+    # Wazuh moved to nova-core2 on 2026-12-31 (memory relief for the PG primary).
+    ("wazuh_indexer", "nova-core2"): ["docker:nova-core2"],
+    ("wazuh_manager", "nova-core2"): ["docker:nova-core2", "wazuh_indexer@nova-core2"],
+    ("wazuh_dashboard", "nova-core2"): ["docker:nova-core2", "wazuh_indexer@nova-core2"],
     ("postgresql", "mac-studio"): [PG_PRIMARY],
     ("memory_server", "mac-studio"): [PGBOUNCER_STUDIO, "redis@mac-studio", "ollama@mac-studio"],
     ("scheduler-core", "nova-core"): [PG_PRIMARY],

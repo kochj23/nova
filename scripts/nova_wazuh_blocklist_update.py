@@ -23,7 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-WAZUH_HOST = "192.168.1.7"
+WAZUH_HOST = "192.168.1.86"   # nova-core2 (the .7 here was stale: the manager has not lived there for months)
 DOCKER_CMD = ["ssh", "-o", "ConnectTimeout=10", f"kochj@{WAZUH_HOST}",
               "PATH=/usr/local/bin:$PATH docker exec single-node-wazuh.manager-1"]
 

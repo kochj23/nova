@@ -190,9 +190,9 @@ class TestUnit(unittest.TestCase):
         self.assertEqual(co.symlink_state("REALPATH", "/nova/scripts"), "blocked")
 
     def test_wazuh_mac_snmpd_os_helpers(self):
-        self.assertTrue(co.wazuh_address_ok("<address>192.168.1.2</address>"))
-        self.assertFalse(co.wazuh_address_ok("<address>192.168.1.7</address>"))
-        self.assertFalse(co.wazuh_address_ok("<address>192.168.1.2</address><address>10.0.0.1</address>"))
+        self.assertTrue(co.wazuh_address_ok("<address>192.168.1.86</address>"))
+        self.assertFalse(co.wazuh_address_ok("<address>192.168.1.2</address>"))   # the pre-2026-12-31 manager
+        self.assertFalse(co.wazuh_address_ok("<address>192.168.1.86</address><address>10.0.0.1</address>"))
         self.assertFalse(co.wazuh_address_ok(""))
         conf = co.mac_snmpd_conf("nova-core4")
         self.assertEqual(co.missing_lines(conf, conf), [])

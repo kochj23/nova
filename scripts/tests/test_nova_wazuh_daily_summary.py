@@ -95,7 +95,7 @@ class TestSecurity(unittest.TestCase):
             wz.os_query("wazuh-alerts-*", {"size": 0})
         req = m.call_args[0][0]
         self.assertEqual(req.get_header("Authorization"), f"Basic {wz.WAZUH_CREDS}")
-        self.assertTrue(req.full_url.startswith("https://192.168.1.2:9200/"))
+        self.assertTrue(req.full_url.startswith("https://192.168.1.86:9200/"))
 
 
 class TestPerformance(unittest.TestCase):

@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import nova_config
 from nova_notify import notify
 
-WAZUH_URL = "https://192.168.1.2:9200"   # Wazuh Indexer (single-node docker on nova-core)
+WAZUH_URL = "https://192.168.1.86:9200"   # Wazuh Indexer (single-node docker on nova-core2 since 2026-12-31)
 DASHBOARD_URL = "https://192.168.1.2"
 EXPECTED_AGENTS = 7  # Office-M4-2, nuk, TV-Movies-3, nova-core, nova-core2, nova-core3, nova-core4
 

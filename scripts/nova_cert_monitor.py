@@ -39,7 +39,7 @@ NOW = datetime.now(timezone.utc)
 
 # (label, host, port)
 ENDPOINTS = [
-    ("wazuh",          "192.168.1.2",   443),
+    ("wazuh",          "192.168.1.86",  443),
     ("unas",           "192.168.1.69",  443),
     ("unifi-protect",  "192.168.1.9",   443),
     ("udm",            "192.168.1.1",   443),

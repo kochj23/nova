@@ -184,11 +184,11 @@ LAUNCHD_MONITORED = [
 EXTERNAL_CHECKS = [
     ("Synology NAS",  NAS_IP,   5001),
     ("UniFi",         UNIFI_IP, 443),
-    ("Wazuh",         "192.168.1.2", 9200),
+    ("Wazuh",         "192.168.1.86", 9200),
 ]
 
 # Wazuh SIEM — poll for high-severity alerts
-WAZUH_INDEXER_URL = "https://192.168.1.2:9200"
+WAZUH_INDEXER_URL = "https://192.168.1.86:9200"
 WAZUH_INDEXER_USER = "admin"
 WAZUH_INDEXER_PASS = "admin"
 WAZUH_ALERT_LEVEL_THRESHOLD = 10  # Only surface alerts at level 10+
