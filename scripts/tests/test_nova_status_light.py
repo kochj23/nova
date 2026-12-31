@@ -105,3 +105,16 @@ def test_plan_calm_leaves_the_house_alone_when_she_was_already_calm():
 def test_one_busy_model_backend_is_not_trouble():
     assert state(down_services=["llm:mlx@nova-core10/.77"])[0] == "calm"
     assert state(down_services=["nova_gateway@nova-core"])[0] == "trouble"
+
+
+def test_a_scene_set_while_she_holds_the_lamps_is_what_she_gives_back():
+    mine = dict(sl.LOOKS["trouble"])
+    sunshine = {"on": True, "bri": 200, "ct": 300}
+    keep = sl.plan("trouble", "trouble", {"1": {"on": False}}, {"1": sunshine})[1]
+    assert keep == {"1": sunshine}
+    assert sl.plan("calm", "trouble", keep, {"1": mine})[0] == {"1": sunshine}
+
+
+def test_calm_never_touches_a_lamp_that_is_not_showing_her_look():
+    sunshine = {"on": True, "bri": 200, "ct": 300}
+    assert sl.plan("calm", "trouble", {}, {"1": sunshine})[0] == {}

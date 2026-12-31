@@ -154,7 +154,10 @@ PG_FACTS = {
         "(SELECT DISTINCT ON (name) name, state FROM slo_status "
         " WHERE at > now() - interval '1 hour' ORDER BY name, at DESC) x"),
     "open_incidents": (
-        "SELECT coalesce(json_agg(json_build_array(severity, title)), '[]') FROM telemetry.incidents "
+        # An escalation ("UNRESOLVED xN ... needs a PERMANENT fix") is a nag about past incidents,
+        # not a fault happening now: amber, never red (Jordan 2026-12-30: red is for major alerts only).
+        "SELECT coalesce(json_agg(json_build_array(CASE WHEN recurrence_key ~ ':incident_escalation$' "
+        "THEN 'warning' ELSE severity END, title)), '[]') FROM telemetry.incidents "
         "WHERE status = 'open' AND acked_at IS NULL"),
     "pending_approvals": "SELECT count(*) FROM autonomy_pending WHERE status = 'pending'",
     "pending_proposals": "SELECT count(*) FROM coagency_proposals WHERE status = 'pending_human'",
@@ -261,25 +264,29 @@ def _is_mine(snap: dict) -> bool:
     """Is the lamp showing one of her looks (e.g. the bridge timer fired while she was away)?"""
     xy = snap.get("xy")
     return bool(snap.get("on") and xy and any(
-        abs(xy[0] - l["xy"][0]) < 0.03 and abs(xy[1] - l["xy"][1]) < 0.03 for l in LOOKS.values()))
+        abs(xy[0] - l["xy"][0]) < 0.03 and abs(xy[1] - l["xy"][1]) < 0.03
+        and abs(snap.get("bri", l["bri"]) - l["bri"]) <= 3        # a warm scene sits near her amber; its brightness will not
+        for l in LOOKS.values()))
 
 
 def plan(state: str, last_state, prior: dict, now: dict) -> tuple[dict, dict]:
     """Pure. (per-lamp writes to make, prior to remember). prior/now: {lamp id: snapshot}.
-    Calm gives each lamp back; attention/trouble remember what each showed before she took it.
-    ponytail: restores the state from when she took it, not the scene active now; the bridge's
-    v1 API has no "current scene". If a scene changed meanwhile, the next scene recall fixes it."""
+    Calm gives back only the lamps still showing her look; one the house has since changed is
+    left alone. While she holds them, a lamp found NOT showing her look means a scene or a
+    person changed it since the last run: that becomes what she gives back (the bridge's v1
+    API has no "current scene", so the lamp itself is the only record). last_state is unused
+    now but kept for callers."""
     if state == "calm":
         writes = {}
         for lid, snap in now.items():
-            if last_state not in (None, "calm") or _is_mine(snap):
+            if _is_mine(snap):
                 back = prior.get(lid)
                 writes[lid] = back if back and not _is_mine(back) else {"on": False}
         return writes, {}
     keep = dict(prior)
     for lid, snap in now.items():
-        if lid not in keep and not _is_mine(snap):
-            keep[lid] = snap                      # what the house had before she took it
+        if not _is_mine(snap):
+            keep[lid] = snap                      # what the house shows when she is not painting it
     return {}, keep
 
 

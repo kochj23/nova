@@ -39,9 +39,11 @@ TEXT = "Little Mister, this is Nova. Something is wrong with me, and I need your
 SUSTAINED_MIN = float(os.environ.get("NOVA_HELP_SUSTAINED_MIN", "10"))
 HOURS = (10, 22)                      # local; speak only from 10:00 up to 22:00
 VOLUME = int(os.environ.get("NOVA_HELP_VOLUME", "45"))   # tune by ear; the door chime uses 50
-SPEAKERS = [{"name": "OfficePod", "host": "192.168.1.91", "entity": "media_player.officepod"},
+SPEAKERS = [{"name": "OfficePod", "host": "192.168.1.117", "entity": "media_player.officepod"},
             {"name": "Outpod", "host": "192.168.1.70", "entity": "media_player.outpod"}]
 CLIP_DIR = Path(os.environ.get("NOVA_HELP_DIR", str(Path.home() / ".openclaw/voice_out/help")))
+# ponytail: fixed addresses; the office HomePod moved .91 -> .117 on 2026-12-30 and the call went
+# unheard. Reserve both in the router, or resolve by name if they move again.
 HA = os.environ.get("NOVA_HA_URL", "http://192.168.1.6:8123")   # volume restore only; optional
 
 
