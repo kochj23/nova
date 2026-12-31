@@ -37,6 +37,23 @@ import nova_dsn as _nova_dsn  # noqa: E402
 DSN = _nova_dsn.pg_dsn("nova_ops")
 SOURCE = "nova-backup-monitor"
 
+try:
+    import nova_synology_power
+except Exception:
+    nova_synology_power = None
+
+# Jobs the Synology AGENT itself runs (it writes their telemetry.backup_runs rows). When the Synology
+# is deliberately off (monthly cold replica) these cannot run and must not alarm — see nova_synology_power.
+SYNOLOGY_JOBS = {"nova-backup:nas", "nova-backup:external"}
+SYNOLOGY_NIGHTLY = {"nas_localdiff_reverse"}
+
+
+def synology_off() -> bool:
+    try:
+        return bool(nova_synology_power and nova_synology_power.expected_off())
+    except Exception:
+        return False
+
 # job-name prefix -> max hours since last SUCCESS before we alert
 JOBS = {
     "nova-backup:nas": 36,        # nightly incremental: stale after 36h
@@ -103,12 +120,14 @@ def _describe(prefix, age_h, job, elapsed_s, files, nbytes, errors):
             f"{(nbytes or 0) / 1e6:,.1f} MB in {dur} · {errors or 0} errors")
 
 
-def check():
+def check(syn_off=False):
     conn = _connect()
     conn.autocommit = True
-    issues, healthy = [], []
+    issues, healthy, paused = [], [], []
     with conn.cursor() as cur:
         for prefix, max_age_h in JOBS.items():
+            if syn_off and prefix in SYNOLOGY_JOBS:
+                paused.append(prefix); continue
             cur.execute(
                 "SELECT max(ts) FROM telemetry.backup_runs WHERE job LIKE %s AND ok = true",
                 (prefix + "%",))
@@ -138,10 +157,14 @@ def check():
     if not issues and healthy:
         body = "\n".join(_describe(*h) for h in healthy)
         emit("Backups healthy", body, "info", dedup_key="backup-digest")
+    if paused:
+        emit("Backups paused: Synology off",
+             f"{len(paused)} Synology-run job(s) not expected while the cold replica is powered off "
+             f"(monthly cycle): {', '.join(sorted(paused))}", "info", dedup_key="backup-synology-paused")
     return issues
 
 
-def check_nightly():
+def check_nightly(syn_off=False):
     """Missed-night alarm for scheduler-run backup tasks. -> list of (task, msg, level)."""
     conn = _connect()
     conn.autocommit = True
@@ -149,6 +172,8 @@ def check_nightly():
     now_ms = time.time() * 1000
     with conn.cursor() as cur:
         for task, max_age_h in NIGHTLY.items():
+            if syn_off and task in SYNOLOGY_NIGHTLY:
+                continue
             cur.execute("SELECT max(ended_at) FILTER (WHERE status = 'success'), count(*) "
                         "FROM scheduler_runs WHERE task_id = %s", (task,))
             last, runs = cur.fetchone()
@@ -207,7 +232,8 @@ def dump_freshness():
 if __name__ == "__main__":
     if "--dumps" in sys.argv:
         sys.exit(1 if dump_freshness() else 0)
-    _issues = check()
-    _missed = check_nightly()
+    _off = synology_off()
+    _issues = check(_off)
+    _missed = check_nightly(_off)
     _dumps = check_dumps()
     sys.exit(1 if (_issues or _missed or _dumps) else 0)

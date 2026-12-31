@@ -170,6 +170,23 @@ class TestUnit(unittest.TestCase):
 
 
 class TestIntegration(unittest.TestCase):
+    def test_synology_gate_suppresses_only_synology_jobs(self):
+        # Monthly cold replica: the Synology agent's jobs must not alarm while it is deliberately off,
+        # but non-Synology backups must still alarm. The gate is syn_off, from nova_synology_power.
+        def run(syn_off):
+            cur = _Cur(last={})   # no successful runs recorded -> would warn for every job without the gate
+            n = MagicMock()
+            with patch.object(bm.psycopg2, "connect", MagicMock(return_value=_conn(cur))), \
+                 patch.object(bm.nova_notify, "notify", n), patch.object(bm.time, "sleep"), \
+                 redirect_stdout(io.StringIO()):
+                issues = bm.check(syn_off=syn_off)
+            return {p for p, _, _ in issues}, n
+        on_prefixes, on_n = run(True)
+        off_prefixes, _ = run(False)
+        self.assertFalse(on_prefixes & bm.SYNOLOGY_JOBS)        # gate ON -> Synology jobs skipped
+        self.assertTrue(bm.SYNOLOGY_JOBS <= off_prefixes)       # gate OFF -> they alarm as usual
+        self.assertTrue(any("paused" in (c.kwargs.get("title", "")).lower() for c in on_n.call_args_list))
+
     def test_reads_telemetry_backup_runs_with_prefix_like(self):
         cur = _Cur(last={p: _ago(1) for p in bm.JOBS})
         _check(cur)

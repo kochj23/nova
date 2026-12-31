@@ -17,7 +17,12 @@ SYNOLOGY_IP = "192.168.1.11"
 SERVICE, KEY = "synology_cycle", "expected_off"
 
 
-MAX_OFF_S = 26 * 3600   # a nightly cycle that has not come back by now is a failure, not a plan
+# The Synology is now a MONTHLY cold replica (Jordan 2026-12-30: "up only once a month"), not the
+# original daily cycle. Suppression still EXPIRES so a stuck flag cannot silence alarms forever —
+# but the window must match the cadence. Default 35 days (a month + grace); override in seconds via
+# service_config(synology_cycle, max_off_s) with no code change.
+DEFAULT_MAX_OFF_S = 35 * 86400
+MAX_OFF_S = DEFAULT_MAX_OFF_S   # back-compat alias; expected_off() reads the configurable value
 
 
 def expected_off(dsn: str = DSN) -> bool:
@@ -36,7 +41,13 @@ def expected_off(dsn: str = DSN) -> bool:
             row = cur.fetchone()
             if not row or row[0] is not True:
                 return False
-            cur.execute("SELECT now() - %s > %s * interval '1 second'", (row[1], MAX_OFF_S))
+            cur.execute("SELECT value FROM service_config WHERE service=%s AND key='max_off_s'", (SERVICE,))
+            mr = cur.fetchone()
+            try:
+                max_off = int(mr[0]) if mr and mr[0] is not None else DEFAULT_MAX_OFF_S
+            except (TypeError, ValueError):
+                max_off = DEFAULT_MAX_OFF_S
+            cur.execute("SELECT now() - %s > %s * interval '1 second'", (row[1], max_off))
             return not cur.fetchone()[0]
     except Exception:
         return False
