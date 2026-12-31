@@ -992,6 +992,8 @@ async def threshold_checker():
                     "SELECT DISTINCT ON (device_name) device_name, cpu_cores FROM capacity_snapshots "
                     "WHERE ts > now() - interval '1 day' ORDER BY device_name, ts DESC")}
                 for row in rows:
+                    if row["device_name"] in ("synology-nas", "unas-pro"):   # storage: busy is their job (nova_capacity.LOAD_EXEMPT_HOSTS)
+                        continue
                     key = f"{row['device_ip']}:cpu_load"
                     avg = row["avg_val"]
                     # Per-core: a host with known cores alerts at 2x cores, never below the flat floor

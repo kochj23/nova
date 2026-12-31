@@ -246,6 +246,11 @@ class TestIntegration(_Base):
         _run(cap.evaluate_alerts({"device_name": "small", "cpu_load_5m": 7.0, "cpu_cores": 4}), conn)
         self.assertIn("load 7.0 on 4 cores = 1.75x", cap.nova_config.post_both.call_args[0][0])
 
+    def test_storage_boxes_never_alert_on_load(self):
+        rule = {"id": 4, "name": "cpu_crit", "metric": "cpu_load_5min", "condition": "gt", "threshold": 2.0, "severity": "critical"}
+        _run(cap.evaluate_alerts({"device_name": "synology-nas", "cpu_load_5m": 40.0, "cpu_cores": 4}), _Conn(rules=[rule]))
+        cap.nova_config.post_both.assert_not_called()
+
     def test_mem_alert_skipped_for_cache_hosts(self):
         rule = {"id": 2, "name": "mem", "metric": "mem_headroom_pct", "condition": "lt", "threshold": 10, "severity": "warn"}
         _run(cap.evaluate_alerts({"device_name": "synology-nas", "mem_headroom_pct": 1}), _Conn(rules=[rule]))

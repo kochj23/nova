@@ -50,8 +50,12 @@ HOST_CORES = {
                        # ~25% load report 0% CPU headroom + 4x-inflated load-ratio, crying wolf
                        # 24/7 (the mem_headroom bug's twin, on CPU). 2026-08-12.
     "nova-core2": 16,
-    "nova-core5": 4,
+    "nova-core5": 8,   # nproc=8 (was a stale 4, doubling its load ratio). 2026-12-31.
 }
+
+# Storage boxes: busy is their job. Jordan 2026-12-31: "I really don't care if the Synology or UNAS are busy
+# as long as they are working (or shut down)." No load status, no load alerts; disk and reachability still count.
+LOAD_EXEMPT_HOSTS = {"synology-nas", "unas-pro"}
 
 MACOS_HOSTS = {
     "mac-studio": {"ip": "127.0.0.1", "local": True},
@@ -326,7 +330,7 @@ async def build_snapshot(device_name, device_ip):
     # signal is load-per-core (run-queue depth normalized by cores), the classic *nix rule:
     # under 1x is fine, 1-2x is 'busy, watch it', past ~2x sustained is real pressure. Status
     # is gated on THIS, not the saturating headroom. (Jordan's Solaris-admin heuristic, 2026-08-11)
-    cpu_load_ratio = (load5 / cores) if cores and load5 is not None else 0.0
+    cpu_load_ratio = (load5 / cores) if cores and load5 is not None and device_name not in LOAD_EXEMPT_HOSTS else 0.0
 
     mem_total, mem_used, mem_free = None, None, None
     swap_headroom = None   # % of swap still free; None = unknown/macOS (don't gate on it)
@@ -470,6 +474,9 @@ async def evaluate_alerts(snapshot):
 
         # Skip memory alerts for hosts where high usage is normal (filesystem cache)
         if metric == "mem_headroom_pct" and device in MEM_CACHE_HOSTS:
+            continue
+
+        if metric == "cpu_load_5min" and device in LOAD_EXEMPT_HOSTS:
             continue
 
         value = None
