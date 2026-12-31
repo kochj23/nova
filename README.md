@@ -210,7 +210,7 @@ flowchart LR
 
 Two features suggested by Nova's correspondents after reading [This Is Nova](https://nova.digitalnoise.net/nova/this-is-nova/). Written by Jordan Koch.
 
-**Status light** (`scripts/nova_status_light.py`). A small group of Hue lamps (an accent lamp and the office lights) is Nova's to take when she has something to say. They show her state, not the house's, and go back to what they were showing when she is calm:
+**Status light** (`scripts/nova_status_light.py`). A small group of Hue lamps (the four office lights) is Nova's to take when she has something to say. They show her state, not the house's, and go back to what they were showing when she is calm:
 
 | State | Meaning | Sources |
 |---|---|---|
@@ -223,6 +223,10 @@ Two features suggested by Nova's correspondents after reading [This Is Nova](htt
 - **She asks for help out loud (2026-12-30).** If the lamps stay red for ten minutes without a break, `scripts/nova_help_call.py` plays a pre-rendered clip in Nova's own voice on the office and outdoor HomePods, once per red episode and only between 10:00 and 22:00. The clip is rendered ahead of time because the voice model may be part of what is down. It streams over AirPlay straight from the scheduler node (pyatv 0.17.0 with srptools 1.0.1 pinned, in its own venv), so it does not need the control-plane Mac.
 - `nova_status_light.py --why` prints the current state and its reasons; `--dry-run` computes without touching the lamp. History is in the `status_light` table.
 - Nodes powered off on purpose overnight are not counted as down during that window.
+- **Red is for live faults only (2026-12-30).** Escalation reminders about past incidents ("UNRESOLVED xN ... needs a permanent fix") show amber, not red, and never trigger the spoken call.
+- **Handing lamps back.** A scene or person changing a lamp while she holds it becomes what she restores, and on calm she only touches lamps still showing her amber or red (matched on colour and brightness).
+- Open issue: the spoken call reaches the outdoor HomePod only; playback to the office HomePod times out, and the outdoor volume is not put back afterwards.
+- The office presence automation (`scripts/nova_automation_engine.py`) no longer switches the office lamps off while the desk Mac's keyboard or mouse is in use; the radar sensor alone loses a person sitting still.
 - Known ceiling: if the bridge or lamp loses power the lamp is dark, which means "unknown".
 
 **Workshop mode** (`scripts/nova_workshop.py`). `workshop <topic>` in Slack starts a text workshop of about twenty minutes:
