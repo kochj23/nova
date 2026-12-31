@@ -661,3 +661,16 @@ class TestNoMinimumLength(unittest.TestCase):
                 self.assertEqual(nj.longform_expand("T", short, "operations", "plenty of sources", profile=profile,
                                                     min_words=5000), short)
         co.assert_not_called()
+
+
+class PrivateArchiveScrub(unittest.TestCase):
+    """Jordan's old journal archive never reaches the public site (2026-12-31)."""
+
+    def test_lines_naming_the_archive_are_dropped_and_front_matter_survives(self):
+        text = ('---\ntitle: "What a LiveJournal archive says"\n---\nKeep this.\n'
+                'The livejournal vector is garbage.\n- "[From: lj-book.pdf] hi"\nposted to LJ today\nLast line stays.')
+        out = nj.scrub_household(text)
+        self.assertEqual(out, '---\ntitle: "What a private journal archive says"\n---\nKeep this.\nLast line stays.')
+
+    def test_ordinary_text_is_untouched(self):
+        self.assertEqual(nj.scrub_private_archive("The LJUBLJANA summit.\nlj lowercase."), "The LJUBLJANA summit.\nlj lowercase.")

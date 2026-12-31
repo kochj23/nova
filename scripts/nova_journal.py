@@ -224,7 +224,25 @@ def scrub_household(text: str, allow=()) -> str:
         return rx.sub(one, t)
     for rx, repl in _HOUSEHOLD_SUBS:
         text = sub(rx, repl, text)
-    return text
+    return scrub_private_archive(text)
+
+
+# Jordan's old personal journal archive never reaches the public site (2026-12-31: 56 articles removed).
+_ARCHIVE_RX = re.compile(r"(?i:live\s?journal|lj-book)|\bLJ\b")
+
+
+def scrub_private_archive(text: str) -> str:
+    """Drop every line that mentions the archive; a front-matter line keeps its key so the page still builds.
+    ponytail: line-level. Material drawn from the archive that never names it still passes; filter the
+    memory source in the generators if that shows up."""
+    out = []
+    for line in text.split("\n"):
+        if _ARCHIVE_RX.search(line):
+            if not re.match(r"[a-z_]+:\s", line):
+                continue
+            line = _ARCHIVE_RX.sub("private journal", line)
+        out.append(line)
+    return "\n".join(out)
 
 
 def scrub_pii(text: str, allow=()) -> str:
