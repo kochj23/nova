@@ -476,7 +476,10 @@ async def evaluate_alerts(snapshot):
         if metric == "disk_percent":
             value = snapshot["disk_worst_pct"]
         elif metric == "cpu_load_5min":
-            value = snapshot["cpu_load_5m"]
+            # Load PER CORE, not raw load: 12 is nothing on 32 cores and a fire on 4. The rule
+            # thresholds are ratios (1.5 warn / 2.0 crit, the run-queue rule). 2026-12-31.
+            load5, cores = snapshot["cpu_load_5m"], snapshot["cpu_cores"]
+            value = load5 / cores if load5 is not None and cores else None
         elif metric == "mem_headroom_pct":
             value = snapshot["mem_headroom_pct"]
 
@@ -498,7 +501,9 @@ async def evaluate_alerts(snapshot):
                 icon = ":fire:" if severity == "critical" else ":warning:"
                 notify(
                     f"{icon} *Capacity Alert* [{severity.upper()}] — {device}\n"
-                    f"  {metric} = {value:.1f} (threshold: {condition} {threshold})"
+                    + (f"  load {snapshot['cpu_load_5m']:.1f} on {snapshot['cpu_cores']} cores = {value:.2f}x (threshold: {threshold}x cores)"
+                       if metric == "cpu_load_5min" else
+                       f"  {metric} = {value:.1f} (threshold: {condition} {threshold})")
                 )
                 async with pool.acquire() as conn:
                     await conn.execute(

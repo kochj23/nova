@@ -987,17 +987,24 @@ async def threshold_checker():
                     GROUP BY device_ip, device_name
                     HAVING COUNT(*) >= 3
                 """)
+                # Core counts come from the capacity monitor's own snapshots (one table, no second copy).
+                cores_by_name = {r["device_name"]: r.get("cpu_cores") or 0 for r in await conn.fetch(
+                    "SELECT DISTINCT ON (device_name) device_name, cpu_cores FROM capacity_snapshots "
+                    "WHERE ts > now() - interval '1 day' ORDER BY device_name, ts DESC")}
                 for row in rows:
                     key = f"{row['device_ip']}:cpu_load"
                     avg = row["avg_val"]
-                    if avg >= THRESHOLDS["cpu_load_5min"]["crit"]:
+                    # Per-core: a host with known cores alerts at 2x cores, never below the flat floor
+                    # (switches and APs have no core count here and keep the flat number). 2026-12-31.
+                    crit = max(THRESHOLDS["cpu_load_5min"]["crit"], 2.0 * cores_by_name.get(row["device_name"], 0))
+                    if avg >= crit:
                         if key not in _alert_state:
                             _alert_state[key] = time.time()
                             _stats["alerts_fired"] += 1
                             notify(
                                 f":fire: *SNMP Alert* — {row['device_name']} "
                                 f"CPU load critical: {avg:.1f} (threshold: "
-                                f"{THRESHOLDS['cpu_load_5min']['crit']})"
+                                f"{crit:.0f})"
                             )
                     elif key in _alert_state:
                         del _alert_state[key]

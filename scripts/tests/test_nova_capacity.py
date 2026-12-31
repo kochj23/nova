@@ -238,6 +238,14 @@ class TestIntegration(_Base):
         _run(cap.evaluate_alerts(dict(snap, disk_worst_pct=10)), conn)
         self.assertIn("Resolved", cap.nova_config.post_both.call_args[0][0])
 
+    def test_cpu_alert_is_load_per_core_not_raw_load(self):
+        rule = {"id": 3, "name": "cpu_warn", "metric": "cpu_load_5min", "condition": "gt", "threshold": 1.5, "severity": "warning"}
+        conn = _Conn(rules=[rule])
+        _run(cap.evaluate_alerts({"device_name": "mac-studio", "cpu_load_5m": 12.6, "cpu_cores": 32}), conn)
+        cap.nova_config.post_both.assert_not_called()                      # 0.39x: the 12:03 false alarm
+        _run(cap.evaluate_alerts({"device_name": "small", "cpu_load_5m": 7.0, "cpu_cores": 4}), conn)
+        self.assertIn("load 7.0 on 4 cores = 1.75x", cap.nova_config.post_both.call_args[0][0])
+
     def test_mem_alert_skipped_for_cache_hosts(self):
         rule = {"id": 2, "name": "mem", "metric": "mem_headroom_pct", "condition": "lt", "threshold": 10, "severity": "warn"}
         _run(cap.evaluate_alerts({"device_name": "synology-nas", "mem_headroom_pct": 1}), _Conn(rules=[rule]))
