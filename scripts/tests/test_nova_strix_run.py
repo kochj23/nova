@@ -63,6 +63,17 @@ def _run_main(argv, ssh_impl, alive_seq=(False,), scorecard="4"):
     return env, code
 
 
+class TestProcessPatterns(unittest.TestCase):
+    def test_pgrep_and_pkill_patterns_cannot_match_their_own_command_line(self):
+        """2026-12-31: '\\.strix/bin/strix' matched the remote shell that carried it, so runs never looked
+        finished and the kill took out its own shell before `docker kill` (17 sandboxes left running)."""
+        pats = re.findall(r"p(?:grep|kill)(?: -9)? -f '([^']+)'", SRC)
+        self.assertGreaterEqual(len(pats), 2)
+        for p in pats:
+            self.assertIsNone(re.search(p, f"zsh -c pkill -9 -f '{p}'; docker ps"), p)
+            self.assertIsNotNone(re.search(p, "/home/u/.strix/bin/strix -n -m standard"), p)
+
+
 class TestSecurity(unittest.TestCase):
     def test_no_hardcoded_credentials(self):
         pat = re.compile(r"(api[_-]?key|password|secret|token)\s*=\s*['\"][A-Za-z0-9+/]{16,}['\"]", re.I)

@@ -11,7 +11,7 @@ import subprocess, time, sys, os, re
 sys.path.insert(0, os.path.expanduser("~/.openclaw/scripts"))
 import nova_notify, nova_maintenance
 
-HOST = "kochj@192.168.1.2"
+HOST = "kochj@192.168.1.86"   # nova-core2, same host as nova_strix_run.py
 RUN_LOG = sys.argv[1] if len(sys.argv) > 1 else "/home/kochj/strix_runs/latest/strix.log"
 PROC = sys.argv[2] if len(sys.argv) > 2 else "3000"
 ANSI = re.compile(r"\x1b\[[0-9;]*m")

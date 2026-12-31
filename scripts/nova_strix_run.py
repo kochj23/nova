@@ -3,7 +3,7 @@
 nova_strix_run.py — reusable Strix pentest harness (used by the daily rotation + one-offs).
 
 Opens a maintenance window (mutes the Wazuh alert flood), launches a SCOPED Strix run on
-.2 via OpenRouter, ENFORCES A HARD max-runtime auto-kill (the thing that made run 1
+nova-core2 via OpenRouter, ENFORCES A HARD max-runtime auto-kill (the thing that made run 1
 loop forever), then posts a clean findings summary + Wazuh detection scorecard to
 #nova-info and closes the window. Fragile IoT is forced to recon-only regardless of mode.
 
@@ -14,7 +14,9 @@ import subprocess, time, sys, os, re, argparse, signal
 sys.path.insert(0, os.path.expanduser("~/.openclaw/scripts"))
 import nova_notify, nova_maintenance, nova_router
 
-HOST = "kochj@192.168.1.2"
+# Runs on nova-core2 since 2026-12-31 (was nova-core): a Kali sandbox with headless browsers does not
+# belong on the Postgres primary, and nova-core2 is on around the clock.
+HOST = "kochj@192.168.1.86"
 STRIX = "~/.strix/bin/strix"
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -27,10 +29,13 @@ def ssh(cmd, timeout=40):
         return ""
 
 def strix_alive():
-    return "yes" in ssh(r"pgrep -f '\.strix/bin/strix' >/dev/null && echo yes")
+    # [.] not \.: the remote shell's own command line contains the pattern text, so '\.strix/bin/strix'
+    # matched ITSELF, every run looked alive until the cap, and the pkill below killed its own shell
+    # before `docker kill` ran: 17 sandboxes left up by 2026-12-31. '[.]strix' cannot match its own text.
+    return "yes" in ssh(r"pgrep -f '[.]strix/bin/strix' >/dev/null && echo yes")
 
 def force_kill():
-    ssh(r"pkill -9 -f '\.strix/bin/strix'; "
+    ssh(r"pkill -9 -f '[.]strix/bin/strix'; "
         r"docker ps -q --filter ancestor=ghcr.io/usestrix/strix-sandbox:1.0.0 | xargs -r docker kill")
 
 def wazuh_scorecard(minutes):
@@ -157,7 +162,7 @@ def main():
             level="info", category="strix", source="nova_strix_run",
             body=("\n".join(f"• {v}" for v in vlines[:12]) or "No vulnerabilities found.")
                  + f"\n\nWazuh in-window events plausibly related: {detect}"
-                 + (f"\nFull report: .2:~/{rundir}" if rundir else ""))
+                 + (f"\nFull report: nova-core2:~/{rundir}" if rundir else ""))
         print(f"done [{a.label}]: {summary}, timed_out={timed_out}")
     finally:
         # ALWAYS clean up. force_kill() previously only ran on timeout, so a CLEAN run left the
