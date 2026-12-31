@@ -102,6 +102,8 @@ class TestUnit(unittest.TestCase):
     def test_acronyms(self):
         self.assertEqual(S("The UDM IPS on the NAS"), "The U.D.M I.P.S on the N.A.S")
         self.assertEqual(S("GPU and AI"), "G.P.U and A.I")
+        self.assertEqual(S("GPUTop and gputop load"), "G.P.U Top and G.P.U top load")   # glued acronym, not "jee-pooh top"
+        self.assertEqual(S("YouTube and JavaScript"), "YouTube and JavaScript")
         self.assertEqual(S("NASA and NATO"), "Nasa and Nato")                    # said as words, never all caps
         self.assertEqual(S("CVEs"), "C.V.E.s")
         self.assertEqual(S("This is NOT FINE AT ALL"), "This is not fine at all")

@@ -397,6 +397,10 @@ def spoken(text: str) -> str:
     # roman numerals after a capitalized word: World War II, Part III
     t = re.sub(r"\b([A-Z][a-z]+) (II|III|IV|VI|VII|VIII|IX)\b",
                lambda m: m.group(1) + " " + {"II": "two", "III": "three", "IV": "four", "VI": "six", "VII": "seven", "VIII": "eight", "IX": "nine"}[m.group(2)], t)
+    # An acronym glued to a name is otherwise read as one word: "GPUTop" came out "jee-pooh top" (2026-12-31).
+    t = re.sub(r"\b([A-Z]{2,5})([A-Z][a-z]{2,})\b",
+               lambda m: f"{m.group(1)} {m.group(2)}" if m.group(1) in ALWAYS_SPELL else m.group(0), t)
+    t = re.sub(r"\bgputop\b", "GPU top", t)
     t = _acronyms(t)
     # punctuation for the ear: dashes/parentheticals -> commas, semicolons -> periods
     t = re.sub(r"\s*[—–]\s*|\s+-\s+|\s*--\s*", ", ", t)
