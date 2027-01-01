@@ -1,0 +1,874 @@
+{
+ "uid": "nova-gpu",
+ "title": "GPU",
+ "tags": [
+  "nova",
+  "gpu"
+ ],
+ "timezone": "browser",
+ "schemaVersion": 39,
+ "editable": true,
+ "graphTooltip": 1,
+ "time": {
+  "from": "now-6h",
+  "to": "now"
+ },
+ "refresh": "1m",
+ "description": "GPU utilisation, GPU load averages and per-process GPU use for every node. Data: gputop serve (github.com/kochj23/GPUTop) on each node, collected once a minute by scripts/nova_gpu_collect.py into nova_ops.gpu_samples and gpu_process_samples.",
+ "templating": {
+  "list": [
+   {
+    "name": "gpuhost",
+    "label": "Node",
+    "type": "query",
+    "datasource": {
+     "type": "grafana-postgresql-datasource",
+     "uid": "nova-ops-pg"
+    },
+    "multi": true,
+    "includeAll": true,
+    "refresh": 2,
+    "current": {
+     "selected": true,
+     "text": [
+      "All"
+     ],
+     "value": [
+      "$__all"
+     ]
+    },
+    "query": "SELECT DISTINCT host FROM gpu_samples WHERE ts > now() - interval '7 days' ORDER BY host"
+   }
+  ]
+ },
+ "panels": [
+  {
+   "id": 1,
+   "type": "stat",
+   "title": "Nodes reporting",
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 4,
+    "h": 4
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "format": "table",
+     "rawSql": "SELECT count(DISTINCT host) FROM (SELECT DISTINCT ON (host, gpu) * FROM gpu_samples WHERE ts > now() - interval '3 minutes' AND host IN ($gpuhost) ORDER BY host, gpu, ts DESC) s",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "description": "Nodes whose gputop sampler answered in the last 3 minutes. Nodes that are powered off overnight drop out; that is expected.",
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 2,
+   "type": "stat",
+   "title": "Busy GPUs (load \u2265 0.9)",
+   "gridPos": {
+    "x": 4,
+    "y": 0,
+    "w": 4,
+    "h": 4
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "format": "table",
+     "rawSql": "SELECT count(*) FROM (SELECT DISTINCT ON (host, gpu) * FROM gpu_samples WHERE ts > now() - interval '3 minutes' AND host IN ($gpuhost) ORDER BY host, gpu, ts DESC) s WHERE load5 >= 0.9",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 3,
+   "type": "stat",
+   "title": "Fleet GPU load (5 min)",
+   "gridPos": {
+    "x": 8,
+    "y": 0,
+    "w": 4,
+    "h": 4
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "format": "table",
+     "rawSql": "SELECT round(sum(load5)::numeric, 2) FROM (SELECT DISTINCT ON (host, gpu) * FROM gpu_samples WHERE ts > now() - interval '3 minutes' AND host IN ($gpuhost) ORDER BY host, gpu, ts DESC) s",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "description": "Sum of every GPU's 5-minute load average. 1.00 is one GPU fully busy.",
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 4,
+   "type": "stat",
+   "title": "Busiest GPU (15 min)",
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "format": "table",
+     "rawSql": "SELECT host || '  ' || round(load15::numeric, 2) AS busiest FROM (SELECT DISTINCT ON (host, gpu) * FROM gpu_samples WHERE ts > now() - interval '3 minutes' AND host IN ($gpuhost) ORDER BY host, gpu, ts DESC) s ORDER BY load15 DESC LIMIT 1",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "/.*/",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 5,
+   "type": "stat",
+   "title": "GPU power (where reported)",
+   "gridPos": {
+    "x": 18,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "format": "table",
+     "rawSql": "SELECT round(sum(power_w)::numeric, 0) FROM (SELECT DISTINCT ON (host, gpu) * FROM gpu_samples WHERE ts > now() - interval '3 minutes' AND host IN ($gpuhost) ORDER BY host, gpu, ts DESC) s",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "watt",
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     }
+    },
+    "overrides": []
+   },
+   "description": "Only the AMD nodes report GPU power. Apple and Intel do not, so this is a partial total.",
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 6,
+   "type": "bargauge",
+   "title": "GPU utilisation now",
+   "gridPos": {
+    "x": 0,
+    "y": 4,
+    "w": 12,
+    "h": 9
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "format": "table",
+     "rawSql": "SELECT host AS metric, util AS value FROM (SELECT DISTINCT ON (host, gpu) * FROM gpu_samples WHERE ts > now() - interval '3 minutes' AND host IN ($gpuhost) ORDER BY host, gpu, ts DESC) s ORDER BY host",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "min": 0,
+     "max": 100,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "yellow",
+        "value": 70
+       },
+       {
+        "color": "orange",
+        "value": 90
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "gradient",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": true
+    }
+   }
+  },
+  {
+   "id": 7,
+   "type": "bargauge",
+   "title": "GPU load average (15 min) now",
+   "gridPos": {
+    "x": 12,
+    "y": 4,
+    "w": 12,
+    "h": 9
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "format": "table",
+     "rawSql": "SELECT host AS metric, load15 AS value FROM (SELECT DISTINCT ON (host, gpu) * FROM gpu_samples WHERE ts > now() - interval '3 minutes' AND host IN ($gpuhost) ORDER BY host, gpu, ts DESC) s ORDER BY host",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "min": 0,
+     "max": 1,
+     "decimals": 2,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "yellow",
+        "value": 0.7
+       },
+       {
+        "color": "orange",
+        "value": 0.9
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "description": "The 15-minute GPU load average from gputop: 1.00 means the GPU has been fully busy for a quarter of an hour.",
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "gradient",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": true
+    }
+   }
+  },
+  {
+   "id": 8,
+   "type": "timeseries",
+   "title": "GPU load average \u2014 1 minute",
+   "gridPos": {
+    "x": 0,
+    "y": 13,
+    "w": 12,
+    "h": 9
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "format": "time_series",
+     "rawSql": "SELECT $__timeGroupAlias(ts, $__interval), host AS metric, avg(load1) AS value FROM gpu_samples WHERE $__timeFilter(ts) AND host IN ($gpuhost) GROUP BY 1, 2 ORDER BY 1",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": 180000
+     },
+     "min": 0,
+     "decimals": 2
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "id": 9,
+   "type": "timeseries",
+   "title": "GPU load average \u2014 15 minutes",
+   "gridPos": {
+    "x": 12,
+    "y": 13,
+    "w": 12,
+    "h": 9
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "format": "time_series",
+     "rawSql": "SELECT $__timeGroupAlias(ts, $__interval), host AS metric, avg(load15) AS value FROM gpu_samples WHERE $__timeFilter(ts) AND host IN ($gpuhost) GROUP BY 1, 2 ORDER BY 1",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": 180000
+     },
+     "min": 0,
+     "decimals": 2
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "id": 10,
+   "type": "timeseries",
+   "title": "GPU utilisation",
+   "gridPos": {
+    "x": 0,
+    "y": 22,
+    "w": 12,
+    "h": 9
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "format": "time_series",
+     "rawSql": "SELECT $__timeGroupAlias(ts, $__interval), host AS metric, avg(util) AS value FROM gpu_samples WHERE $__timeFilter(ts) AND host IN ($gpuhost) GROUP BY 1, 2 ORDER BY 1",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": 180000
+     },
+     "min": 0,
+     "max": 100
+    },
+    "overrides": []
+   },
+   "description": "Apple: I/O registry. AMD: the kernel's gpu_busy_percent. Intel: per-process engine time (the samplers run as root on Linux).",
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "id": 11,
+   "type": "timeseries",
+   "title": "GPU memory in use",
+   "gridPos": {
+    "x": 12,
+    "y": 22,
+    "w": 12,
+    "h": 9
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "format": "time_series",
+     "rawSql": "SELECT $__timeGroupAlias(ts, $__interval), host AS metric, avg(100.0 * (coalesce(mem_used,0) + coalesce(shr_used,0)) / nullif(coalesce(mem_total,0) + coalesce(shr_total,0), 0)) AS value FROM gpu_samples WHERE $__timeFilter(ts) AND host IN ($gpuhost) GROUP BY 1, 2 ORDER BY 1",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": 180000
+     },
+     "min": 0,
+     "max": 100
+    },
+    "overrides": []
+   },
+   "description": "Dedicated plus shared GPU memory. On Apple silicon the GPU shares system RAM, so the total is the machine's memory. Intel reports none.",
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "id": 12,
+   "type": "timeseries",
+   "title": "GPU temperature",
+   "gridPos": {
+    "x": 0,
+    "y": 31,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "format": "time_series",
+     "rawSql": "SELECT $__timeGroupAlias(ts, $__interval), host AS metric, avg(temp_c) AS value FROM gpu_samples WHERE $__timeFilter(ts) AND host IN ($gpuhost) GROUP BY 1, 2 ORDER BY 1",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "celsius",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": 180000
+     }
+    },
+    "overrides": []
+   },
+   "description": "AMD nodes only; the others do not report it.",
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "id": 13,
+   "type": "timeseries",
+   "title": "GPU power",
+   "gridPos": {
+    "x": 12,
+    "y": 31,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "format": "time_series",
+     "rawSql": "SELECT $__timeGroupAlias(ts, $__interval), host AS metric, avg(power_w) AS value FROM gpu_samples WHERE $__timeFilter(ts) AND host IN ($gpuhost) GROUP BY 1, 2 ORDER BY 1",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "watt",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": 180000
+     }
+    },
+    "overrides": []
+   },
+   "description": "AMD nodes only; the others do not report it.",
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "id": 14,
+   "type": "table",
+   "title": "Every GPU right now",
+   "gridPos": {
+    "x": 0,
+    "y": 39,
+    "w": 24,
+    "h": 12
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "format": "table",
+     "rawSql": "SELECT host AS \"Node\", name AS \"GPU\", round(util::numeric,1) AS \"Util %\", round(load1::numeric,2) AS \"Load 1m\", round(load5::numeric,2) AS \"Load 5m\", round(load15::numeric,2) AS \"Load 15m\", round((100.0 * (coalesce(mem_used,0) + coalesce(shr_used,0)) / nullif(coalesce(mem_total,0) + coalesce(shr_total,0), 0))::numeric,1) AS \"Mem %\", temp_c AS \"Temp \u00b0C\", round(power_w::numeric,1) AS \"Power W\", util_source AS \"Measured via\", CASE WHEN privileged THEN 'all users' ELSE 'own user' END AS \"Processes seen\", round(extract(epoch FROM now() - ts)) AS \"Age s\" FROM (SELECT DISTINCT ON (host, gpu) * FROM gpu_samples WHERE ts > now() - interval '3 minutes' AND host IN ($gpuhost) ORDER BY host, gpu, ts DESC) s ORDER BY load15 DESC",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Util %"
+      },
+      "properties": [
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "gauge",
+         "mode": "gradient"
+        }
+       },
+       {
+        "id": "min",
+        "value": 0
+       },
+       {
+        "id": "max",
+        "value": 100
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "green",
+           "value": null
+          },
+          {
+           "color": "yellow",
+           "value": 70
+          },
+          {
+           "color": "orange",
+           "value": 90
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": 15,
+   "type": "table",
+   "title": "Processes on the GPUs right now",
+   "gridPos": {
+    "x": 0,
+    "y": 51,
+    "w": 12,
+    "h": 11
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "format": "table",
+     "rawSql": "SELECT p.host AS \"Node\", p.name AS \"Process\", p.usr AS \"User\", p.pid AS \"PID\", round(p.gpu_pct::numeric,1) AS \"GPU %\", p.mem AS \"GPU memory\" FROM gpu_process_samples p JOIN (SELECT host, max(ts) AS ts FROM gpu_process_samples WHERE ts > now() - interval '3 minutes' AND host IN ($gpuhost) GROUP BY host) l USING (host, ts) ORDER BY p.gpu_pct DESC NULLS LAST, p.mem DESC NULLS LAST LIMIT 40",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "GPU memory"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "bytes"
+       }
+      ]
+     }
+    ]
+   },
+   "description": "GPU % is an estimate on the Macs, and unavailable on the AMD nodes (their driver reports memory per process but not time)."
+  },
+  {
+   "id": 16,
+   "type": "timeseries",
+   "title": "GPU share by process",
+   "gridPos": {
+    "x": 12,
+    "y": 51,
+    "w": 12,
+    "h": 11
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "nova-ops-pg"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "nova-ops-pg"
+     },
+     "format": "time_series",
+     "rawSql": "SELECT $__timeGroupAlias(ts, $__interval), name || ' @ ' || host AS metric, sum(gpu_pct) / count(DISTINCT ts) AS value FROM gpu_process_samples WHERE $__timeFilter(ts) AND host IN ($gpuhost) AND gpu_pct >= 1 GROUP BY 1, 2 ORDER BY 1",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "min": 0,
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 25,
+      "spanNulls": 180000
+     }
+    },
+    "overrides": []
+   },
+   "description": "Processes using at least 1 % of a GPU, summed by name on each node.",
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "right",
+     "calcs": [
+      "mean",
+      "max"
+     ],
+     "sortBy": "Mean",
+     "sortDesc": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  }
+ ]
+}

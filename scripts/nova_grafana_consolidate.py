@@ -42,6 +42,7 @@ PAGES = [   # (uid, title, default range, [source uids in order])
      ["nova-brain", "nova-interior", "nova-governance", "nova-tools-self", "nova-tools-watch", "nova-tv-brain"]),
     ("nova-work", "Nova — Work", "now-7d",
      ["nova-activity", "nova-tools-ops-safety", "nova-tools-media-ingest", "web-analytics"]),
+    ("nova-gpu", "GPU", "now-6h", ["nova-gpu"]),
 ]
 RETIRED = {"home-scenes": "every panel empty for 30 days (scene activations no longer recorded)"}
 DROP = {("home-vehicle-security", "Home scene activations — last 30 days")}   # same dead source as home-scenes

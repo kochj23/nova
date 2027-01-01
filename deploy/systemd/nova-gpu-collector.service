@@ -1,0 +1,20 @@
+[Unit]
+RequiresMountsFor=/nova
+Description=Nova GPU collector (gputop serve on each node -> nova_ops, for Grafana)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kochj
+WorkingDirectory=/home/kochj/.openclaw/scripts
+Environment=NOVA_SECRETS_FILE=/home/kochj/.openclaw/secrets.env
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/home/kochj/.openclaw/venv/bin/python /home/kochj/.openclaw/scripts/nova_gpu_collect.py
+Restart=on-failure
+RestartSec=10
+StandardOutput=append:/home/kochj/.openclaw/logs/nova_gpu_collect.log
+StandardError=append:/home/kochj/.openclaw/logs/nova_gpu_collect.log
+
+[Install]
+WantedBy=multi-user.target
