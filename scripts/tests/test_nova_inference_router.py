@@ -76,7 +76,7 @@ class TestSecurity(Base):
     def test_no_cloud_backend_anywhere(self):
         self.assertNotRegex(SRC, r"openrouter\.ai|api\.openai\.com|anthropic\.com")
         for spec in self.ir.DEFAULT_INTENTS.values():
-            self.assertIn(spec.get("backend", "ollama"), ("ollama", "mlx", "llamacpp"))
+            self.assertIn(spec.get("backend", "ollama"), ("ollama", *self.ir.CFG["backends"]))
 
     def test_only_lan_nodes_in_defaults(self):
         urls = list(self.ir.DEFAULT_PLACEMENT) + [b["url"] for v in self.ir.DEFAULT_BACKENDS.values() for b in v]
@@ -267,6 +267,29 @@ class TestIntegration(Base):
                                                         "mlx", {"backend": "mlx"}, send=snd)
         self.assertEqual(json.loads(body)["message"]["content"], "from mlx")
         self.assertEqual(snd.calls[0][1], "/v1/chat/completions")
+
+    def test_pool_servers_take_turns_and_any_pool_name_works(self):
+        self.ir.apply_config(backends={"mlx_small": [{"url": "http://a:5050", "model": "m"},
+                                                     {"url": "http://b:5050", "model": "m"}]}, source="test")
+        self.ir._ROTOR.clear()
+        snd = Sender(default={"choices": [{"message": {"content": "ok"}}]})
+        for _ in range(4):
+            self.ir.serve_openai_backend("/v1/chat/completions", {"messages": []}, "mlx_small",
+                                         {"backend": "mlx_small"}, send=snd)
+        self.assertEqual([c[0] for c in snd.calls], ["http://a:5050", "http://b:5050"] * 2)
+
+    def test_pool_fails_over_to_the_next_server(self):
+        self.ir.apply_config(backends={"p": [{"url": "http://down:1", "model": "m"},
+                                             {"url": "http://up:1", "model": "m"}]}, source="test")
+        self.ir._ROTOR.clear()
+
+        def snd(url, path, body):
+            if "down" in url:
+                raise OSError("refused")
+            return 200, "application/json", json.dumps({"choices": [{"message": {"content": "ok"}}]}).encode()
+        code, _, _, hdr = self.ir.serve_openai_backend("/v1/chat/completions", {"messages": []}, "p",
+                                                       {"backend": "p"}, send=snd)
+        self.assertEqual((code, hdr["X-Nova-Backend"]), (200, "up:1"))
 
 
 class TestFunctional(Base):

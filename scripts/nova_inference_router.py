@@ -12,9 +12,11 @@ The router never makes a node load a model it is not already pinned to unless no
   model  -> nodes     PG service_config nova_model_warm/placement {node_url: [models]} — the same table
                       nova_model_warm.py pins from (keep_alive -1). Two names with the same weights (nova:latest and
                       qwen3-coder:30b) count as the same model: Ollama keys its runners by the blob.
-  other backends      PG service_config nova_inference_router/backends {"mlx": [{url, model}], "llamacpp": [...]}
-                      (OpenAI-compatible; /api/chat requests are translated). llama-server is retired from the
-                      default chain but stays routable here if it is ever started again.
+  other backends      PG service_config nova_inference_router/backends {pool: [{url, model}, ...]} — pools of
+                      OpenAI-compatible servers (MLX, llama.cpp); /api/chat requests are translated. An intent
+                      names its pool with "backend". Any pool name works (2027-01-01: "mlx", "mlx_small",
+                      "llamacpp", "llamacpp_small"); every server in a pool should hold the same model. Requests
+                      rotate through a pool's servers, and a failure moves on to the next one.
 
 Choice, per request: healthy nodes whose placement pins the model, preferring ones where it is RESIDENT right now
 (/api/ps), then the intent's `prefer` nodes, then least-loaded (in-flight x observed latency). Only if no pinned node
@@ -404,10 +406,17 @@ def serve_ollama(path, payload, intent, spec, send=_send):
     return 502, "application/json", json.dumps({"error": f"every candidate failed; last {last}"}).encode(), {}
 
 
+_ROTOR = {}       # pool name -> requests served, so a pool's servers take turns
+
+
 def serve_openai_backend(path, payload, intent, spec, send=_send):
     """MLX / llama.cpp: OpenAI-only servers. /api/chat is translated both ways."""
     with _lock:
         nodes = list(CFG["backends"].get(spec["backend"], []))
+        if nodes:                                  # start one server further along each time; the rest are fallbacks
+            k = _ROTOR.get(spec["backend"], 0) % len(nodes)
+            _ROTOR[spec["backend"]] = k + 1
+            nodes = nodes[k:] + nodes[:k]
     if not nodes:
         return 503, "application/json", json.dumps({"error": f"no {spec['backend']} backend configured"}).encode(), {}
     native = path.startswith("/api/")
@@ -443,6 +452,7 @@ def status_snapshot():
                                          "models": n["resident"][:12]} for u, n in nodes.items()}
         return {"router": HOSTNAME, "config_source": CFG["source"], "config_age_s": round(time.time() - CFG["ts"], 1),
                 "intents": CFG["intents"], "aliases": CFG["aliases"], "nodes": nodes, "backends": backends,
+                "openai_pools": {k: [b.get("url") for b in v] for k, v in CFG["backends"].items()},
                 "swaps_total": sum(n["swaps"] for n in nodes.values()),
                 "cold_loads_total": sum(n["cold_loads"] for n in nodes.values()), "bandit": BANDIT}
 
@@ -481,7 +491,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:  # noqa: BLE001
             return self._json(400, {"error": "bad json"})
         intent, spec = resolve(payload.get("model"))
-        if spec.get("backend") in ("mlx", "llamacpp"):
+        if spec.get("backend") and spec["backend"] != "ollama":   # any pool in service_config .../backends
             if self.path not in ("/api/chat", "/v1/chat/completions"):
                 return self._json(400, {"error": f"intent {intent} serves chat only"})
             code, ctype, body, hdr = serve_openai_backend(self.path, payload, intent, spec)
