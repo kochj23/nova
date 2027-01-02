@@ -2,24 +2,23 @@
 """
 nova_gpu_collect.py — store each node's GPU state in nova_ops for Grafana (dashboard uid nova-gpu).
 
-Every node runs `gputop serve` (github.com/kochj23/GPUTop) on 127.0.0.1:9400: a systemd unit on the Linux nodes
-(root, so it sees every process), a LaunchAgent on the Macs. Once a minute this asks each one for a snapshot over
-ssh and writes gpu_samples (one row per GPU) and gpu_process_samples (processes using the GPU). The sampler
-stays loopback-only on purpose: as root it lists every user's processes, which should not be on the LAN unauthenticated.
+Every node runs `gputop serve` (github.com/kochj23/GPUTop) on port 9400, on the LAN: a systemd unit on the Linux
+nodes (root, so it sees every process), a LaunchAgent on the Macs. Once a minute this asks each one for a snapshot
+over HTTP and writes gpu_samples (one row per GPU) and gpu_process_samples (processes using the GPU). The samplers
+were loopback-only until 2027-01-01; Jordan's rule is that nothing in the cluster listens on 127.0.0.1 alone.
 
 Runs on nova-core as nova-gpu-collector.service. Rows older than 30 days are pruned hourly.
 
 Written by Jordan Koch.
 """
 import json
-import subprocess
+import urllib.request
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 HOSTS = ["nova-core", "nova-core2", "nova-core3", "nova-core5", "nova-core7",
          "nova-core8", "nova-core9", "nova-core10", "nova-core4", "nova-core6"]
-LOCAL = "nova-core"
-URL = "http://127.0.0.1:9400/api/v1/snapshot"
+URL = "http://%s:9400/api/v1/snapshot"
 PERIOD = 60
 KEEP_DAYS = 30
 MAX_PROCS = 15
@@ -38,13 +37,10 @@ CREATE INDEX IF NOT EXISTS gpu_process_samples_ts ON gpu_process_samples (ts);
 
 def fetch(host):
     """One node's snapshot as a dict, or None (node off, asleep, or sampler down: all normal here)."""
-    cmd = ["curl", "-s", "-m", "5", URL]
-    if host != LOCAL:
-        cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, " ".join(cmd)]
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=15).stdout
-        return json.loads(out)
-    except (subprocess.TimeoutExpired, ValueError, OSError):
+        with urllib.request.urlopen(URL % host, timeout=5) as r:
+            return json.load(r)
+    except (OSError, ValueError):
         return None
 
 

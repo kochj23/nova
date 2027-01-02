@@ -4,7 +4,7 @@
 <dict>
   <key>Label</key><string>net.digitalnoise.gputop</string>
   <key>ProgramArguments</key>
-  <array><string>HOMEDIR/.local/bin/gputop</string><string>serve</string><string>--addr</string><string>127.0.0.1:9400</string><string>--interval</string><string>5s</string></array>
+  <array><string>HOMEDIR/.local/bin/gputop</string><string>serve</string><string>--addr</string><string>0.0.0.0:9400</string><string>--interval</string><string>5s</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ProcessType</key><string>Background</string>

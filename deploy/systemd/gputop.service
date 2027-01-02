@@ -3,7 +3,7 @@ Description=GPUTop sampler (GPU load averages and per-process GPU use, loopback 
 After=network.target
 
 [Service]
-ExecStart=/usr/local/bin/gputop serve --addr 127.0.0.1:9400 --interval 2s
+ExecStart=/usr/local/bin/gputop serve --addr 0.0.0.0:9400 --interval 2s
 Restart=on-failure
 RestartSec=10
 Nice=10
