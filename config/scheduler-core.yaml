@@ -1933,3 +1933,8 @@ tasks:
     schedule: cron 37 21 * * *
     timeout: 1500
     overlap: skip
+  model_watch:                     # Mondays 09:10 — new MLX (safetensors) models on mlx-community in the families Nova runs -> Slack #nova-claude. A list, not a recommendation; changes nothing.
+    script: nova_model_watch.py
+    schedule: cron 10 9 * * 1
+    timeout: 120
+    overlap: skip
