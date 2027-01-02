@@ -3,7 +3,8 @@ import nova_gpu_collect as g
 
 SNAP = {"window_seconds": 90, "privileged": True, "partial": False,
         "gpus": [{"index": 0, "name": "X", "vendor": "AMD", "utilization_percent": 50, "utilization_source": "s",
-                  "memory_used_bytes": 1, "memory_total_bytes": 2, "load": {"load1": 0.5, "load5": 0.4, "load15": 0.3}}],
+                  "memory_used_bytes": 1, "memory_total_bytes": 2, "load": {"load1": 0.5, "load5": 0.4, "load15": 0.3},
+                  "load_coverage": {"load1": 0.9, "load5": 0.8, "load15": 0.7}, "utilization_age_seconds": 2}],
         "processes": [{"pid": 1, "user": "a", "name": "idle", "gpu_percent": 0, "memory_bytes": 0},
                       {"pid": 2, "user": "a", "name": "small", "gpu_percent": 1.0, "memory_bytes": 5},
                       {"pid": 3, "user": "b", "name": "big", "gpu_percent": 9.0, "memory_bytes": 5},
@@ -15,7 +16,7 @@ class Rows(unittest.TestCase):
         gpus, _ = g.rows("h", SNAP)
         self.assertEqual(len(gpus), 1)
         self.assertEqual(gpus[0][:5], ("h", 0, "X", "AMD", 50))
-        self.assertEqual(gpus[0][12:], (0.5, 0.4, 0.3, 90, True, False))
+        self.assertEqual(gpus[0][12:], (0.5, 0.4, 0.3, 90, True, False, 0.9, 0.7, 2))
 
     def test_idle_processes_dropped_busiest_first_unknown_share_kept(self):
         _, procs = g.rows("h", SNAP)

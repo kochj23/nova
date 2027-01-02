@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS gpu_samples (
   ts timestamptz NOT NULL DEFAULT now(), host text NOT NULL, gpu int NOT NULL, name text, vendor text,
   util real, util_source text, mem_used bigint, mem_total bigint, shr_used bigint, shr_total bigint,
   temp_c real, power_w real, load1 real, load5 real, load15 real, window_s real, privileged bool, partial bool);
+-- gputop 0.3: how much of the 1 and 15 minute windows is backed by real samples, and how stale the reading is
+ALTER TABLE gpu_samples ADD COLUMN IF NOT EXISTS cov1 real, ADD COLUMN IF NOT EXISTS cov15 real, ADD COLUMN IF NOT EXISTS util_age_s real;
 CREATE INDEX IF NOT EXISTS gpu_samples_ts ON gpu_samples (ts);
 CREATE TABLE IF NOT EXISTS gpu_process_samples (
   ts timestamptz NOT NULL DEFAULT now(), host text NOT NULL, pid int, usr text, name text, gpu_pct real, mem bigint);
@@ -50,7 +52,9 @@ def rows(host, snap):
              g.get("memory_used_bytes"), g.get("memory_total_bytes"), g.get("shared_memory_used_bytes"),
              g.get("shared_memory_total_bytes"), g.get("temperature_celsius"), g.get("power_watts"),
              (g.get("load") or {}).get("load1"), (g.get("load") or {}).get("load5"), (g.get("load") or {}).get("load15"),
-             snap.get("window_seconds"), snap.get("privileged"), snap.get("partial")) for g in snap.get("gpus") or []]
+             snap.get("window_seconds"), snap.get("privileged"), snap.get("partial"),
+             (g.get("load_coverage") or {}).get("load1"), (g.get("load_coverage") or {}).get("load15"),
+             g.get("utilization_age_seconds")) for g in snap.get("gpus") or []]
     live = [p for p in snap.get("processes") or [] if (p.get("gpu_percent") or 0) > 0 or (p.get("memory_bytes") or 0) > 0]
     live.sort(key=lambda p: ((p.get("gpu_percent") or 0), (p.get("memory_bytes") or 0)), reverse=True)
     procs = [(host, p.get("pid"), p.get("user"), p.get("name"), p.get("gpu_percent"), p.get("memory_bytes")) for p in live[:MAX_PROCS]]
@@ -62,7 +66,8 @@ def store(cur, gpus, procs):
     cur.execute("SELECT now()"); ts = cur.fetchone()[0]
     gpus = [(ts, *r) for r in gpus]; procs = [(ts, *r) for r in procs]
     cur.executemany("INSERT INTO gpu_samples (ts,host,gpu,name,vendor,util,util_source,mem_used,mem_total,shr_used,shr_total,"
-                    "temp_c,power_w,load1,load5,load15,window_s,privileged,partial) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", gpus)
+                    "temp_c,power_w,load1,load5,load15,window_s,privileged,partial,cov1,cov15,util_age_s) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", gpus)
     cur.executemany("INSERT INTO gpu_process_samples (ts,host,pid,usr,name,gpu_pct,mem) VALUES (%s,%s,%s,%s,%s,%s,%s)", procs)
 
 
