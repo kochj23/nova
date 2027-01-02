@@ -7,7 +7,7 @@
   <array><string>HOMEDIR/.local/bin/gputop</string><string>serve</string><string>--addr</string><string>0.0.0.0:9400</string><string>--interval</string><string>5s</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>ProcessType</key><string>Background</string>
+  <key>ProcessType</key><string>Standard</string>
   <key>StandardErrorPath</key><string>/tmp/gputop.log</string>
 </dict>
 </plist>
