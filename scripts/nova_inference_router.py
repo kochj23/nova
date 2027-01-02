@@ -299,6 +299,19 @@ def to_openai(payload, model):
     return body
 
 
+def no_think(body):
+    """An OpenAI-pool request with thinking switched off the way Qwen3 understands on any server: the soft switch
+    ' /no_think' on the last user message. mlx_lm.server ignores chat_template_kwargs, and without this a short
+    request spends its whole token budget on reasoning and returns empty content (measured 2027-01-01)."""
+    msgs = [dict(m) for m in body.get("messages") or []]
+    for m in reversed(msgs):
+        if m.get("role") == "user" and isinstance(m.get("content"), str):
+            if "/no_think" not in m["content"]:
+                m["content"] += " /no_think"
+            break
+    return dict(body, messages=msgs)
+
+
 def from_openai(data, model):
     msg = ((data.get("choices") or [{}])[0].get("message") or {})
     out = {"role": "assistant", "content": msg.get("content") or ""}
@@ -651,6 +664,8 @@ def serve_openai_backend(path, payload, intent, spec, send=_send, *, send_stream
     for b in nodes:
         url, model = b["url"].rstrip("/"), b.get("model") or ""
         body = to_openai(payload, model) if native else dict(payload, model=model)
+        if spec.get("think") is False:
+            body = no_think(body)
         hdrs = {"X-Nova-Backend": urlparse(url).netloc, "X-Nova-Model": model, "X-Nova-Intent": intent or "",
                 "X-Nova-Swap": "0"}
         t0 = time.time()

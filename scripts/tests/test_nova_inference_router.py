@@ -278,6 +278,18 @@ class TestIntegration(Base):
                                          {"backend": "mlx_small"}, send=snd)
         self.assertEqual([c[0] for c in snd.calls], ["http://a:5050", "http://b:5050"] * 2)
 
+    def test_think_false_adds_the_soft_switch_for_pools_only_once(self):
+        self.ir.apply_config(backends={"mlx_small": [{"url": "http://a:5050", "model": "m"}]}, source="test")
+        snd = Sender(default={"choices": [{"message": {"content": "391"}}]})
+        msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "17 times 23?"}]
+        for spec in ({"backend": "mlx_small", "think": False}, {"backend": "mlx_small"}):
+            self.ir.serve_openai_backend("/v1/chat/completions", {"messages": msgs}, "mlx_small", spec, send=snd)
+        self.assertEqual(snd.calls[0][2]["messages"][1]["content"], "17 times 23? /no_think")
+        self.assertEqual(snd.calls[1][2]["messages"][1]["content"], "17 times 23?")
+        self.assertEqual(msgs[1]["content"], "17 times 23?")            # the caller's payload is not modified
+        again = self.ir.no_think({"messages": [{"role": "user", "content": "x /no_think"}]})
+        self.assertEqual(again["messages"][0]["content"], "x /no_think")
+
     def test_pool_fails_over_to_the_next_server(self):
         self.ir.apply_config(backends={"p": [{"url": "http://down:1", "model": "m"},
                                              {"url": "http://up:1", "model": "m"}]}, source="test")
