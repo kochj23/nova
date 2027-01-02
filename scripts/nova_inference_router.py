@@ -29,6 +29,11 @@ reload); keep_alive is -1 on a node where the model is placed (never downgrade a
 (a swapped-in model must not squat); intents with think=false get think:false on /api/* and reasoning_effort "none"
 on /v1/* (Ollama ignores think:false there).
 
+Streaming (2027-01-01): a request that asks for it (/api/chat and /api/generate unless "stream": false;
+/v1/chat/completions with "stream": true) is relayed chunk by chunk as the backend produces it. Failover only happens
+before the first byte reaches the client; a failure after that ends the reply and is logged as an error. /api/chat to
+an OpenAI pool is translated delta by delta into Ollama NDJSON (requests with tools keep the buffered translation).
+
 Endpoints: POST /api/chat /api/generate /api/embeddings /api/embed /v1/chat/completions /v1/embeddings;
 GET /health, GET /pool/status (nodes, swaps, cold loads, intents, placement; "backends" kept for nova_prober).
 
@@ -58,6 +63,7 @@ COOLDOWN_S = 30               # a node that just failed a real request sits out 
 SWAP_KEEP_ALIVE = os.environ.get("NOVA_ROUTER_SWAP_KEEP_ALIVE", "10m")
 COLD_LOAD_NS = 2_000_000_000  # load_duration above this = Ollama really loaded the model for this request
 DEFAULT_INFLIGHT_CAP = 32
+STREAM_TAIL = 8192            # bytes of a streamed reply kept for the counters on its last line (never the whole stream)
 BANDIT = os.environ.get("NOVA_ROUTER_BANDIT", "") not in ("", "0", "false", "no")
 HOSTNAME = socket.gethostname()
 
@@ -322,6 +328,52 @@ def _counters(data):
         return None, None, None, False
 
 
+def _tail_lines(tail):
+    """The non-empty lines at the end of a streamed reply, SSE "data:" prefixes removed."""
+    lines = [ln.strip() for ln in tail.split(b"\n")]
+    return [ln[5:].strip() if ln.startswith(b"data:") else ln for ln in lines if ln]
+
+
+def _stream_counters(tail):
+    """_counters for the kept tail of a streamed reply: Ollama's final "done" line or an OpenAI SSE usage chunk.
+    A final line longer than the tail (/api/generate ends with a "context" array of every token) cannot be parsed
+    as JSON, so its counters, which Ollama writes last, are read by key instead."""
+    try:
+        lines = _tail_lines(tail)
+        for line in reversed(lines[-3:]):
+            got = _counters(line)
+            if got[0] is not None or got[1] is not None:
+                return got
+        last = lines[-1] if lines else b""
+
+        def num(key):
+            i = last.rfind(b'"' + key + b'":')
+            digits = last[i + len(key) + 3:].lstrip() if i >= 0 else b""
+            n = 0
+            while digits[n:n + 1].isdigit():
+                n += 1
+            return int(digits[:n]) if n else None
+        pt, ct, load, ped = num(b"prompt_eval_count"), num(b"eval_count"), num(b"load_duration") or 0, num(b"prompt_eval_duration")
+        if pt is None and ct is None:
+            return None, None, None, False
+        return pt, ct, (load + ped) // 1_000_000 if ped is not None else None, load > COLD_LOAD_NS
+    except Exception:  # noqa: BLE001 — observability must never break routing
+        return None, None, None, False
+
+
+def _stream_error(tail):
+    """An error the backend reported in-band after its 200: a last NDJSON line / SSE event {"error": ...}."""
+    for line in reversed(_tail_lines(tail)[-3:]):
+        try:
+            j = json.loads(line)
+        except ValueError:                         # "[DONE]", or a line cut by the tail
+            continue
+        if isinstance(j, dict) and j.get("error") and not j.get("done"):
+            return f"upstream error: {j['error']}"[:300]
+        return None
+    return None
+
+
 def _log(node, model, intent, status, total_ms, prompt_tokens=None, completion_tokens=None, error=None, ttft_ms=None):
     try:
         _LOGQ.put_nowait((f"router:{urlparse(node).hostname or node}", model, prompt_tokens, completion_tokens, ttft_ms,
@@ -354,12 +406,170 @@ def _send(url, path, body, timeout=PROXY_TIMEOUT):
         return r.status, r.headers.get("Content-Type", "application/json"), r.read()
 
 
-def serve_ollama(path, payload, intent, spec, send=_send):
-    """Try candidates in order. Returns (status, ctype, body_bytes, headers_dict)."""
+def _send_stream(url, path, body, timeout=PROXY_TIMEOUT):
+    """Like _send, but returns (status, ctype, chunks): chunks yields the body in the pieces the backend wrote
+    (read1: whatever has arrived, never waiting to fill a buffer) and closes the upstream connection when it ends
+    or is .close()d. A non-2xx status raises HTTPError, as in _send. The timeout is per read, so it bounds
+    silence, not the whole reply."""
+    req = urllib.request.Request(url + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    r = urllib.request.urlopen(req, timeout=timeout)
+
+    def pieces():
+        try:
+            while True:
+                piece = r.read1(65536)
+                if not piece:
+                    return
+                yield piece
+        finally:
+            r.close()
+    return r.status, r.headers.get("Content-Type", "application/json"), pieces()
+
+
+def _as_stream(send):
+    """A buffered send (the injected test seam) in the streaming shape: the whole body as one chunk."""
+    def send_stream(url, path, body):
+        status, ctype, data = send(url, path, body)
+        return status, ctype, iter([data])
+    return send_stream
+
+
+def wants_stream(path, payload):
+    """Ollama's chat/generate stream unless "stream": false; OpenAI chat streams only on "stream": true."""
+    if path in ("/api/chat", "/api/generate"):
+        return payload.get("stream") is not False
+    return path == "/v1/chat/completions" and payload.get("stream") is True
+
+
+class _ClientGone(Exception):
+    """The client went away mid-reply (its socket raised)."""
+
+
+def _close(chunks):
+    try:
+        getattr(chunks, "close", lambda: None)()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _open_stream(send_stream, url, path, body):
+    """Open an upstream stream and wait for its first chunk, so everything that can still fail over (connect error,
+    timeout, non-2xx, a connection that dies before it says anything) raises here, before the client has seen a
+    byte. Returns (status, ctype, first_chunk, rest_iterator, upstream) — _close(upstream) when done."""
+    status, ctype, chunks = send_stream(url, path, body)
+    try:
+        if not 200 <= status < 300:
+            raise urllib.error.HTTPError(url + path, status, "upstream status", {}, None)
+        it = iter(chunks)
+        return status, ctype, next(it, b""), it, chunks
+    except BaseException:
+        _close(chunks)
+        raise
+
+
+def _pump(out, status, ctype, headers, first, it, xform=None):
+    """Relay an opened upstream stream to the client sink `out` (start / write / end), one write per chunk.
+    xform(chunk) -> bytes rewrites chunks on the way (xform(None) = the upstream ended cleanly, last words).
+    Never raises. Returns (upstream_error or None, client_gone, tail) where tail is the last STREAM_TAIL bytes
+    the upstream sent. On an upstream failure the client reply is still ended cleanly; there is no retry."""
+    def client(fn, *a):
+        try:
+            fn(*a)
+        except OSError as e:                       # BrokenPipe / ConnectionReset / a send timeout
+            raise _ClientGone() from e
+    tail, err, gone, chunk = b"", None, False, first
+    try:
+        client(out.start, status, ctype, headers)
+        while chunk is not None:
+            tail = (tail + chunk)[-STREAM_TAIL:]
+            data = xform(chunk) if xform else chunk
+            if data:
+                client(out.write, data)
+            chunk = next(it, None)
+        last = xform(None) if xform else b""
+        if last:
+            client(out.write, last)
+    except _ClientGone:
+        gone = True
+    except Exception as e:  # noqa: BLE001 — the upstream died mid-stream (or sent something untranslatable)
+        err = f"{type(e).__name__}: {e}"
+    if not gone:
+        try:
+            client(out.end)
+        except _ClientGone:
+            gone = True
+        err = err or _stream_error(tail)
+    return err, gone, tail
+
+
+class _SSEToNDJSON:
+    """Streamed OpenAI chat reply -> Ollama /api/chat NDJSON lines: one {"message": {"content": delta}, "done":
+    false} per content delta, then a final "done": true object (with token counts when the backend sent usage).
+    Holds only the current partial line. A backend that answers a stream request with one plain JSON object
+    (no SSE) is buffered and translated whole, like the non-streaming path."""
+    def __init__(self, model, sse=True):
+        self.model, self.sse, self.buf, self.reason, self.usage = model, sse, b"", "stop", {}
+
+    def _line(self, obj):
+        return json.dumps(dict({"model": self.model}, **obj)).encode() + b"\n"
+
+    def _event(self, line):
+        line = line.strip()
+        if not line.startswith(b"data:"):
+            return b""
+        try:
+            j = json.loads(line[5:])
+        except ValueError:                         # "[DONE]"
+            return b""
+        if not isinstance(j, dict):
+            return b""
+        self.usage = j.get("usage") or self.usage
+        choice = (j.get("choices") or [{}])[0]
+        self.reason = choice.get("finish_reason") or self.reason
+        content = (choice.get("delta") or {}).get("content")
+        return self._line({"message": {"role": "assistant", "content": content}, "done": False}) if content else b""
+
+    def __call__(self, chunk):
+        if not self.sse:
+            if chunk is not None:
+                self.buf += chunk
+                return b""
+            return self._line(from_openai(json.loads(self.buf), self.model))
+        if chunk is not None:
+            *lines, self.buf = (self.buf + chunk).split(b"\n")
+            return b"".join(self._event(ln) for ln in lines)
+        done = {"message": {"role": "assistant", "content": ""}, "done": True, "done_reason": self.reason}
+        if self.usage:
+            done["prompt_eval_count"], done["eval_count"] = self.usage.get("prompt_tokens"), self.usage.get("completion_tokens")
+        return self._event(self.buf) + self._line(done)
+
+
+def _ollama_ok(st, url, model, intent, swap, ms, counters, note=None):
+    """Accounting for one answered Ollama request, buffered or streamed: latency, ok / cold-load counts, PG row."""
+    pt, ct, ttft, cold = counters
+    with _lock:
+        st["gen_lat"] = 0.6 * st["gen_lat"] + 0.4 * (ms / 1000)
+        st["ok"] += 1
+        if cold:
+            st["cold_loads"] += 1
+    _log(url, model, intent, "swap" if swap else ("cold" if cold else "ok"), ms, pt, ct, error=note, ttft_ms=ttft)
+
+
+CLIENT_GONE_NOTE = "client disconnected mid-stream"
+
+
+def serve_ollama(path, payload, intent, spec, send=_send, *, send_stream=None, out=None):
+    """Try candidates in order. Returns (status, ctype, body_bytes, headers_dict).
+    With a client sink `out` and a request that wants streaming, the reply is relayed to `out` as it arrives and
+    body_bytes comes back None (already sent). send_stream is the streaming twin of send; an injected send with no
+    send_stream is used for both."""
     model = spec["model"]
     cands = candidates(spec)
     if not cands:
         return 503, "application/json", json.dumps({"error": f"no healthy node has {model!r} (intent {intent})"}).encode(), {}
+    streaming = out is not None and wants_stream(path, payload)
+    if streaming and send_stream is None:
+        send_stream = _send_stream if send is _send else _as_stream(send)
     last = None
     for url, tier in cands[:MAX_TRIES]:
         body = rewrite_ollama(payload, path, spec, url)
@@ -371,19 +581,31 @@ def serve_ollama(path, payload, intent, spec, send=_send):
                 st["swaps"] += 1
         if swap:
             print(f"[nova-router] SWAP: {model} -> {url} (no pinned node available; intent {intent})", flush=True)
+        hdrs = {"X-Nova-Backend": urlparse(url).netloc, "X-Nova-Model": model, "X-Nova-Intent": intent or "",
+                "X-Nova-Swap": "1" if swap else "0"}
         t0 = time.time()
         try:
+            if streaming:
+                status, ctype, first, it, upstream = _open_stream(send_stream, url, path, body)
+                ttfb = int((time.time() - t0) * 1000)
+                try:                               # from here the client has the reply: no retry, whatever happens
+                    err, gone, tail = _pump(out, status, ctype, hdrs, first, it)
+                finally:
+                    _close(upstream)
+                ms = (time.time() - t0) * 1000
+                if err:
+                    with _lock:
+                        st["fail"] += 1
+                        st["cooldown_until"] = time.time() + COOLDOWN_S
+                    _log(url, model, intent, "error", ms, error=f"{url}: mid-stream {err}", ttft_ms=ttfb)
+                else:
+                    pt, ct, ttft, cold = _stream_counters(tail)
+                    _ollama_ok(st, url, model, intent, swap, ms, (pt, ct, ttfb if ttft is None else ttft, cold),
+                               CLIENT_GONE_NOTE if gone else None)
+                return status, ctype, None, hdrs
             status, ctype, data = send(url, path, body)
-            ms = (time.time() - t0) * 1000
-            pt, ct, ttft, cold = _counters(data)
-            with _lock:
-                st["gen_lat"] = 0.6 * st["gen_lat"] + 0.4 * (ms / 1000)
-                st["ok"] += 1
-                if cold:
-                    st["cold_loads"] += 1
-            _log(url, model, intent, "swap" if swap else ("cold" if cold else "ok"), ms, pt, ct, ttft_ms=ttft)
-            return status, ctype, data, {"X-Nova-Backend": urlparse(url).netloc, "X-Nova-Model": model,
-                                         "X-Nova-Intent": intent or "", "X-Nova-Swap": "1" if swap else "0"}
+            _ollama_ok(st, url, model, intent, swap, (time.time() - t0) * 1000, _counters(data))
+            return status, ctype, data, hdrs
         except urllib.error.HTTPError as e:
             last = f"{url}: HTTP {e.code}"
             with _lock:
@@ -409,8 +631,10 @@ def serve_ollama(path, payload, intent, spec, send=_send):
 _ROTOR = {}       # pool name -> requests served, so a pool's servers take turns
 
 
-def serve_openai_backend(path, payload, intent, spec, send=_send):
-    """MLX / llama.cpp: OpenAI-only servers. /api/chat is translated both ways."""
+def serve_openai_backend(path, payload, intent, spec, send=_send, *, send_stream=None, out=None):
+    """MLX / llama.cpp: OpenAI-only servers. /api/chat is translated both ways.
+    Streaming (see serve_ollama for out / send_stream): /v1/chat/completions SSE passes through unchanged;
+    /api/chat is translated delta by delta, except requests with tools, which keep the buffered translation."""
     with _lock:
         nodes = list(CFG["backends"].get(spec["backend"], []))
         if nodes:                                  # start one server further along each time; the rest are fallbacks
@@ -420,20 +644,43 @@ def serve_openai_backend(path, payload, intent, spec, send=_send):
     if not nodes:
         return 503, "application/json", json.dumps({"error": f"no {spec['backend']} backend configured"}).encode(), {}
     native = path.startswith("/api/")
+    streaming = out is not None and wants_stream(path, payload) and not (native and payload.get("tools"))
+    if streaming and send_stream is None:
+        send_stream = _send_stream if send is _send else _as_stream(send)
     last = None
     for b in nodes:
         url, model = b["url"].rstrip("/"), b.get("model") or ""
         body = to_openai(payload, model) if native else dict(payload, model=model)
+        hdrs = {"X-Nova-Backend": urlparse(url).netloc, "X-Nova-Model": model, "X-Nova-Intent": intent or "",
+                "X-Nova-Swap": "0"}
         t0 = time.time()
         try:
+            if streaming:
+                if native:                         # our own body and the client never sees the SSE: ask for usage
+                    body.update(stream=True, stream_options={"include_usage": True})
+                status, ctype, first, it, upstream = _open_stream(send_stream, url, "/v1/chat/completions", body)
+                ttfb = int((time.time() - t0) * 1000)
+                xform = None
+                if native:
+                    xform, ctype = _SSEToNDJSON(model, "event-stream" in ctype), "application/x-ndjson"
+                try:                               # from here the client has the reply: no retry, whatever happens
+                    err, gone, tail = _pump(out, status, ctype, hdrs, first, it, xform)
+                finally:
+                    _close(upstream)
+                ms = (time.time() - t0) * 1000
+                if err:
+                    _log(url, model, intent, "error", ms, error=f"{url}: mid-stream {err}", ttft_ms=ttfb)
+                else:
+                    pt, ct, _, _ = _stream_counters(tail)
+                    _log(url, model, intent, "ok", ms, pt, ct, error=CLIENT_GONE_NOTE if gone else None, ttft_ms=ttfb)
+                return status, ctype, None, hdrs
             status, ctype, data = send(url, "/v1/chat/completions", body)
             pt, ct, _, _ = _counters(data)
             if native:
                 data = json.dumps(from_openai(json.loads(data), model)).encode()
                 ctype = "application/json"
             _log(url, model, intent, "ok", (time.time() - t0) * 1000, pt, ct)
-            return status, ctype, data, {"X-Nova-Backend": urlparse(url).netloc, "X-Nova-Model": model,
-                                         "X-Nova-Intent": intent or "", "X-Nova-Swap": "0"}
+            return status, ctype, data, hdrs
         except Exception as e:  # noqa: BLE001
             last = f"{url}: {type(e).__name__}: {e}"
             _log(url, model, intent, "error", (time.time() - t0) * 1000, error=last)
@@ -458,8 +705,43 @@ def status_snapshot():
 
 
 # ── HTTP ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+class _ClientStream:
+    """The client side of a streamed reply: HTTP/1.1 chunked transfer (connection-close framing for an HTTP/1.0
+    client), one flushed write per chunk. A dead client socket marks the connection for closing and re-raises."""
+    def __init__(self, handler):
+        self.h, self.chunked = handler, handler.request_version == "HTTP/1.1"
+
+    def _io(self, fn):
+        try:
+            fn()
+            self.h.wfile.flush()
+        except OSError:
+            self.h.close_connection = True
+            raise
+
+    def start(self, status, ctype, headers):
+        h = self.h
+        h.send_response(status)
+        h.send_header("Content-Type", ctype)
+        if self.chunked:
+            h.send_header("Transfer-Encoding", "chunked")
+        else:
+            h.send_header("Connection", "close")
+        for k, v in headers.items():
+            h.send_header(k, v)
+        self._io(h.end_headers)
+
+    def write(self, data):
+        self._io(lambda: self.h.wfile.write(b"%x\r\n%s\r\n" % (len(data), data) if self.chunked else data))
+
+    def end(self):
+        if self.chunked:
+            self._io(lambda: self.h.wfile.write(b"0\r\n\r\n"))
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True                 # streamed replies are many small writes: send each one now
 
     def log_message(self, *a):
         pass
@@ -494,10 +776,11 @@ class Handler(BaseHTTPRequestHandler):
         if spec.get("backend") and spec["backend"] != "ollama":   # any pool in service_config .../backends
             if self.path not in ("/api/chat", "/v1/chat/completions"):
                 return self._json(400, {"error": f"intent {intent} serves chat only"})
-            code, ctype, body, hdr = serve_openai_backend(self.path, payload, intent, spec)
+            code, ctype, body, hdr = serve_openai_backend(self.path, payload, intent, spec, out=_ClientStream(self))
         else:
-            code, ctype, body, hdr = serve_ollama(self.path, payload, intent, spec)
-        self._reply(code, ctype, body, hdr)
+            code, ctype, body, hdr = serve_ollama(self.path, payload, intent, spec, out=_ClientStream(self))
+        if body is not None:                       # None = already streamed to the client
+            self._reply(code, ctype, body, hdr)
 
 
 def main():
